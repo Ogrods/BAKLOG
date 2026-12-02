@@ -9,11 +9,11 @@ brotli==1.2.1
 browser-cookie3==0.20.1
 certifi==2026.11.20
 cffi==2.1.1
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
 colorama==0.4.6
 cryptography==50.0.2
 fake-useragent==2.2.0
-fonttools==4.68.0
+fonttools==4.69.1
 frozenlist==1.8.0
 git-filter-repo==2.47.0
 howlongtobeatpy==1.0.24
@@ -27,7 +27,7 @@ lz4==4.4.5
 more-itertools==11.2.1
 multidict==6.9.1
 numpy==2.4.6
-packaging==26.3
+packaging==26.4
 pefile==2024.8.26
 pillow==13.0.0
 pluggy==1.7.0
@@ -40,7 +40,7 @@ Pygments==2.21.0
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.10
 PyJWT==2.15.1
-pyrate-limiter==4.5.1
+pyrate-limiter==4.6.0
 pystray==0.19.5
 pytest==9.2.0
 pytest-sugar==1.1.1

@@ -13,6 +13,7 @@ from threading import Lock
 import requests
 from dotenv import load_dotenv
 
+from auth.url_hosts import host_matches
 from clients.itch_game import itch_is_videogame as _itch_is_videogame
 from fetchers._base import catalog_file, configure_stdout, write_catalog_text
 from fetchers._progress import HeartbeatTimer, RunStats, started
@@ -123,7 +124,7 @@ def needs_images(g: dict) -> bool:
 
 
 def is_steamstatic_url(url: str) -> bool:
-    return "steamstatic.com" in (url or "")
+    return host_matches(url or "", "steamstatic.com")
 
 
 def is_gog_padding_or_soft_cover(url: str) -> bool:

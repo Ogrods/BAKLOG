@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import enrichers.enrich_cross_store_images as enrich
+from auth.url_hosts import host_matches
 from shared.steam_match import normalize_title
 
 ARMATUS_ROW = {
@@ -137,7 +138,7 @@ def test_gog_soft_cover_upgrades_using_review_map(
     row = json.loads(gog_path.read_text(encoding="utf-8"))["games"][0]
     assert row["steam_appid"] == 863940
     assert "863940" in row["library_image"]
-    assert "steamstatic.com" in row["library_image"]
+    assert host_matches(row["library_image"], "steamstatic.com")
     assert row["image_source"] == "steam_search_upgrade"
 
 
@@ -316,7 +317,7 @@ def test_upgrade_lowres_replaces_native_art(tmp_path: Path, monkeypatch: pytest.
     row = json.loads(xbox_path.read_text(encoding="utf-8"))["games"][0]
     assert row["steam_appid"] == 4242
     assert "4242" in row["header_image"]
-    assert "steamstatic.com" in row["library_image"]
+    assert host_matches(row["library_image"], "steamstatic.com")
     assert row["image_source"] == "steam_search_upgrade"
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     assert "xbox:xbox-native-1" in meta["lowres_checked"]

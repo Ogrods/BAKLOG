@@ -420,7 +420,6 @@ def _extract_epic_inline(page, context, session: AuthSession | None = None) -> d
     for a refresh token immediately (codes are single-use), persisting the session so
     the fetcher can reuse it. On any failure the user can still paste the code manually.
     """
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_extractors import EpicEmailExistsCfSniffer
 
     login_url = spec_for("epic").login_url
@@ -653,7 +652,6 @@ def _fetch_npsso_background(page, context) -> tuple[str, str]:
 
 def _extract_psn(page, context, session: AuthSession | None = None) -> dict[str, str]:
     """Wait for sign-in on the PlayStation Store, then capture a valid npsso."""
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_log import connect_log
     from auth.connect_loop import run_connect_poll
 
@@ -749,7 +747,6 @@ def _extract_epic_wishlist_inline(page, context, session) -> dict[str, str]:
     fetch_epic_wishlist.py. Connect completes when wishlistItems is present in
     either a GraphQL response or Epic's dehydrated React Query HTML state.
     """
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_extractors import (
         EpicEmailExistsCfSniffer,
         build_epic_wishlist_graphql_sniffer,
@@ -1094,7 +1091,6 @@ def _xbox_wishlist_connect_creds(sniffer) -> dict[str, str]:
 
 
 def _extract_xbox_wishlist_inline(page, context, session) -> dict[str, str]:
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_log import connect_log
     """Open xbox.com/wishlist, wait for MSA sign-in (detected via SSR HTML),
     then capture the Emerald wishlist API token for headless replay. The
@@ -1322,7 +1318,6 @@ def _nintendo_wishlist_session_ready(
 
 def _extract_nintendo_wishlist_inline(page, context, session) -> dict[str, str]:
     """Open nintendo.com/us/wish-list/, wait for sign-in, return marker cred."""
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_log import connect_log
     from fetchers.fetch_nintendo_wishlist import (
         _customer_graphql_authed,
@@ -1495,7 +1490,6 @@ def _ubisoft_active_page(live: list) -> object | None:
 
 
 def _extract_ubisoft(page, context, session: AuthSession | None = None) -> dict[str, str]:
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_extractors import (
         build_ubisoft_header_sniffer,
         extract_ubisoft_session,

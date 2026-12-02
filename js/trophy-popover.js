@@ -80,7 +80,7 @@ function buildPopHtml(pill) {
 }
 
 /** Pro-only deep-sync footer for PSN/Xbox pills: cached % is free; a full
- *  achievement/trophy re-pull is a paid-tier action. */
+-  achievement/trophy re-pull is a paid-tier action. */
 function buildMeterHtml(pill) {
   if (!proFeaturesUnlocked()) return "";
   const store = (pill.dataset.store || "").toLowerCase();

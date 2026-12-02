@@ -36,7 +36,6 @@ _LEGACY_ENV_ALIASES: dict[str, tuple[str, ...]] = {
 ROOT = Path(__file__).resolve().parents[1]
 
 
-
 _active_sessions: dict[str, AuthSession] = {}
 _sessions_lock = threading.Lock()
 
@@ -287,7 +286,7 @@ def _credential_env_keys_for_fetcher(fetcher_key: str) -> set[str] | None:
 
 
 def _local_data_present(provider: str, blob: dict[str, Any]) -> bool:
-    """True when the on-disk launcher/app database for a local provider exists."""
+    """True when the on-disk launcher/app database or session for a local provider exists."""
     if provider == "amazon":
         env_dir = ""
         if _env_fallback_allowed():
@@ -335,6 +334,16 @@ def _local_data_present(provider: str, blob: dict[str, Any]) -> bool:
             db_path = default_butler_db()
         return db_path.is_file()
 
+    if provider == "ea":
+        if sys.platform != "win32":
+            return False
+        from clients.ea_session import ea_desktop_installed, ea_desktop_running, is_ea_token_fresh
+
+        tok = str(blob.get("EA_BEARER_TOKEN") or "").strip()
+        if tok and is_ea_token_fresh(tok):
+            return True
+        return ea_desktop_running() or ea_desktop_installed()
+
     return False
 
 
@@ -361,10 +370,20 @@ def _provider_state(provider: str) -> str:
     if spec.kind == "local":
         if blob.get("disabled"):
             return "disconnected"
-        # itch.io local DB is machine-wide; require per-profile opt-in so new
-        # profiles do not inherit another profile's itch catalog on the dashboard.
+        # itch.io local DB and EA Desktop are machine-wide; require per-profile opt-in
+        # so new profiles do not inherit another profile's catalog on the dashboard.
         if provider == "itch_local" and not blob.get("enabled"):
             return "disconnected"
+        if provider == "ea":
+            if not (blob.get("enabled") or explicit in ("connected", "expired")):
+                return "disconnected"
+            if explicit == "expired":
+                from clients.ea_session import ea_desktop_running
+
+                # If user just launched EA Desktop to recover, let them refresh cleanly;
+                # otherwise keep showing the expired badge + error hint.
+                if not ea_desktop_running():
+                    return "expired"
         return "connected" if _local_data_present(provider, blob) else "disconnected"
 
     if explicit == "expired":
@@ -483,7 +502,7 @@ def seed_new_profile_auth_defaults(profile_id: str) -> None:
                 continue
             blob = get_provider_blob(key)
             blob["disabled"] = True
-            if key == "itch_local":
+            if key in ("itch_local", "ea"):
                 blob.pop("enabled", None)
             set_provider_blob(key, blob)
 
@@ -675,10 +694,24 @@ def is_local_provider_disabled(provider: str) -> bool:
 
 
 def enable_local(provider: str) -> None:
-    """Re-enable auto-detection for a local provider after Disconnect."""
+    """Re-enable auto-detection for a local provider after Disconnect (or on Connect)."""
     spec = spec_for(provider)
     if spec.kind != "local":
         raise ValueError(f"{provider} is not a local provider")
+    if provider == "ea":
+        from clients.ea_client import EaAuthError, EaCaptureError
+        from clients.ea_session import extract_ea_desktop_token
+
+        try:
+            token, _diag = extract_ea_desktop_token()
+        except (EaAuthError, EaCaptureError) as exc:
+            raise ValueError(str(exc)) from exc
+        blob = get_provider_blob("ea")
+        blob.pop("disabled", None)
+        blob["enabled"] = True
+        set_provider_blob("ea", blob)
+        mark_connected("ea", {"EA_BEARER_TOKEN": token, "enabled": "1"})
+        return
     blob = get_provider_blob(provider)
     blob.pop("disabled", None)
     if provider == "itch_local":
@@ -724,9 +757,16 @@ def disconnect(provider: str) -> None:
     if spec.kind == "local":
         blob = get_provider_blob(provider)
         blob["disabled"] = True
-        if provider == "itch_local":
+        if provider in ("itch_local", "ea"):
             blob.pop("enabled", None)
+        if provider == "ea":
+            blob.pop("EA_BEARER_TOKEN", None)
+            blob.pop("status", None)
+            blob.pop("last_error", None)
+            blob.pop("expired_at", None)
         set_provider_blob(provider, blob)
+        if provider == "ea":
+            clear_browser_session("ea")
         return
     if spec.kind in ("browser", "oauth"):
         from auth.cdp_browser import release_chromium_profile_lock

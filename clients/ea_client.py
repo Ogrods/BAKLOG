@@ -1,41 +1,18 @@
-"""EA App (Juno) library client — replays your own ea.com web session.
-
-Reuses the ea.com browser profile cookies (and optional legacy Bearer token)
-to call the same Juno GraphQL endpoint the website uses.
-"""
+"""EA App (Juno) library client — queries Juno GraphQL with a JUNO_PC_CLIENT Bearer token."""
 
 from __future__ import annotations
 
-import json
 import time
-from urllib.parse import quote
+from typing import Any
 
 import requests
 
 from shared.http_error_snippet import http_error_snippet
 
 GRAPHQL_URL = "https://service-aggregation-layer.juno.ea.com/graphql"
-EA_WEB_ORIGIN = "https://www.ea.com"
-EA_WEB_REFERER = "https://www.ea.com/sales/deals"
 
-# Legacy persisted-query hashes (Bearer GET path only).
-OWNED_GAMES_HASH = "5de4178ee7e1f084ce9deca856c74a9e03547a67dfafc0cb844d532fb54ae73d"
-PLAY_TIMES_HASH = "3f09b35e06b75c74d8ec3e520a598ebb5e2992b1e1268b6dd3b8ed99b9fafb29"
-USER_SUBSCRIPTION_HASH = "d127c63383688258dd6133009a12668a2f3d1a6d47c4927d00fa84a398205a88"
-
-PLAY_TIMES_QUERY = """
-query GetGamePlayTimes($gameSlugs: [String!]!) {
-  me {
-    recentGames(gameSlugs: $gameSlugs) {
-      items {
-        gameSlug
-        totalPlayTimeSeconds
-        lastSessionEndDate
-      }
-    }
-  }
-}
-"""
+# Storefronts queried and merged so EA purchases + Steam/Epic-linked EA entitlements appear.
+JUNO_STOREFRONTS: tuple[str, ...] = ("EA", "STEAM", "EPIC")
 
 REAL_OWNERSHIP = frozenset({
     "UNKNOWN",
@@ -58,50 +35,75 @@ EA_PLAY_OWNERSHIP = frozenset({
 })
 XGP_ONLY = frozenset({"XGP_VAULT"})
 
-# Full document when Juno APQ hash is stale. Validated live against Juno schema (401 when
-# cookie replay is unbound; validation error when args/fields drift).
-OWNED_GAMES_QUERY = """
-query getPreloadedOwnedGames(
-  $limit: Int!
-  $next: String!
-) {
+PLAY_TIMES_QUERY = """
+query GetGamePlayTimes($gameSlugs: [String!]!) {
   me {
-    ownedGameProducts(
-      locale: "DEFAULT"
-      paging: { limit: $limit, next: $next }
-      type: [DIGITAL_FULL_GAME, PACKAGED_FULL_GAME]
-      entitlementEnabled: true
-      storefronts: [EA]
-      ownershipMethod: [PURCHASE, REDEMPTION, ENTITLEMENT_GRANT]
-      platforms: [PC]
-    ) {
-      next
+    recentGames(gameSlugs: $gameSlugs) {
       items {
-        originOfferId
-        product {
-          name
-          gameSlug
-        }
+        gameSlug
+        totalPlayTimeSeconds
+        lastSessionEndDate
       }
     }
   }
 }
 """
 
-_REQUEST_DELAY_SEC = 0.15
+REQUEST_DELAY_SEC = 0.15
+PLAY_TIMES_BATCH_SIZE = 75
+MAX_PAGES_PER_STOREFRONT = 40
 
 
-REQUEST_DELAY_SEC = _REQUEST_DELAY_SEC
+def _build_owned_games_query(storefront: str, *, rich_fields: bool = True) -> str:
+    """Build getPreloadedOwnedGames with an unquoted GraphQL Storefront enum."""
+    if storefront not in JUNO_STOREFRONTS:
+        raise ValueError(f"Unsupported Juno storefront enum: {storefront!r}")
+    product_selection = (
+        """
+        product {
+          id
+          name
+          gameSlug
+          baseItem {
+            gameType
+            isLauncher
+          }
+          gameProductUser {
+            ownershipMethods
+          }
+        }
+        """
+        if rich_fields
+        else """
+        product {
+          name
+          gameSlug
+        }
+        """
+    )
+    return f"""
+query getPreloadedOwnedGames($limit: Int!, $next: String!) {{
+  me {{
+    ownedGameProducts(
+      locale: "DEFAULT"
+      paging: {{ limit: $limit, next: $next }}
+      entitlementEnabled: true
+      storefronts: [{storefront}]
+      platforms: [PC]
+    ) {{
+      next
+      items {{
+        originOfferId
+        {product_selection}
+      }}
+    }}
+  }}
+}}
+"""
 
-_OWNED_VARIABLES_BASE = {
-    "isMac": False,
-    "locale": "DEFAULT",
-    "type": ["DIGITAL_FULL_GAME", "PACKAGED_FULL_GAME"],
-    "entitlementEnabled": True,
-    "storefronts": ["EA"],
-    "ownershipMethods": sorted(REAL_OWNERSHIP | EA_PLAY_OWNERSHIP | XGP_ONLY),
-    "platforms": ["PC"],
-}
+
+# Default single-storefront query kept as a module constant for any external test imports.
+OWNED_GAMES_QUERY = _build_owned_games_query("EA", rich_fields=False)
 
 
 class EaAuthError(Exception):
@@ -109,57 +111,7 @@ class EaAuthError(Exception):
 
 
 class EaCaptureError(Exception):
-    """Logged-in session present but session could not be validated."""
-
-
-def _persisted_url(operation: str, variables: dict, sha256_hash: str) -> str:
-    variables_json = json.dumps(variables, separators=(",", ":"))
-    ext = json.dumps(
-        {"persistedQuery": {"version": 1, "sha256Hash": sha256_hash}},
-        separators=(",", ":"),
-    )
-    return (
-        f"{GRAPHQL_URL}?operationName={quote(operation)}"
-        f"&variables={quote(variables_json)}"
-        f"&extensions={quote(ext)}"
-    )
-
-
-def _apply_cookies(session: requests.Session, cookies: list[dict] | dict | None) -> None:
-    if isinstance(cookies, dict):
-        for name, value in cookies.items():
-            if name and value is not None:
-                session.cookies.set(name, value, domain=".ea.com", path="/")
-        return
-    for c in cookies or []:
-        name = c.get("name")
-        value = c.get("value")
-        if not name or value is None:
-            continue
-        session.cookies.set(
-            name,
-            value,
-            domain=(c.get("domain") or ".ea.com").lstrip("."),
-            path=c.get("path") or "/",
-        )
-
-
-def owned_games_full_document_body(
-    *,
-    limit: int,
-    offset: str = "0",
-    preload: bool = True,
-) -> dict:
-    """POST body for getPreloadedOwnedGames when APQ hash is stale."""
-    _ = preload
-    return {
-        "operationName": "getPreloadedOwnedGames",
-        "query": OWNED_GAMES_QUERY,
-        "variables": {
-            "limit": limit,
-            "next": offset,
-        },
-    }
+    """EA Desktop is running or session present, but token could not be captured/validated."""
 
 
 class EaClient:
@@ -168,38 +120,32 @@ class EaClient:
         access_token: str = "",
         cookies: list[dict] | dict | None = None,
     ) -> None:
+        _ = cookies  # Retained in signature for backward compatibility.
         token = (access_token or "").strip()
         if token.lower().startswith("bearer "):
             token = token[7:].strip()
-        has_cookies = bool(cookies)
-        if not token and not has_cookies:
+        if not token:
             raise EaAuthError(
-                "No EA web session — connect EA App on the Connections page first."
+                "No EA App access token available — launch the EA App (signed in) and refresh."
             )
         self._access_token = token
-        self._cookie_mode = not token
         self._last_request = 0.0
         self.session = requests.Session()
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/131.0.0.0 Safari/537.36"
-            ),
-            "Accept": "application/json",
-        }
-        if self._cookie_mode or token:
-            headers.update(
-                {
-                    "Origin": EA_WEB_ORIGIN,
-                    "Referer": EA_WEB_REFERER,
-                    "x-client-id": "eacom-fe",
-                }
-            )
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        self.session.headers.update(headers)
-        _apply_cookies(self.session, cookies)
+        self.session.headers.update(
+            {
+                # Desktop Chrome UA required — Akamai rejects/hangs default python-requests UA.
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/131.0.0.0 Safari/537.36"
+                ),
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "x-client-id": "EAX-JUNO-CLIENT",
+                "x-sal-features": "cn-hkd",
+                "Authorization": f"Bearer {token}",
+            }
+        )
 
     def _throttle(self) -> None:
         elapsed = time.time() - self._last_request
@@ -207,37 +153,30 @@ class EaClient:
             time.sleep(REQUEST_DELAY_SEC - elapsed)
         self._last_request = time.time()
 
-    def _raise_graphql_errors(self, data: dict, resp: requests.Response) -> None:
+    def _raise_graphql_errors(self, data: dict[str, Any], resp: requests.Response) -> None:
         if resp.status_code in (401, 403):
             raise EaAuthError(
-                f"EA GraphQL unauthorized ({resp.status_code}) - reconnect EA App."
+                f"EA GraphQL unauthorized ({resp.status_code}) — launch the EA App (signed in) and refresh."
             )
         if resp.status_code >= 400:
-            raise EaAuthError(
-                f"EA GraphQL {http_error_snippet(resp, max_len=300)}"
-            )
-        if data.get("errors"):
-            err = data["errors"][0] if data["errors"] else {}
+            raise EaAuthError(f"EA GraphQL {http_error_snippet(resp, max_len=300)}")
+        errors = data.get("errors")
+        if errors:
+            err = errors[0] if isinstance(errors[0], dict) else {}
             code = ((err.get("extensions") or {}).get("code") or "").upper()
             msg = str(err.get("message") or "")
-            if code == "UNAUTHENTICATED" or "not authenticated" in msg.lower():
-                raise EaAuthError("EA GraphQL not authenticated - reconnect EA App.")
-            raise EaAuthError(f"EA GraphQL errors: {data['errors'][:1]}")
-
-    def _graphql_get(self, operation: str, variables: dict, sha256_hash: str) -> dict:
-        self._throttle()
-        url = _persisted_url(operation, variables, sha256_hash)
-        resp = self.session.get(url, timeout=60)
-        data = resp.json()
-        self._raise_graphql_errors(data, resp)
-        return data
+            if code in ("UNAUTHENTICATED", "FORBIDDEN") or "not authenticated" in msg.lower():
+                raise EaAuthError(
+                    "EA GraphQL session expired — launch the EA App (signed in) and refresh."
+                )
+            raise EaAuthError(f"EA GraphQL errors: {errors[:1]}")
 
     def _graphql_post(
         self,
         operation: str,
         query: str,
-        variables: dict,
-    ) -> dict:
+        variables: dict[str, Any],
+    ) -> dict[str, Any]:
         self._throttle()
         resp = self.session.post(
             GRAPHQL_URL,
@@ -248,152 +187,100 @@ class EaClient:
             },
             timeout=60,
         )
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise EaAuthError(
+                f"EA GraphQL non-JSON response ({resp.status_code}): {http_error_snippet(resp, max_len=200)}"
+            ) from exc
+        if not isinstance(data, dict):
+            raise EaAuthError("EA GraphQL returned an unexpected payload shape.")
         self._raise_graphql_errors(data, resp)
         return data
-
-    def _graphql_apq_post(
-        self,
-        operation: str,
-        variables: dict,
-        sha256_hash: str,
-    ) -> dict:
-        self._throttle()
-        resp = self.session.post(
-            GRAPHQL_URL,
-            json={
-                "operationName": operation,
-                "variables": variables,
-                "extensions": {
-                    "persistedQuery": {"version": 1, "sha256Hash": sha256_hash},
-                },
-            },
-            timeout=60,
-        )
-        data = resp.json()
-        self._raise_graphql_errors(data, resp)
-        return data
-
-    def probe_user_subscription(self) -> None:
-        """Lightweight probe matching ea.com deals-page traffic."""
-        root = self._graphql_apq_post(
-            "GetUserSubscription",
-            {},
-            USER_SUBSCRIPTION_HASH,
-        )
-        if (root.get("data") or {}).get("me") is None:
-            raise EaAuthError("EA GraphQL not authenticated — reconnect EA App.")
-
-    def probe_owned_games(self) -> None:
-        """Verify Bearer token against the same APQ the ea.com web app uses."""
-        if self._cookie_mode:
-            self.probe_user_subscription()
-            return
-        self._graphql_get(
-            "getPreloadedOwnedGames",
-            {
-                **_OWNED_VARIABLES_BASE,
-                "addFieldsToPreloadGames": False,
-                "limit": 1,
-                "next": "0",
-            },
-            OWNED_GAMES_HASH,
-        )
-
-    def _owned_page_variables(self, *, limit: int, offset: str, preload: bool) -> dict:
-        return {
-            **_OWNED_VARIABLES_BASE,
-            "addFieldsToPreloadGames": preload,
-            "limit": limit,
-            "next": offset,
-        }
-
-    def _owned_items_from_root(self, root: dict) -> tuple[list[dict], str | None]:
-        owned = (root.get("data") or {}).get("me", {}).get("ownedGameProducts") or {}
-        items = owned.get("items") or []
-        batch = [i for i in items if isinstance(i, dict)]
-        nxt = owned.get("next")
-        return batch, str(nxt) if nxt else None
-
-    def _owned_full_page_variables(self, *, limit: int, offset: str, preload: bool) -> dict:
-        """Variables for OWNED_GAMES_QUERY."""
-        _ = preload
-        return {
-            "limit": limit,
-            "next": offset,
-        }
-
-    def _get_owned_games_full(self) -> list[dict]:
-        """Full GraphQL document when Juno APQ hash is stale (PersistedQueryNotFound)."""
-        out: list[dict] = []
-        offset = "0"
-        while True:
-            root = self._graphql_post(
-                "getPreloadedOwnedGames",
-                OWNED_GAMES_QUERY,
-                self._owned_full_page_variables(limit=500, offset=offset, preload=True),
-            )
-            batch, offset = self._owned_items_from_root(root)
-            out.extend(batch)
-            if not offset:
-                break
-        return out
-
-    def _get_owned_games_apq(self) -> list[dict]:
-        out: list[dict] = []
-        offset = "0"
-        while True:
-            variables = self._owned_page_variables(limit=500, offset=offset, preload=True)
-            if self._cookie_mode:
-                root = self._graphql_apq_post(
-                    "getPreloadedOwnedGames",
-                    variables,
-                    OWNED_GAMES_HASH,
-                )
-            else:
-                root = self._graphql_get(
-                    "getPreloadedOwnedGames",
-                    variables,
-                    OWNED_GAMES_HASH,
-                )
-            owned = (root.get("data") or {}).get("me", {}).get("ownedGameProducts") or {}
-            items = owned.get("items") or []
-            if isinstance(items, list):
-                out.extend(i for i in items if isinstance(i, dict))
-            offset = owned.get("next")
-            if not offset:
-                break
-        return out
 
     @staticmethod
-    def _should_fallback_owned_document(exc: EaAuthError) -> bool:
-        msg = str(exc)
-        return "PersistedQueryNotFound" in msg or "Graphql validation error" in msg
+    def _is_schema_validation_error(exc: EaAuthError) -> bool:
+        msg = str(exc).lower()
+        return "validation error" in msg or "cannot query field" in msg or "unknown argument" in msg
 
-    def get_owned_games(self) -> list[dict]:
-        try:
-            return self._get_owned_games_apq()
-        except EaAuthError as exc:
-            if not self._should_fallback_owned_document(exc):
-                raise
-            items = self._get_owned_games_full()
-            return items
+    def probe_owned_games(self) -> None:
+        """Verify Bearer token against Juno with a 1-row query."""
+        query = _build_owned_games_query("EA", rich_fields=False)
+        root = self._graphql_post(
+            "getPreloadedOwnedGames",
+            query,
+            {"limit": 1, "next": "0"},
+        )
+        if (root.get("data") or {}).get("me") is None:
+            raise EaAuthError("EA GraphQL not authenticated — launch the EA App and sign in.")
 
-    def get_play_times(self, slugs: list[str]) -> list[dict]:
-        if not slugs:
+    def _fetch_storefront_pages(self, storefront: str, *, rich_fields: bool) -> list[dict[str, Any]]:
+        query = _build_owned_games_query(storefront, rich_fields=rich_fields)
+        out: list[dict[str, Any]] = []
+        cursor = "0"
+        seen_cursors: set[str] = set()
+
+        for _ in range(MAX_PAGES_PER_STOREFRONT):
+            seen_cursors.add(cursor)
+            root = self._graphql_post(
+                "getPreloadedOwnedGames",
+                query,
+                {"limit": 500, "next": cursor},
+            )
+            me = (root.get("data") or {}).get("me")
+            if me is None:
+                raise EaAuthError("EA GraphQL returned me=null — token is not authenticated.")
+            owned = me.get("ownedGameProducts") or {}
+            raw_items = owned.get("items") or []
+            batch: list[dict[str, Any]] = []
+            for item in raw_items:
+                if isinstance(item, dict):
+                    tagged = dict(item)
+                    tagged.setdefault("_queried_storefront", storefront)
+                    batch.append(tagged)
+            out.extend(batch)
+
+            nxt = owned.get("next")
+            nxt_str = str(nxt).strip() if nxt is not None else ""
+            if not nxt_str or nxt_str in seen_cursors or not batch:
+                break
+            cursor = nxt_str
+
+        return out
+
+    def get_owned_games(
+        self,
+        *,
+        storefronts: tuple[str, ...] = JUNO_STOREFRONTS,
+    ) -> list[dict[str, Any]]:
+        """Query all configured Juno storefronts (EA, STEAM, EPIC) and return combined items."""
+        combined: list[dict[str, Any]] = []
+        use_rich = True
+        for sf in storefronts:
+            try:
+                rows = self._fetch_storefront_pages(sf, rich_fields=use_rich)
+            except EaAuthError as exc:
+                if use_rich and self._is_schema_validation_error(exc):
+                    use_rich = False
+                    rows = self._fetch_storefront_pages(sf, rich_fields=False)
+                else:
+                    raise
+            combined.extend(rows)
+        return combined
+
+    def get_play_times(self, slugs: list[str]) -> list[dict[str, Any]]:
+        clean_slugs = [s.strip() for s in slugs if isinstance(s, str) and s.strip()]
+        if not clean_slugs:
             return []
-        if self._cookie_mode:
+        out: list[dict[str, Any]] = []
+        for idx in range(0, len(clean_slugs), PLAY_TIMES_BATCH_SIZE):
+            chunk = clean_slugs[idx : idx + PLAY_TIMES_BATCH_SIZE]
             root = self._graphql_post(
                 "GetGamePlayTimes",
                 PLAY_TIMES_QUERY,
-                {"gameSlugs": slugs},
+                {"gameSlugs": chunk},
             )
-        else:
-            root = self._graphql_get(
-                "GetGamePlayTimes",
-                {"gameSlugs": slugs},
-                PLAY_TIMES_HASH,
-            )
-        recent = (root.get("data") or {}).get("me", {}).get("recentGames") or {}
-        items = recent.get("items") or []
-        return [i for i in items if isinstance(i, dict)]
+            recent = ((root.get("data") or {}).get("me") or {}).get("recentGames") or {}
+            items = recent.get("items") or []
+            out.extend(i for i in items if isinstance(i, dict))
+        return out

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-01T01:26:05.980147+00:00",
+  "generated_at": "2026-12-02T19:21:36.981502+00:00",
   "items": [
     {
       "id": "epic-firestone-online-idle-rpg-bfd04b",
@@ -24,6 +24,48 @@
       "ends_at": "2026-12-03T16:00:00Z",
       "source": "epic",
       "first_seen": "2026-11-26T18:23:45Z"
+    },
+    {
+      "id": "gamerpower-3866",
+      "store": "gog",
+      "title": "Overclocked: A History of Violence",
+      "claim_url": "https://www.gamerpower.com/open/overclocked-a-history-of-violence-gog-giveaway",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/339850/8603db3d06a5e6e88bc914717a8c9ab07a96cd78/header.jpg?t=1793711172",
+      "genres": [],
+      "blurb": "Claim Overclocked: A History of Violence for free via GOG! Overclocked: A History of Violence is a 3d point and click adventure game with a cinematic atmosphere.",
+      "ends_at": "2026-12-05T23:59:00Z",
+      "steam_appid": 339850,
+      "review_percent": 74,
+      "source": "gamerpower",
+      "first_seen": "2026-12-02T19:18:45Z"
+    },
+    {
+      "id": "gamerpower-3862",
+      "store": "itch",
+      "title": "Ba Bị (itch.io) Giveaway",
+      "claim_url": "https://www.gamerpower.com/open/n-a",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4201500/bf1aaa8af52741697ba6fd575daece69c0d29a9b/header.jpg?t=1771852303",
+      "genres": [],
+      "blurb": "Download Ba Bị for free on itch.io! Ba Bị 3D is a puzzle game based on Vietnamese folklore.",
+      "ends_at": "2026-12-04T23:59:00Z",
+      "steam_appid": 4201500,
+      "review_percent": 100,
+      "source": "gamerpower",
+      "first_seen": "2026-12-02T01:26:31Z"
+    },
+    {
+      "id": "gamerpower-3861",
+      "store": "itch",
+      "title": "Rulebound (itch.io) Giveaway",
+      "claim_url": "https://www.gamerpower.com/open/rulebound-itch-io-giveaway",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5057050/9656d7d5d306e17791a80ebb26a85a68ecf9ede7/header.jpg?t=1796141242",
+      "genres": [],
+      "blurb": "Score Rulebound for free via itch.io! Rulebound is a 3d surreal incremental game where survival depends on split attention.",
+      "ends_at": "2026-12-31T23:59:00Z",
+      "steam_appid": 5057050,
+      "review_percent": 100,
+      "source": "gamerpower",
+      "first_seen": "2026-12-02T01:26:31Z"
     },
     {
       "id": "gamerpower-3334",
@@ -121,6 +163,26 @@
       "review_percent": 84,
       "source": "gamerpower",
       "first_seen": "2026-09-07T21:47:23Z"
+    },
+    {
+      "id": "itad-e9cb3c938211",
+      "store": "steam",
+      "title": "Ruins To Fortress",
+      "claim_url": "https://isthereanydeal.com/giveaways/16846/",
+      "header_image": "https://cdn.akamai.steamstatic.com/steam/apps/2585860/library_600x900_2x.jpg",
+      "genres": [
+        "Action",
+        "Indie",
+        "Massively Multiplayer",
+        "Free To Play",
+        "Early Access"
+      ],
+      "blurb": "Ruins To Fortress",
+      "ends_at": "2026-12-16T01:26:31Z",
+      "steam_appid": 2585860,
+      "review_percent": 66,
+      "source": "itad",
+      "first_seen": "2026-12-02T01:26:31Z"
     },
     {
       "id": "itad-cf744cc354ac",

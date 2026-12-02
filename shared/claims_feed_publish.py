@@ -26,6 +26,7 @@ from shared.claims_sync import (
     Runner,
     _check,
     _git,
+    run_utf8_subprocess,
 )
 
 FEED_WEB = Path("web") / "free-claims.json"
@@ -41,15 +42,16 @@ def _public_repo_slug() -> str:
     return os.environ.get(PUBLIC_REPO_ENV, "").strip() or DEFAULT_PUBLIC_REPO
 
 
+def _utf8_python_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
 def _gh(runner: Runner, *args: str) -> subprocess.CompletedProcess:
     try:
-        return runner(
-            ["gh", *args],
-            capture_output=True,
-            text=True,
-            timeout=GIT_TIMEOUT_SEC,
-            check=False,
-        )
+        return run_utf8_subprocess(runner, ["gh", *args], timeout=GIT_TIMEOUT_SEC)
     except FileNotFoundError as exc:
         raise ClaimsSyncError("GitHub CLI (gh) not found on PATH") from exc
 
@@ -75,7 +77,7 @@ def _show_origin_main_file(runner: Runner, repo: Path, rel: Path) -> bytes | Non
     out = raw.stdout
     if isinstance(out, (bytes, bytearray)):
         return bytes(out)
-    return str(out or "").encode()
+    return str(out or "").encode("utf-8")
 
 
 def _fingerprint_changed(repo_root: Path, before_path: Path, after_path: Path, runner: Runner) -> bool:
@@ -87,13 +89,12 @@ def _fingerprint_changed(repo_root: Path, before_path: Path, after_path: Path, r
         after = _read_json(after_path).get("items") or []
         return before != after
     try:
-        proc = runner(
+        proc = run_utf8_subprocess(
+            runner,
             [sys.executable, str(script), "--before", str(before_path), "--after", str(after_path)],
-            capture_output=True,
-            text=True,
             timeout=GIT_TIMEOUT_SEC,
-            check=False,
             cwd=str(repo_root),
+            env=_utf8_python_env(),
         )
     except FileNotFoundError as exc:
         raise ClaimsSyncError(f"python not found for fingerprint: {exc}") from exc
@@ -140,13 +141,12 @@ def _added_ids_vetted(repo_root: Path, before_path: Path, after_path: Path, runn
     manual = Path(repo_root) / MANUAL_INPUT
     if manual.is_file():
         cmd.extend(["--manual", str(manual)])
-    proc = runner(
+    proc = run_utf8_subprocess(
+        runner,
         cmd,
-        capture_output=True,
-        text=True,
         timeout=GIT_TIMEOUT_SEC,
-        check=False,
         cwd=str(repo_root),
+        env=_utf8_python_env(),
     )
     if proc.returncode == 0:
         return True

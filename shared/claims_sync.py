@@ -30,13 +30,41 @@ class ClaimsSyncError(RuntimeError):
     pass
 
 
+def run_utf8_subprocess(
+    runner: Runner,
+    cmd: list[str],
+    *,
+    timeout: float = GIT_TIMEOUT_SEC,
+    cwd: str | Path | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
+    """Run a text subprocess with explicit UTF-8 decoding (safe on Windows cp1252)."""
+    kwargs: dict[str, object] = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": timeout,
+        "check": False,
+    }
+    if cwd is not None:
+        kwargs["cwd"] = str(cwd)
+    if env is not None:
+        kwargs["env"] = env
+    try:
+        return runner(cmd, **kwargs)
+    except TypeError:
+        # Support minimal test runner stubs that do not accept encoding/errors.
+        kwargs.pop("encoding", None)
+        kwargs.pop("errors", None)
+        return runner(cmd, **kwargs)
+
+
 def _git(runner: Runner, repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return runner(
+    return run_utf8_subprocess(
+        runner,
         ["git", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
         timeout=GIT_TIMEOUT_SEC,
-        check=False,
     )
 
 
@@ -164,12 +192,10 @@ def dispatch_claims_ingest(*, runner: Runner = subprocess.run) -> dict:
     """
     repo = os.environ.get(PUBLIC_REPO_ENV, "").strip() or DEFAULT_PUBLIC_REPO
     try:
-        proc = runner(
+        proc = run_utf8_subprocess(
+            runner,
             ["gh", "workflow", "run", INGEST_WORKFLOW, "-R", repo],
-            capture_output=True,
-            text=True,
             timeout=GIT_TIMEOUT_SEC,
-            check=False,
         )
     except FileNotFoundError as exc:
         raise ClaimsSyncError("GitHub CLI (gh) not found on PATH") from exc

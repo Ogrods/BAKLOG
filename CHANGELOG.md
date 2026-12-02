@@ -37,6 +37,13 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+## [0.9.36] - 2026-12-01
+
+### Changed
+
+- EA App Connect uses the signed-in EA Desktop app on this PC instead of a browser window (Windows)
+
+
 ## [0.9.35] - 2026-11-26
 
 ### Fixed

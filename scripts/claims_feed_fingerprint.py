@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,18 @@ FINGERPRINT_FIELDS = (
     "premium_only",
     "source",
 )
+
+
+def _configure_utf8_streams() -> None:
+    """Switch non-UTF-8 OS streams (e.g. Windows cp1252 pipes) to UTF-8 safely."""
+    for stream in (sys.stdout, sys.stderr):
+        enc = getattr(stream, "encoding", None)
+        if enc is None or enc.lower().replace("-", "") == "utf8":
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
 
 
 def _norm_value(key: str, raw: Any) -> Any:
@@ -142,6 +155,7 @@ def format_diff_markdown(
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_streams()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", type=Path, required=True, help="Landing feed before rebuild")
     parser.add_argument("--after", type=Path, required=True, help="Landing feed after rebuild")
@@ -168,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
 
     md = format_diff_markdown(diff, titles=titles)
     print(md, end="")
-    summary = __import__("os").environ.get("GITHUB_STEP_SUMMARY")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
             fh.write(md)

@@ -57,6 +57,18 @@ _URL_UNSAFE_RE = re.compile(r"[\s()<>\[\]`]")
 _COVER_STOPWORDS = {"a", "an", "and", "the", "of"}
 
 
+def _configure_utf8_streams() -> None:
+    """Switch non-UTF-8 OS streams (e.g. Windows cp1252 pipes) to UTF-8 safely."""
+    for stream in (sys.stdout, sys.stderr):
+        enc = getattr(stream, "encoding", None)
+        if enc is None or enc.lower().replace("-", "") == "utf8":
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
 def _cover_key(title: str) -> str:
     """Same key admin ``coverLookupKey`` writes into owner ``dismissed_keys``."""
     return " ".join(w for w in norm_title(title).split() if w not in _COVER_STOPWORDS)
@@ -390,6 +402,7 @@ def cmd_verify_added(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_utf8_streams()
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
 

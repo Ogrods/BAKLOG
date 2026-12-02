@@ -218,9 +218,10 @@
       ],
       "metaKey": "ea",
       "color": "#FF4747",
+      "autoFetch": false,
       "requires": [
         {
-          "note": "Reuses your EA browser profile (cache/auth/profiles/ea); no extra env vars"
+          "note": "Reads your live session from the running EA Desktop app on Windows (cached ~3 days)"
         }
       ]
     },

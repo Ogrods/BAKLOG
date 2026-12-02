@@ -1,134 +1,208 @@
-"""Tests for EaClient cookie and bearer modes."""
+"""Tests for EaClient Juno Bearer mode, multi-storefront queries, and pagination."""
+
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from unittest.mock import MagicMock
 
-from clients.ea_client import USER_SUBSCRIPTION_HASH, EaAuthError, EaClient
+import pytest
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
-
-
-def _load_fixture(name: str) -> dict:
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+from clients.ea_client import JUNO_STOREFRONTS, EaAuthError, EaClient
 
 
-def test_cookie_mode_posts_subscription_apq_probe(monkeypatch) -> None:
-    calls: list[dict] = []
-
-    class Resp:
-        status_code = 200
-
-        @staticmethod
-        def json() -> dict:
-            return {"data": {"me": {"subscription": {"active": False}}}}
-
-    def fake_post(url, json=None, timeout=60):
-        calls.append({"url": url, "json": json, "timeout": timeout})
-        return Resp()
-
-    session = MagicMock()
-    session.post = fake_post
-    session.headers = {}
-    session.cookies = MagicMock()
-
-    client = EaClient(cookies={"remid": "abc"})
-    client.session = session
-    client.probe_user_subscription()
-
-    assert len(calls) == 1
-    assert calls[0]["json"]["operationName"] == "GetUserSubscription"
-    assert (
-        calls[0]["json"]["extensions"]["persistedQuery"]["sha256Hash"]
-        == USER_SUBSCRIPTION_HASH
-    )
-    assert "Authorization" not in session.headers
+def _make_resp(payload: dict, *, status_code: int = 200) -> MagicMock:
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.text = "{}"
+    resp.json.return_value = payload
+    return resp
 
 
-def test_bearer_mode_requires_token_without_cookies() -> None:
-    try:
+def test_bearer_mode_requires_token() -> None:
+    with pytest.raises(EaAuthError):
         EaClient("")
-        raised = False
-    except EaAuthError:
-        raised = True
-    assert raised
+    with pytest.raises(EaAuthError):
+        EaClient("   ")
 
 
-def test_cookie_mode_raises_on_unauthenticated(monkeypatch) -> None:
-    class Resp:
-        status_code = 200
-
-        @staticmethod
-        def json() -> dict:
-            return {
-                "data": None,
-                "errors": [
-                    {
-                        "message": "Not authenticated.",
-                        "extensions": {"code": "UNAUTHENTICATED"},
-                    }
-                ],
-            }
-
-    session = MagicMock()
-    session.post = lambda *a, **k: Resp()
-    session.headers = {}
-    session.cookies = MagicMock()
-
-    client = EaClient(cookies={"remid": "bad"})
-    client.session = session
-    try:
-        client.probe_user_subscription()
-        raised = False
-    except EaAuthError as exc:
-        raised = "not authenticated" in str(exc).lower()
-    assert raised
+def test_client_sets_juno_desktop_headers_and_strips_bearer_prefix() -> None:
+    client = EaClient("Bearer  rs256.jwt.token ")
+    assert client._access_token == "rs256.jwt.token"
+    assert client.session.headers["Authorization"] == "Bearer rs256.jwt.token"
+    assert client.session.headers["x-client-id"] == "EAX-JUNO-CLIENT"
+    assert client.session.headers["x-sal-features"] == "cn-hkd"
+    assert "Chrome/" in client.session.headers["User-Agent"]
 
 
-def test_get_owned_games_falls_back_when_apq_hash_stale() -> None:
-    owned_fixture = _load_fixture("ea_graphql_owned_items.json")
-    not_found = _load_fixture("ea_graphql_persisted_query_not_found.json")
+def test_probe_owned_games_rejects_null_me() -> None:
+    client = EaClient("tok")
+    client.session = MagicMock()
+    client.session.post.return_value = _make_resp({"data": {"me": None}})
+    with pytest.raises(EaAuthError, match="not authenticated"):
+        client.probe_owned_games()
+
+
+def test_probe_owned_games_succeeds_with_me_object() -> None:
+    client = EaClient("tok")
+    client.session = MagicMock()
+    client.session.post.return_value = _make_resp(
+        {"data": {"me": {"ownedGameProducts": {"next": None, "items": []}}}}
+    )
+    client.probe_owned_games()
+
+
+def test_get_owned_games_queries_all_storefronts_and_paginates() -> None:
     calls: list[dict] = []
 
-    class Resp:
-        def __init__(self, payload: dict, *, status: int = 200) -> None:
-            self.status_code = status
-            self._payload = payload
+    def fake_post(url, json=None, timeout=60):
+        q = (json or {}).get("query", "")
+        nxt = (json or {}).get("variables", {}).get("next")
+        calls.append({"url": url, "query": q, "next": nxt, "timeout": timeout})
 
-        def json(self) -> dict:
-            return self._payload
+        if "storefronts: [EA]" in q and nxt == "0":
+            return _make_resp(
+                {
+                    "data": {
+                        "me": {
+                            "ownedGameProducts": {
+                                "next": "cursor-ea-2",
+                                "items": [
+                                    {
+                                        "originOfferId": "DR:235664600",
+                                        "product": {"name": "SimCity 2000", "gameSlug": "simcity-2000"},
+                                    }
+                                ],
+                            }
+                        }
+                    }
+                }
+            )
+        if "storefronts: [EA]" in q and nxt == "cursor-ea-2":
+            return _make_resp(
+                {
+                    "data": {
+                        "me": {
+                            "ownedGameProducts": {
+                                "next": None,
+                                "items": [],
+                            }
+                        }
+                    }
+                }
+            )
+        if "storefronts: [STEAM]" in q:
+            return _make_resp(
+                {
+                    "data": {
+                        "me": {
+                            "ownedGameProducts": {
+                                "next": None,
+                                "items": [
+                                    {
+                                        "originOfferId": "Origin.OFR.50.0001456",
+                                        "product": {"name": "Titanfall 2", "gameSlug": "titanfall-2"},
+                                    },
+                                    {
+                                        "originOfferId": "DR:231255400",
+                                        "product": None,
+                                    },
+                                ],
+                            }
+                        }
+                    }
+                }
+            )
+        if "storefronts: [EPIC]" in q:
+            return _make_resp(
+                {
+                    "data": {
+                        "me": {
+                            "ownedGameProducts": {
+                                "next": None,
+                                "items": [],
+                            }
+                        }
+                    }
+                }
+            )
+        raise AssertionError(f"unexpected query/next: {nxt} / {q}")
 
-        @property
-        def text(self) -> str:
-            return json.dumps(self._payload)
+    client = EaClient("tok")
+    client.session = MagicMock()
+    client.session.post = fake_post
+
+    items = client.get_owned_games()
+    assert len(items) == 3
+    assert [i["originOfferId"] for i in items] == [
+        "DR:235664600",
+        "Origin.OFR.50.0001456",
+        "DR:231255400",
+    ]
+    assert {i["_queried_storefront"] for i in items} == {"EA", "STEAM"}
+    assert len(JUNO_STOREFRONTS) == 3
+
+
+def test_graphql_post_treats_empty_401_as_auth_error() -> None:
+    def fake_post(url, json=None, timeout=60):
+        resp = MagicMock()
+        resp.status_code = 401
+        resp.text = ""
+        resp.json.side_effect = ValueError("no json")
+        return resp
+
+    client = EaClient("tok")
+    client.session = MagicMock()
+    client.session.post = fake_post
+
+    with pytest.raises(EaAuthError, match="unauthorized \\(401\\)"):
+        client.probe_owned_games()
+
+
+def test_get_owned_games_refuses_unfiltered_fallback_on_schema_error() -> None:
+    def fake_post(url, json=None, timeout=60):
+        q = (json or {}).get("query", "")
+        if "baseItem" in q:
+            return _make_resp(
+                {"errors": [{"message": "Graphql validation error: Cannot query field 'baseItem'"}]}
+            )
+        return _make_resp({"data": {"me": {"ownedGameProducts": {"next": None, "items": []}}}})
+
+    client = EaClient("tok")
+    client.session = MagicMock()
+    client.session.post = fake_post
+
+    with pytest.raises(EaAuthError, match="refusing unfiltered library rows"):
+        client.get_owned_games(storefronts=("EA",))
+
+
+def test_get_play_times_chunks_slugs() -> None:
+    batches: list[list[str]] = []
 
     def fake_post(url, json=None, timeout=60):
-        body = json or {}
-        op = body.get("operationName") or ""
-        calls.append({"op": op, "has_query": "query" in body})
-        if op == "getPreloadedOwnedGames" and "query" not in body:
-            return Resp(not_found, status=400)
-        if op == "getPreloadedOwnedGames" and "query" in body:
-            assert body.get("variables", {}).get("limit") == 500
-            assert body.get("variables", {}).get("next") == "0"
-            return Resp(owned_fixture)
-        raise AssertionError(f"unexpected post {op}")
+        slugs = (json or {}).get("variables", {}).get("gameSlugs", [])
+        batches.append(list(slugs))
+        return _make_resp(
+            {
+                "data": {
+                    "me": {
+                        "recentGames": {
+                            "items": [
+                                {
+                                    "gameSlug": slugs[0],
+                                    "totalPlayTimeSeconds": 3600,
+                                    "lastSessionEndDate": "2026-11-01T00:00:00Z",
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        )
 
-    session = MagicMock()
-    session.post = fake_post
-    session.headers = {}
-    session.cookies = MagicMock()
+    client = EaClient("tok")
+    client.session = MagicMock()
+    client.session.post = fake_post
 
-    client = EaClient(cookies={"remid": "abc"})
-    client.session = session
-    items = client.get_owned_games()
-
-    assert [c["op"] for c in calls] == [
-        "getPreloadedOwnedGames",
-        "getPreloadedOwnedGames",
-    ]
-    assert calls[0]["has_query"] is False
-    assert calls[1]["has_query"] is True
-    assert len(items) >= 1
-    assert items[0].get("product", {}).get("name")
+    slugs = [f"slug-{i}" for i in range(160)]
+    rows = client.get_play_times(slugs)
+    assert len(batches) == 3
+    assert len(rows) == 3

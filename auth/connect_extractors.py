@@ -861,46 +861,6 @@ def battlenet_connect_hint(page: Any) -> str:
     )
 
 
-def extract_ea_bearer_session(
-    context: Any,
-    *,
-    sniffer: HeaderSniffer,
-) -> dict[str, str] | None:
-    from clients.ea_session import probe_ea_token
-
-    if not sniffer.captured.get("EA_BEARER_TOKEN"):
-        return None
-    token = sniffer.captured["EA_BEARER_TOKEN"]
-    cookies = context.cookies()
-    probe = probe_ea_token(token, cookies)
-    if probe.get("ok"):
-        return {"EA_PROFILE": "ready", "EA_BEARER_TOKEN": token}
-    err = (probe.get("error") or "")[:200]
-    if "PersistedQueryNotFound" in err:
-        return {"EA_PROFILE": "ready", "EA_BEARER_TOKEN": token}
-    sniffer.captured.clear()
-    return None
-
-
-def ea_connect_hint(page: Any, *, saw_token: bool) -> str:
-    url = (getattr(page, "url", None) or "").lower()
-    if "signin.ea.com" in url or "/login" in url:
-        return "Sign in to your EA account in the browser window."
-    if saw_token:
-        return "Verifying your EA session — keep the window open."
-    return "Signed in — wait for the deals page to finish loading so we can save your session."
-
-
-def build_ea_header_sniffer() -> HeaderSniffer:
-    from clients.ea_session import EA_GRAPHQL_HOST, normalize_bearer
-
-    return HeaderSniffer(
-        url_substr=EA_GRAPHQL_HOST,
-        fields={"authorization": "EA_BEARER_TOKEN"},
-        normalize=normalize_bearer,
-    )
-
-
 class DeferredGraphqlResponseSniffer:
     """Queue raw GraphQL responses; parse on drain() to avoid CDP callback deadlocks."""
 

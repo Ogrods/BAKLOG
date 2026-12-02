@@ -28,7 +28,7 @@ PROBEABLE_QUIET = frozenset({"gog", "epic", "steam", "itch", "itad", "psn"})
 # inconsistently). For these, the probe is advisory — logged, never blocking.
 # Battle.net is NOT advisory: a 401 on the same cookie must veto a false sniffer
 # complete even though headed success paths are otherwise trusted.
-ADVISORY_BROWSER_PROBE = frozenset({"xbox_wishlist", "ea"})
+ADVISORY_BROWSER_PROBE = frozenset({"xbox_wishlist"})
 
 
 def probe_browser_session(provider: str, creds: dict[str, str]) -> str | None:

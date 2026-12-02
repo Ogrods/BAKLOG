@@ -416,22 +416,21 @@ PROVIDERS: dict[str, ProviderSpec] = {
     "ea": ProviderSpec(
         key="ea",
         label="EA App",
-        kind="browser",
-        description="Your EA App (PC) library - owned titles and EA Play vault games.",
-        env_keys=("EA_PROFILE", "EA_BEARER_TOKEN"),
-        login_url="https://www.ea.com/login",
-        success_url_pattern=r"ea\.com",
-        expiry_days=30,
-        fetcher_keys=("ea",),
-        tips=(
-            "Sign in with your EA account in the browser window.",
-            "After sign-in we open the deals page briefly to confirm your session.",
-            "If the chip shows Session expired, click Reconnect (not Connect) for a clean sign-in.",
-            "Each sync replays your saved browser profile; reconnect if library fetches start failing.",
-            "Only PC titles sold on EA are listed - Steam/Epic copies stay on those store fetchers.",
+        kind="local",
+        description=(
+            "Your EA App (PC) library from the running EA Desktop app on this PC "
+            "(owned titles, EA Play vault, and Steam/Epic-linked EA games)."
         ),
-        connect_strategy="bearer_header",
-        login_success_url="https://www.ea.com/",
+        env_keys=("EA_BEARER_TOKEN",),
+        expiry_days=3,
+        fetcher_keys=("ea",),
+        platforms=("win32",),
+        tips=(
+            "No browser window needed - launch the EA App on this PC, sign in there, and click Connect.",
+            "We read your live Juno token from the running EA App and cache it (~3 days) for refreshes.",
+            "If the status later shows Expired, just open the EA App (signed in) and click Refresh.",
+            "Windows only - requires the EA Desktop app.",
+        ),
     ),
 }
 

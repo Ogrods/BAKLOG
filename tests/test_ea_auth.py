@@ -1,451 +1,91 @@
-"""Tests for EA Connections session validation."""
+"""Tests for EA local-provider status, opt-in, and token resolution."""
+
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+import base64
+import json
+import time
 
 import pytest
 
-from auth.runner import AuthSession, _extract_ea
-from clients.ea_session import EA_COOKIE_SESSION
+import clients.ea_session as ea_session_mod
+from auth.manager import _provider_state, disconnect, enable_local
+from auth.registry import PROVIDERS
+from clients.ea_session import EaDesktopNotRunningError
 
 
-def test_extract_ea_returns_bearer_token(monkeypatch) -> None:
-    monkeypatch.setattr("clients.ea_session.probe_ea_token", lambda _t, _c: {"ok": True})
+def _make_rs256_token(ttl_sec: int = 7200) -> str:
+    def _enc(obj: dict) -> str:
+        raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    hdr = {"alg": "RS256"}
+    pay = {
+        "azp": "JUNO_PC_CLIENT",
+        "exp": int(time.time() + ttl_sec),
+        "nexus": {"sco": "openid profile", "enc": "abc"},
+    }
+    return f"{_enc(hdr)}.{_enc(pay)}.sig"
+
+
+def test_ea_provider_registered_as_win32_local() -> None:
+    spec = PROVIDERS["ea"]
+    assert spec.kind == "local"
+    assert spec.platforms == ("win32",)
+    assert spec.env_keys == ("EA_BEARER_TOKEN",)
+
+
+def test_enable_local_ea_stores_token_and_disconnect_clears(monkeypatch) -> None:
+    blob_store: dict[str, dict] = {}
+    token = _make_rs256_token()
+
+    monkeypatch.setattr("auth.manager.get_provider_blob", lambda _p: dict(blob_store.get("ea", {})))
     monkeypatch.setattr(
-        "clients.ea_session.drain_ea_graphql_hook",
-        lambda _p: (False, [], {}),
+        "auth.manager.set_provider_blob",
+        lambda _p, b: blob_store.__setitem__("ea", dict(b)),
     )
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
-
-    handlers: list = []
-
-    class Ctx:
-        def on(self, event: str, handler) -> None:
-            if event == "request":
-                handlers.append(handler)
-
-        def cookies(self) -> list:
-            return []
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, *_a, **_k) -> None:
-            pass
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>deals</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            for h in handlers:
-                h(
-                    MagicMock(
-                        url="https://service-aggregation-layer.juno.ea.com/graphql",
-                        headers={"Authorization": "Bearer connect-token"},
-                    )
-                )
-
-    creds = _extract_ea(Page(), Ctx())
-    assert creds["EA_PROFILE"] == "ready"
-    assert creds["EA_BEARER_TOKEN"] == "connect-token"
-
-
-def test_extract_ea_apq_fallback_bearer_waits_for_cookie(monkeypatch) -> None:
-    """PersistedQueryNotFound bearer probe must not close Connect before cookie handoff."""
-    poll = {"n": 0}
-
-    def fake_probe(_t, _c):
-        return {"ok": True, "library_via_browser": True}
-
-    def fake_drain(_page):
-        poll["n"] += 1
-        return True, [], {"hook_authenticated": True}
-
-    monkeypatch.setattr("clients.ea_session.probe_ea_token", fake_probe)
-    monkeypatch.setattr("clients.ea_session.drain_ea_graphql_hook", fake_drain)
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
-    monkeypatch.setattr("clients.ea_session.write_ea_connect_snapshot", lambda *_a, **_k: None)
-
-    handlers: list = []
-
-    class Ctx:
-        def on(self, event: str, handler) -> None:
-            if event == "request":
-                handlers.append(handler)
-
-        def cookies(self) -> list:
-            return []
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, *_a, **_k) -> None:
-            pass
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>deals</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            for h in handlers:
-                h(
-                    MagicMock(
-                        url="https://service-aggregation-layer.juno.ea.com/graphql",
-                        headers={"Authorization": "Bearer apq-fallback"},
-                    )
-                )
-
-    creds = _extract_ea(Page(), Ctx())
-    assert creds["EA_BEARER_TOKEN"] == EA_COOKIE_SESSION
-    assert poll["n"] >= 2
-
-
-def test_extract_ea_returns_cookie_session_from_browser_hook(monkeypatch) -> None:
-    poll = {"n": 0}
-
-    def fake_drain(_page):
-        poll["n"] += 1
-        if poll["n"] >= 2:
-            return True, [], {"hook_authenticated": True}
-        return True, [], {"hook_authenticated": True}
-
-    monkeypatch.setattr("clients.ea_session.drain_ea_graphql_hook", fake_drain)
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
-    monkeypatch.setattr("clients.ea_session.write_ea_connect_snapshot", lambda *_a, **_k: None)
-
-    class Ctx:
-        def on(self, *_a, **_k) -> None:
-            pass
-
-        def cookies(self) -> list:
-            return [{"name": "remid", "value": "abc", "domain": ".ea.com"}]
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, *_a, **_k) -> None:
-            pass
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>deals</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            pass
-
-    creds = _extract_ea(Page(), Ctx())
-    assert creds["EA_PROFILE"] == "ready"
-    assert creds["EA_BEARER_TOKEN"] == EA_COOKIE_SESSION
-
-
-def test_extract_ea_remid_alone_does_not_connect(monkeypatch) -> None:
+    monkeypatch.setattr("auth.manager.clear_browser_session", lambda _p: None)
+    monkeypatch.setattr("auth.manager.spec_for", lambda _p: PROVIDERS["ea"])
     monkeypatch.setattr(
-        "clients.ea_session.drain_ea_graphql_hook",
-        lambda _p: (False, [], {"hook_unauthenticated": True}),
-    )
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
-    monkeypatch.setattr("auth.runner.SUCCESS_WAIT_SEC", 0.05)
-    monkeypatch.setattr("auth.runner.POLL_SEC", 0.01)
-
-    class Ctx:
-        def on(self, *_a, **_k) -> None:
-            pass
-
-        def cookies(self) -> list:
-            return [{"name": "remid", "value": "abc", "domain": ".ea.com"}]
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, *_a, **_k) -> None:
-            pass
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>session expired</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            pass
-
-    with pytest.raises(RuntimeError, match="EA session not confirmed"):
-        _extract_ea(Page(), Ctx())
-
-
-def test_extract_ea_blip_auth_resets_on_unauthenticated(monkeypatch) -> None:
-    poll = {"n": 0}
-
-    def fake_drain(_page):
-        poll["n"] += 1
-        if poll["n"] == 1:
-            return True, [], {"hook_authenticated": True}
-        return False, [], {"hook_unauthenticated": True}
-
-    monkeypatch.setattr("clients.ea_session.drain_ea_graphql_hook", fake_drain)
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
-    monkeypatch.setattr("clients.ea_session.write_ea_connect_snapshot", lambda *_a, **_k: None)
-    monkeypatch.setattr("auth.runner.SUCCESS_WAIT_SEC", 0.05)
-    monkeypatch.setattr("auth.runner.POLL_SEC", 0.01)
-
-    class Ctx:
-        def on(self, *_a, **_k) -> None:
-            pass
-
-        def cookies(self) -> list:
-            return [{"name": "remid", "value": "abc", "domain": ".ea.com"}]
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, *_a, **_k) -> None:
-            pass
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>deals</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            pass
-
-    with pytest.raises(RuntimeError, match="EA session not confirmed"):
-        _extract_ea(Page(), Ctx())
-
-
-def test_extract_ea_writes_connect_snapshot(tmp_path, monkeypatch) -> None:
-    snapshots: list[list] = []
-
-    def fake_write(owned, **_k):
-        snapshots.append(list(owned))
-
-    monkeypatch.setattr(
-        "clients.ea_session.drain_ea_graphql_hook",
-        lambda _p: (True, [{"originOfferId": "1", "product": {"name": "Game"}}], {}),
-    )
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
-    monkeypatch.setattr("clients.ea_session.write_ea_connect_snapshot", fake_write)
-
-    class Ctx:
-        def on(self, *_a, **_k) -> None:
-            pass
-
-        def cookies(self) -> list:
-            return [{"name": "remid", "value": "abc", "domain": ".ea.com"}]
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, *_a, **_k) -> None:
-            pass
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>deals</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            pass
-
-    creds = _extract_ea(Page(), Ctx())
-    assert creds["EA_BEARER_TOKEN"] == EA_COOKIE_SESSION
-    assert snapshots and snapshots[0][0]["originOfferId"] == "1"
-
-
-def test_extract_ea_mixed_hook_batch_still_counts_auth(monkeypatch) -> None:
-    """Deals page often drains auth + unauth errors in one batch — still close."""
-    poll = {"n": 0}
-
-    def fake_drain(_page):
-        poll["n"] += 1
-        return True, [], {"hook_authenticated": True, "hook_unauthenticated": True}
-
-    monkeypatch.setattr("clients.ea_session.drain_ea_graphql_hook", fake_drain)
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
-    monkeypatch.setattr("clients.ea_session.write_ea_connect_snapshot", lambda *_a, **_k: None)
-
-    class Ctx:
-        def on(self, *_a, **_k) -> None:
-            pass
-
-        def cookies(self) -> list:
-            return [{"name": "remid", "value": "abc", "domain": ".ea.com"}]
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, *_a, **_k) -> None:
-            self.url = "https://www.ea.com/sales/deals"
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>deals</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            pass
-
-    creds = _extract_ea(Page(), Ctx())
-    assert creds["EA_BEARER_TOKEN"] == EA_COOKIE_SESSION
-    assert poll["n"] >= 2
-
-
-def test_extract_ea_deals_hook_burst_single_poll_succeeds(monkeypatch) -> None:
-    """Deals page may auth once then drain empty — one hook burst after nudge is enough."""
-    poll = {"n": 0}
-
-    def fake_drain(_page):
-        poll["n"] += 1
-        if poll["n"] == 1:
-            return False, [], {"hook_entries": 0}
-        return True, [], {
-            "hook_entries": 21,
-            "hook_authenticated": True,
-            "hook_unauthenticated": False,
-        }
-
-    monkeypatch.setattr("clients.ea_session.drain_ea_graphql_hook", fake_drain)
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
-    monkeypatch.setattr("clients.ea_session.write_ea_connect_snapshot", lambda *_a, **_k: None)
-    monkeypatch.setattr(
-        "clients.ea_session.probe_ea_token",
-        lambda *_a, **_k: {"ok": False, "error": "PersistedQueryNotFound"},
+        ea_session_mod,
+        "extract_ea_desktop_token",
+        lambda: (token, {"selected_pid": 4242}),
     )
 
-    class Ctx:
-        _proc = MagicMock(poll=MagicMock(return_value=None))
-        _ws_dead = False
+    enable_local("ea")
+    assert blob_store["ea"]["EA_BEARER_TOKEN"] == token
+    assert blob_store["ea"]["status"] == "connected"
+    assert blob_store["ea"]["enabled"] in (True, "1")
 
-        def on(self, *_a, **_k) -> None:
-            pass
-
-        def cookies(self) -> list:
-            return [{"name": "remid", "value": "abc", "domain": ".ea.com"}]
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, *_a, **_k) -> None:
-            self.url = "https://www.ea.com/sales/deals"
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>deals</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            pass
-
-    creds = _extract_ea(Page(), Ctx())
-    assert creds["EA_BEARER_TOKEN"] == EA_COOKIE_SESSION
-    assert poll["n"] >= 2
+    disconnect("ea")
+    assert blob_store["ea"]["disabled"] is True
+    assert "EA_BEARER_TOKEN" not in blob_store["ea"]
+    assert "enabled" not in blob_store["ea"]
 
 
-def test_extract_ea_browser_closed_before_auth_raises(monkeypatch) -> None:
-    from auth.cdp_browser import ConnectBrowserClosed
+def test_enable_local_ea_surfaces_desktop_not_running_error(monkeypatch) -> None:
+    monkeypatch.setattr("auth.manager.spec_for", lambda _p: PROVIDERS["ea"])
 
-    monkeypatch.setattr(
-        "clients.ea_session.drain_ea_graphql_hook",
-        lambda _p: (False, [], {"hook_entries": 0}),
-    )
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
+    def _fail():
+        raise EaDesktopNotRunningError("EA Desktop is not running.")
 
-    class Ctx:
-        _proc = MagicMock(poll=MagicMock(return_value=0))
-        _ws_dead = True
-
-        def on(self, *_a, **_k) -> None:
-            pass
-
-        def cookies(self) -> list:
-            return []
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, *_a, **_k) -> None:
-            pass
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>deals</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            pass
-
-    with pytest.raises(ConnectBrowserClosed):
-        _extract_ea(Page(), Ctx())
+    monkeypatch.setattr(ea_session_mod, "extract_ea_desktop_token", _fail)
+    with pytest.raises(ValueError, match="EA Desktop is not running"):
+        enable_local("ea")
 
 
-def test_extract_ea_fresh_reconnect_requires_signin_before_deals_burst(monkeypatch) -> None:
-    """Reconnect must not auto-complete on stale deals traffic without visiting sign-in."""
-    poll = {"n": 0}
+def test_provider_state_respects_opt_in_and_expired_token(monkeypatch) -> None:
+    expired = _make_rs256_token(ttl_sec=-120)
+    blobs: dict[str, dict] = {
+        "ea": {"enabled": True, "status": "expired", "EA_BEARER_TOKEN": expired}
+    }
 
-    def fake_drain(_page):
-        poll["n"] += 1
-        if poll["n"] == 1:
-            return False, [], {"hook_entries": 0}
-        return True, [], {
-            "hook_entries": 21,
-            "hook_authenticated": True,
-            "hook_unauthenticated": False,
-        }
+    monkeypatch.setattr("auth.manager.spec_for", lambda _p: PROVIDERS["ea"])
+    monkeypatch.setattr("auth.manager.get_provider_blob", lambda _p: dict(blobs.get("ea", {})))
+    monkeypatch.setattr("auth.manager.platform_supported", lambda _plats: True)
+    monkeypatch.setattr(ea_session_mod, "ea_desktop_running", lambda: False)
 
-    monkeypatch.setattr("clients.ea_session.drain_ea_graphql_hook", fake_drain)
-    monkeypatch.setattr("clients.ea_session.install_ea_graphql_hook", lambda _c: None)
-    monkeypatch.setattr("clients.ea_session.ensure_ea_graphql_hook", lambda _p: None)
-    monkeypatch.setattr("clients.ea_session.write_ea_connect_snapshot", lambda *_a, **_k: None)
-    monkeypatch.setattr("auth.runner.SUCCESS_WAIT_SEC", 0.05)
-    monkeypatch.setattr("auth.runner.POLL_SEC", 0.01)
+    assert _provider_state("ea") == "expired"
 
-    class Ctx:
-        _proc = MagicMock(poll=MagicMock(return_value=None))
-        _ws_dead = False
-
-        def on(self, *_a, **_k) -> None:
-            pass
-
-        def cookies(self) -> list:
-            return [{"name": "remid", "value": "stale", "domain": ".ea.com"}]
-
-    class Page:
-        url = "https://www.ea.com/sales/deals"
-
-        def goto(self, url, *_a, **_k) -> None:
-            self.url = url
-
-        def bring_to_front(self) -> None:
-            pass
-
-        def content(self) -> str:
-            return "<html>deals</html>"
-
-        def wait_for_timeout(self, _ms: int) -> None:
-            pass
-
-    session = AuthSession("test", "ea", fresh_connect=True)
-    with pytest.raises(RuntimeError, match="not confirmed"):
-        _extract_ea(Page(), Ctx(), session=session)
-    assert poll["n"] >= 2
+    blobs["ea"] = {}
+    assert _provider_state("ea") == "disconnected"

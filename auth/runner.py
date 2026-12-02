@@ -34,12 +34,6 @@ from auth.url_hosts import host_matches
 
 SUCCESS_WAIT_SEC = 300
 POLL_SEC = 0.5
-# After deals nudge: sustained Juno UNAUTHENTICATED + remid must not spin to 300s.
-EA_UNAUTH_FAIL_SEC = 20.0
-# After deals nudge: remid + zero GraphQL hooks (capture's remid+0 gql rule) — match
-# capture_ea_browser_session timeout_s=45 with one mid-budget deals→home recovery.
-EA_DEALS_SILENCE_FAIL_SEC = 45.0
-EA_DEALS_SILENCE_RETRY_SEC = 15.0
 PSN_STORE_URL = "https://store.playstation.com/en-us/"
 
 
@@ -102,6 +96,8 @@ def _wait_for_connect_page(context, *, timeout_s: float = 15.0):
             last_err = str(exc)
             time.sleep(0.25)
     raise RuntimeError(last_err or "Connect browser has no usable page")
+
+
 PSN_SSOCOOKIE_URL = "https://ca.account.sony.com/api/v1/ssocookie"
 PSN_SSOCOOKIE_INTERVAL_SEC = 10
 
@@ -194,6 +190,7 @@ def _cookie_header(cookies: list[dict], domains: tuple[str, ...]) -> str:
         if name and value is not None:
             parts.append(f"{name}={value}")
     return "; ".join(parts)
+
 
 BATTLENET_GAMES_URL = "https://account.battle.net/games"
 
@@ -423,7 +420,6 @@ def _extract_epic_inline(page, context, session: AuthSession | None = None) -> d
     for a refresh token immediately (codes are single-use), persisting the session so
     the fetcher can reuse it. On any failure the user can still paste the code manually.
     """
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_extractors import EpicEmailExistsCfSniffer
 
     login_url = spec_for("epic").login_url
@@ -656,7 +652,6 @@ def _fetch_npsso_background(page, context) -> tuple[str, str]:
 
 def _extract_psn(page, context, session: AuthSession | None = None) -> dict[str, str]:
     """Wait for sign-in on the PlayStation Store, then capture a valid npsso."""
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_log import connect_log
     from auth.connect_loop import run_connect_poll
 
@@ -752,7 +747,6 @@ def _extract_epic_wishlist_inline(page, context, session) -> dict[str, str]:
     fetch_epic_wishlist.py. Connect completes when wishlistItems is present in
     either a GraphQL response or Epic's dehydrated React Query HTML state.
     """
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_extractors import (
         EpicEmailExistsCfSniffer,
         build_epic_wishlist_graphql_sniffer,
@@ -1097,14 +1091,12 @@ def _xbox_wishlist_connect_creds(sniffer) -> dict[str, str]:
 
 
 def _extract_xbox_wishlist_inline(page, context, session) -> dict[str, str]:
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_log import connect_log
     """Open xbox.com/wishlist, wait for MSA sign-in (detected via SSR HTML),
     then capture the Emerald wishlist API token for headless replay. The
     persistent profile remains the fallback credential.
     """
     from auth.xbox_wishlist_capture import WishlistApiSniffer
-
 
     sniffer = WishlistApiSniffer()
     _sniffer_pages: set[int] = set()
@@ -1143,7 +1135,6 @@ def _extract_xbox_wishlist_inline(page, context, session) -> dict[str, str]:
         page.goto(XBOX_WISHLIST_URL, wait_until="domcontentloaded", timeout=20000)
     except Exception:  # noqa: BLE001
         pass
-
 
     deadline = time.time() + SUCCESS_WAIT_SEC
     last_msg = 0.0
@@ -1327,7 +1318,6 @@ def _nintendo_wishlist_session_ready(
 
 def _extract_nintendo_wishlist_inline(page, context, session) -> dict[str, str]:
     """Open nintendo.com/us/wish-list/, wait for sign-in, return marker cred."""
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_log import connect_log
     from fetchers.fetch_nintendo_wishlist import (
         _customer_graphql_authed,
@@ -1500,7 +1490,6 @@ def _ubisoft_active_page(live: list) -> object | None:
 
 
 def _extract_ubisoft(page, context, session: AuthSession | None = None) -> dict[str, str]:
-    from auth.cdp_browser import abort_if_browser_closed
     from auth.connect_extractors import (
         build_ubisoft_header_sniffer,
         extract_ubisoft_session,
@@ -1568,340 +1557,6 @@ def _extract_ubisoft(page, context, session: AuthSession | None = None) -> dict[
     raise RuntimeError(
         "Ubisoft API headers not captured — sign in at ubisoft.com, complete 2FA, and open your "
         "games library. If a verify step left a blank tab, close it and click Connect again."
-    )
-
-
-def _extract_ea(page, context, session: AuthSession | None = None) -> dict[str, str]:
-    """Confirm ea.com login via in-browser Juno GraphQL (and legacy Bearer when present)."""
-    from auth.connect_log import connect_log
-    from clients.ea_client import EaAuthError
-    from clients.ea_session import (
-        EA_COOKIE_SESSION,
-        EA_DEALS_URL,
-        EA_GRAPHQL_HOST,
-        EA_HOME_URL,
-        EA_LOGIN_URL,
-        _ensure_ea_deals_ready,
-        _merge_owned_items,
-        drain_ea_graphql_hook,
-        ensure_ea_graphql_hook,
-        fetch_owned_games_inpage,
-        fetch_owned_games_playwright_request,
-        has_ea_session_cookie,
-        install_ea_graphql_hook,
-        is_ea_session_expired_page,
-        normalize_bearer,
-        probe_ea_token,
-        write_ea_connect_snapshot,
-    )
-
-    install_ea_graphql_hook(context)
-    ensure_ea_graphql_hook(page)
-    connect_log("ea", "connect poll start", key="enter")
-
-    saw_token: dict[str, Any] = {"ok": False, "value": ""}
-
-    def on_request(request) -> None:
-        if EA_GRAPHQL_HOST not in (request.url or ""):
-            return
-        auth = request.headers.get("authorization") or request.headers.get("Authorization")
-        token = normalize_bearer(auth)
-        if token:
-            saw_token["ok"] = True
-            saw_token["value"] = token
-
-    context.on("request", on_request)
-    try:
-        page.goto(EA_LOGIN_URL, wait_until="commit", timeout=25_000)
-    except Exception:
-        pass
-
-    deadline = time.time() + SUCCESS_WAIT_SEC
-    last_hint = 0.0
-    nudged = False
-    redirected_expired = False
-    saw_signin = False
-    require_signin = bool(getattr(session, "fresh_connect", False)) if session else False
-    consecutive_auth = 0
-    owned_accum: list[dict] = []
-    owned_seen: set[str] = set()
-    last_poll_log = 0.0
-    unauth_since: float | None = None
-    deals_since: float | None = None
-    saw_any_hook = False
-    silence_retry_done = False
-
-    def _login_witnessed() -> bool:
-        return saw_signin or not require_signin
-
-    while time.time() < deadline:
-        abort_if_browser_closed(context)
-
-        cookies = context.cookies()
-
-        auth_ok, owned_batch, hook_stats = drain_ea_graphql_hook(page)
-        _merge_owned_items(owned_accum, owned_seen, owned_batch)
-
-        # Mixed deals-page traffic often includes both authenticated `me` rows and
-        # unauthenticated errors in one drain — prefer auth_ok for this poll.
-        if auth_ok:
-            consecutive_auth += 1
-            unauth_since = None
-        elif hook_stats.get("hook_unauthenticated"):
-            consecutive_auth = 0
-            if nudged and unauth_since is None:
-                unauth_since = time.time()
-        else:
-            consecutive_auth = 0
-            # Empty drain: do not keep a prior rejection alive through silence.
-            unauth_since = None
-
-        hook_entries = int(hook_stats.get("hook_entries") or 0)
-        if hook_entries > 0:
-            saw_any_hook = True
-        deals_burst_ok = (
-            nudged
-            and hook_entries >= 1
-            and bool(hook_stats.get("hook_authenticated"))
-        )
-        sustained_cookie = auth_ok and _login_witnessed() and (
-            consecutive_auth >= 2 or bool(owned_accum) or deals_burst_ok
-        )
-        if sustained_cookie:
-            # Post-auth owned harvest: hard-capped (~3.5s). Empty snapshot is ok;
-            # the library fetcher loads games after Connect returns.
-            harvest_deadline = time.time() + 3.5
-            if session:
-                session.emit(
-                    "waiting_for_user",
-                    {
-                        "message": "Waiting for EA library…",
-                        "ea_deals": True,
-                        "ea_owned_harvest": True,
-                    },
-                )
-            if deals_burst_ok and not owned_accum:
-                for _ in range(2):
-                    if time.time() >= harvest_deadline:
-                        break
-                    try:
-                        page.wait_for_timeout(300)
-                    except Exception:
-                        break
-                    ensure_ea_graphql_hook(page)
-                    _auth_ok, owned_batch, _stats = drain_ea_graphql_hook(page)
-                    _merge_owned_items(owned_accum, owned_seen, owned_batch)
-                    if owned_accum:
-                        break
-            if not owned_accum and deals_burst_ok and time.time() < harvest_deadline:
-                try:
-                    # Already on deals after nudge: no long dwell; try PW first.
-                    _ensure_ea_deals_ready(page, dwell_ms=0)
-                    pw_owned = fetch_owned_games_playwright_request(context)
-                    _merge_owned_items(owned_accum, owned_seen, pw_owned)
-                except Exception:  # noqa: BLE001
-                    pass
-            if not owned_accum and deals_burst_ok and time.time() < harvest_deadline:
-                try:
-                    _ensure_ea_deals_ready(page, dwell_ms=200)
-                    inpage_owned = fetch_owned_games_inpage(page)
-                    _merge_owned_items(owned_accum, owned_seen, inpage_owned)
-                except Exception:  # noqa: BLE001
-                    pass
-            cookie_jar = context.cookies()
-            write_ea_connect_snapshot(
-                owned_accum,
-                browser_auth_ok=True,
-                cookies=cookie_jar,
-            )
-            connect_log(
-                "ea",
-                f"session ready owned={len(owned_accum)} consecutive_auth={consecutive_auth}",
-                key="ready",
-            )
-            return {
-                "EA_PROFILE": "ready",
-                "EA_BEARER_TOKEN": EA_COOKIE_SESSION,
-            }
-
-        if saw_token["ok"] and saw_token["value"] and _login_witnessed():
-            probe = probe_ea_token(saw_token["value"], cookies)
-            # APQ-owned-games miss falls back to subscription probe only — that
-            # bearer still fails fetch_ea; wait for sustained cookie handoff.
-            if probe.get("ok") and not probe.get("library_via_browser"):
-                connect_log("ea", "session ready via sniffed bearer", key="ready-bearer")
-                return {
-                    "EA_PROFILE": "ready",
-                    "EA_BEARER_TOKEN": saw_token["value"],
-                }
-            saw_token["ok"] = False
-            saw_token["value"] = ""
-
-        url = (page.url or "").lower()
-        if "signin.ea.com" in url:
-            saw_signin = True
-        signed_in = "ea.com" in url and "login" not in url and "signin.ea.com" not in url
-        expired_page = False
-        try:
-            expired_page = is_ea_session_expired_page(page.content(), page.url or "")
-        except Exception:
-            expired_page = False
-
-        if signed_in and not nudged:
-            if require_signin and not saw_signin:
-                try:
-                    page.goto(EA_LOGIN_URL, wait_until="commit", timeout=25_000)
-                    ensure_ea_graphql_hook(page)
-                except Exception:
-                    pass
-            else:
-                nudged = True
-                # Deals nav starts a fresh auth window — ignore pre-nudge unauth.
-                unauth_since = None
-                deals_since = time.time()
-                silence_retry_done = False
-                if session:
-                    session.emit("signed_in", _signed_in_payload(page.url or EA_LOGIN_URL))
-                try:
-                    page.bring_to_front()
-                except Exception:
-                    pass
-                try:
-                    page.goto(EA_DEALS_URL, wait_until="commit", timeout=25_000)
-                    ensure_ea_graphql_hook(page)
-                    page.wait_for_timeout(1500)
-                except Exception:
-                    pass
-        elif expired_page and not redirected_expired:
-            redirected_expired = True
-            unauth_since = None
-            deals_since = None
-            silence_retry_done = False
-            ensure_ea_graphql_hook(page)
-            try:
-                page.goto(EA_LOGIN_URL, wait_until="commit", timeout=25_000)
-            except Exception:
-                pass
-        elif signed_in and nudged:
-            ensure_ea_graphql_hook(page)
-
-        now = time.time()
-        if now - last_poll_log >= 2.0:
-            last_poll_log = now
-            connect_log(
-                "ea",
-                (
-                    f"poll url={_safe_connect_log_url(page.url or '')!r} nudged={nudged} "
-                    f"auth_ok={auth_ok} consecutive_auth={consecutive_auth} "
-                    f"hook_entries={hook_entries} "
-                    f"hook_unauth={bool(hook_stats.get('hook_unauthenticated'))} "
-                    f"owned={len(owned_accum)} saw_hook={saw_any_hook}"
-                ),
-                key="poll",
-            )
-
-        if (
-            nudged
-            and unauth_since is not None
-            and (now - unauth_since) >= EA_UNAUTH_FAIL_SEC
-            and has_ea_session_cookie(cookies)
-            and not auth_ok
-        ):
-            connect_log(
-                "ea",
-                (
-                    f"unauth fail after {EA_UNAUTH_FAIL_SEC:.0f}s "
-                    f"url={_safe_connect_log_url(page.url or '')!r} "
-                    f"hook_entries={hook_entries}"
-                ),
-                key="unauth-fail",
-            )
-            raise EaAuthError(
-                "EA session expired — open Connections → EA App → Reconnect and sign in at ea.com."
-            )
-
-        # remid + zero Juno traffic after deals nudge (capture's remid+0 gql rule).
-        if (
-            nudged
-            and deals_since is not None
-            and not auth_ok
-            and not saw_any_hook
-            and has_ea_session_cookie(cookies)
-        ):
-            silence_elapsed = now - deals_since
-            if not silence_retry_done and silence_elapsed >= EA_DEALS_SILENCE_RETRY_SEC:
-                silence_retry_done = True
-                connect_log(
-                    "ea",
-                    (
-                        f"deals silence retry after {EA_DEALS_SILENCE_RETRY_SEC:.0f}s "
-                        f"url={_safe_connect_log_url(page.url or '')!r}"
-                    ),
-                    key="deals-silence-retry",
-                )
-                try:
-                    ensure_ea_graphql_hook(page)
-                    page.goto(EA_DEALS_URL, wait_until="commit", timeout=25_000)
-                    ensure_ea_graphql_hook(page)
-                    page.wait_for_timeout(800)
-                    page.goto(EA_HOME_URL, wait_until="commit", timeout=25_000)
-                    ensure_ea_graphql_hook(page)
-                    page.wait_for_timeout(800)
-                except Exception:  # noqa: BLE001
-                    pass
-            if silence_elapsed >= EA_DEALS_SILENCE_FAIL_SEC:
-                connect_log(
-                    "ea",
-                    (
-                        f"silence fail after {EA_DEALS_SILENCE_FAIL_SEC:.0f}s "
-                        f"url={_safe_connect_log_url(page.url or '')!r} "
-                        f"remid=1 saw_hook=0"
-                    ),
-                    key="silence-fail",
-                )
-                raise EaAuthError(
-                    "EA session expired — open Connections → EA App → Reconnect and sign in at ea.com."
-                )
-
-        # Deals handoff needs denser SSE so the Connect UI does not look frozen
-        # while GraphQL cookies settle (EA-only; no cross-provider commit-sooner).
-        hint_interval = 3.0 if (signed_in and nudged and not expired_page) else 10.0
-        if session and now - last_hint > hint_interval:
-            last_hint = now
-            if "signin.ea.com" in url or "/login" in url:
-                msg = "Sign in to your EA account in the browser window."
-            elif expired_page:
-                msg = "EA session expired - sign in again in the browser window."
-            elif signed_in and nudged:
-                if consecutive_auth:
-                    msg = (
-                        f"Confirming EA deals session "
-                        f"({consecutive_auth} auth pulse"
-                        f"{'s' if consecutive_auth != 1 else ''}"
-                        f", {len(owned_accum)} games seen)..."
-                    )
-                else:
-                    msg = "Signed in - waiting for EA deals page auth traffic..."
-            elif signed_in:
-                msg = "Signed in - opening the EA deals page to confirm your session."
-            else:
-                msg = "Keep the window open while we confirm your EA App session."
-            session.emit(
-                "waiting_for_user",
-                {
-                    "message": msg,
-                    "ea_deals": bool(signed_in and nudged),
-                    "consecutive_auth": consecutive_auth,
-                    "owned_seen": len(owned_accum),
-                },
-            )
-
-        page.wait_for_timeout(int(POLL_SEC * 1000))
-
-    connect_log("ea", "session not confirmed before deadline", key="timeout")
-    raise RuntimeError(
-        "EA session not confirmed - sign in at ea.com and wait for the deals page "
-        "to finish loading before the window closes."
     )
 
 
@@ -1979,7 +1634,7 @@ def _extract_amazon_web(page, context, session: AuthSession | None = None) -> di
 # supported providers — run_browser_auth rejects anything not listed here.
 INLINE_PROVIDERS = {
     "psn", "steam", "itch", "itad", "xbox", "xbox_wishlist",
-    "ubisoft", "ea", "epic_wishlist", "nintendo", "nintendo_wishlist", "epic",
+    "ubisoft", "epic_wishlist", "nintendo", "nintendo_wishlist", "epic",
     "humble", "amazon_web", "battlenet", "gog",
 }
 
@@ -2028,10 +1683,6 @@ def run_browser_auth(provider: str, session: AuthSession) -> dict[str, str] | No
             "Sign in to Humble Bundle (humblebundle.com). We'll open your library page "
             "to capture the session \u2014 complete any CAPTCHA in the browser window."
         ),
-        "ea": (
-            "Sign in to your EA account. We'll open the EA deals page to capture your "
-            "library token automatically."
-        ),
         "amazon_web": (
             "Sign in on the Amazon page in the browser window. After login we'll open "
             "My Collection and save your session automatically."
@@ -2060,9 +1711,9 @@ def run_browser_auth(provider: str, session: AuthSession) -> dict[str, str] | No
     with launch_persistent_profile(
         user_data,
         headless=False,
-        # EA + GOG + Humble: load the login page during CDP attach so the first
+        # GOG + Humble: load the login page during CDP attach so the first
         # raised window is not about:blank (Humble needs www cookies before Ory).
-        initial_url=spec.login_url if provider in ("ea", "gog", "humble") else None,
+        initial_url=spec.login_url if provider in ("gog", "humble") else None,
     ) as context:
         try:
             # Epic + Humble: skip heavy STEALTH_INIT — fake plugins/permissions/
@@ -2122,8 +1773,6 @@ def run_browser_auth(provider: str, session: AuthSession) -> dict[str, str] | No
                     creds = api_extractors[provider](page, context, session)
                 elif provider == "ubisoft":
                     creds = _extract_ubisoft(page, context, session)
-                elif provider == "ea":
-                    creds = _extract_ea(page, context, session)
                 elif provider == "nintendo":
                     creds = _extract_nintendo_inline(page, context, session)
                 elif provider == "epic":

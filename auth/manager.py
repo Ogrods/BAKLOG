@@ -337,12 +337,14 @@ def _local_data_present(provider: str, blob: dict[str, Any]) -> bool:
     if provider == "ea":
         if sys.platform != "win32":
             return False
-        from clients.ea_session import ea_desktop_installed, ea_desktop_running, is_ea_token_fresh
+        from clients.ea_session import ea_desktop_running, is_ea_token_fresh
 
         tok = str(blob.get("EA_BEARER_TOKEN") or "").strip()
         if tok and is_ea_token_fresh(tok):
             return True
-        return ea_desktop_running() or ea_desktop_installed()
+        # Installed-only is not a usable session - the app must be running (or a
+        # fresh cached token must already be present).
+        return ea_desktop_running()
 
     return False
 
@@ -700,17 +702,28 @@ def enable_local(provider: str) -> None:
         raise ValueError(f"{provider} is not a local provider")
     if provider == "ea":
         from clients.ea_client import EaAuthError, EaCaptureError
-        from clients.ea_session import extract_ea_desktop_token
+        from clients.ea_session import extract_ea_desktop_token, juno_account_key
 
-        try:
-            token, _diag = extract_ea_desktop_token()
-        except (EaAuthError, EaCaptureError) as exc:
-            raise ValueError(str(exc)) from exc
-        blob = get_provider_blob("ea")
-        blob.pop("disabled", None)
-        blob["enabled"] = True
-        set_provider_blob("ea", blob)
-        mark_connected("ea", {"EA_BEARER_TOKEN": token, "enabled": "1"})
+        # Pin the profile before the blocking memory scan so a mid-scan switch
+        # cannot write the token into a different profile's secrets.
+        profile_id = get_active_profile_id()
+        with _with_profile_secrets(profile_id):
+            try:
+                token, _diag = extract_ea_desktop_token()
+            except (EaAuthError, EaCaptureError) as exc:
+                raise ValueError(str(exc)) from exc
+            account = juno_account_key(token) or ""
+            blob = get_provider_blob("ea")
+            blob.pop("disabled", None)
+            blob["enabled"] = True
+            if account:
+                blob["EA_JUNO_SUB"] = account
+            set_provider_blob("ea", blob)
+            mark_connected(
+                "ea",
+                {"EA_BEARER_TOKEN": token, "enabled": "1"},
+                profile_id=profile_id,
+            )
         return
     blob = get_provider_blob(provider)
     blob.pop("disabled", None)
@@ -761,6 +774,7 @@ def disconnect(provider: str) -> None:
             blob.pop("enabled", None)
         if provider == "ea":
             blob.pop("EA_BEARER_TOKEN", None)
+            blob.pop("EA_JUNO_SUB", None)
             blob.pop("status", None)
             blob.pop("last_error", None)
             blob.pop("expired_at", None)

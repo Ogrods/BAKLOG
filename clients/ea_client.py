@@ -187,6 +187,12 @@ class EaClient:
             },
             timeout=60,
         )
+        # Auth status before body decode so empty 401/403 still exit as auth (4),
+        # not a generic transport/non-JSON failure (1).
+        if resp.status_code in (401, 403):
+            raise EaAuthError(
+                f"EA GraphQL unauthorized ({resp.status_code}) — launch the EA App (signed in) and refresh."
+            )
         try:
             data = resp.json()
         except ValueError as exc:
@@ -255,16 +261,20 @@ class EaClient:
     ) -> list[dict[str, Any]]:
         """Query all configured Juno storefronts (EA, STEAM, EPIC) and return combined items."""
         combined: list[dict[str, Any]] = []
-        use_rich = True
         for sf in storefronts:
             try:
-                rows = self._fetch_storefront_pages(sf, rich_fields=use_rich)
+                rows = self._fetch_storefront_pages(sf, rich_fields=True)
             except EaAuthError as exc:
-                if use_rich and self._is_schema_validation_error(exc):
-                    use_rich = False
-                    rows = self._fetch_storefront_pages(sf, rich_fields=False)
-                else:
-                    raise
+                if self._is_schema_validation_error(exc):
+                    # Do not fall back to a name-only query: that drops
+                    # ownershipMethods / gameType and would publish trials and
+                    # XGP-only rows as owned.
+                    raise EaAuthError(
+                        f"EA GraphQL schema rejected entitlement fields for "
+                        f"storefront {sf}; refusing unfiltered library rows. "
+                        f"Original error: {exc}"
+                    ) from exc
+                raise
             combined.extend(rows)
         return combined
 

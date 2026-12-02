@@ -104,6 +104,25 @@ def is_ea_token_fresh(token: str, *, min_ttl_sec: int = 60) -> bool:
     return ok
 
 
+def juno_account_key(token: str) -> str | None:
+    """Stable account identity from a Juno access JWT (for profile rebind checks)."""
+    parsed = decode_juno_jwt(token)
+    if not parsed:
+        return None
+    _header, payload = parsed
+    for key in ("sub", "pid", "user_id", "uid"):
+        val = payload.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    nexus = payload.get("nexus")
+    if isinstance(nexus, dict):
+        for key in ("uid", "pid", "sub"):
+            val = nexus.get(key)
+            if val is not None and str(val).strip():
+                return str(val).strip()
+    return None
+
+
 def ea_desktop_installed() -> bool:
     """Cheap on-disk check for EA Desktop on Windows (<1 ms, safe for status polls)."""
     if sys.platform != "win32":

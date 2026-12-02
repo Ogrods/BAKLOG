@@ -141,43 +141,37 @@ def test_get_owned_games_queries_all_storefronts_and_paginates() -> None:
     assert len(JUNO_STOREFRONTS) == 3
 
 
-def test_get_owned_games_falls_back_to_minimal_fields_on_schema_error() -> None:
-    calls: list[str] = []
-
+def test_graphql_post_treats_empty_401_as_auth_error() -> None:
     def fake_post(url, json=None, timeout=60):
-        q = (json or {}).get("query", "")
-        calls.append(q)
-        if "baseItem" in q:
-            return _make_resp(
-                {"errors": [{"message": "Graphql validation error: Cannot query field 'baseItem'"}]}
-            )
-        return _make_resp(
-            {
-                "data": {
-                    "me": {
-                        "ownedGameProducts": {
-                            "next": None,
-                            "items": [
-                                {
-                                    "originOfferId": "OFW-1",
-                                    "product": {"name": "Dead Space", "gameSlug": "dead-space"},
-                                }
-                            ],
-                        }
-                    }
-                }
-            }
-        )
+        resp = MagicMock()
+        resp.status_code = 401
+        resp.text = ""
+        resp.json.side_effect = ValueError("no json")
+        return resp
 
     client = EaClient("tok")
     client.session = MagicMock()
     client.session.post = fake_post
 
-    items = client.get_owned_games(storefronts=("EA",))
-    assert len(items) == 1
-    assert items[0]["product"]["name"] == "Dead Space"
-    assert any("baseItem" in q for q in calls)
-    assert any("baseItem" not in q for q in calls)
+    with pytest.raises(EaAuthError, match="unauthorized \\(401\\)"):
+        client.probe_owned_games()
+
+
+def test_get_owned_games_refuses_unfiltered_fallback_on_schema_error() -> None:
+    def fake_post(url, json=None, timeout=60):
+        q = (json or {}).get("query", "")
+        if "baseItem" in q:
+            return _make_resp(
+                {"errors": [{"message": "Graphql validation error: Cannot query field 'baseItem'"}]}
+            )
+        return _make_resp({"data": {"me": {"ownedGameProducts": {"next": None, "items": []}}}})
+
+    client = EaClient("tok")
+    client.session = MagicMock()
+    client.session.post = fake_post
+
+    with pytest.raises(EaAuthError, match="refusing unfiltered library rows"):
+        client.get_owned_games(storefronts=("EA",))
 
 
 def test_get_play_times_chunks_slugs() -> None:

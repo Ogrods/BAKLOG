@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 
 from auth import mark_connected, mark_invalid, resolve_env
 from auth.manager import is_local_provider_disabled
-from auth.secrets import get_provider_blob
+from auth.secrets import get_provider_blob, set_provider_blob
 from clients.ea_client import (
     EA_PLAY_OWNERSHIP,
     REAL_OWNERSHIP,
@@ -28,6 +28,7 @@ from clients.ea_session import (
     EaDesktopNotRunningError,
     extract_ea_desktop_token,
     is_ea_token_fresh,
+    juno_account_key,
 )
 from clients.hltb_client import HltbClient
 from fetchers._authoritative import EA
@@ -39,6 +40,7 @@ from fetchers._base import (
     catalog_file,
     configure_stdout,
     merge_cached_row,
+    refuse_drift_result,
     refuse_empty_result,
     row_key_by_id,
     write_catalog_guarded,
@@ -83,10 +85,40 @@ def _ea_connected() -> bool:
     return bool(blob.get("enabled") or blob.get("status") in ("connected", "expired"))
 
 
+_SAFE_DEBUG_KEYS = frozenset({
+    "token_source",
+    "memory_scan",
+    "memory_scan_error",
+    "stored_token_expired",
+    "raw_item_count",
+    "graphql_error",
+    "account_mismatch",
+})
+_MEMORY_SCAN_SAFE_KEYS = (
+    "processes_seen",
+    "opened_any",
+    "candidates_valid",
+    "selected_pid",
+    "selected_exe",
+    "ttl_hours",
+)
+
+
 def _write_fetch_debug(debug: dict[str, Any]) -> None:
+    """Persist non-secret fetch diagnostics only (never bearer tokens)."""
+    safe: dict[str, Any] = {}
+    for key, val in (debug or {}).items():
+        if key not in _SAFE_DEBUG_KEYS:
+            continue
+        if key == "memory_scan" and isinstance(val, dict):
+            safe[key] = {k: val.get(k) for k in _MEMORY_SCAN_SAFE_KEYS if k in val}
+            continue
+        if isinstance(val, str) and val.count(".") == 2 and len(val) > 40:
+            continue
+        safe[key] = val
     path = fetch_debug_json()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(debug, indent=2, ensure_ascii=False), encoding="utf-8")
+    path.write_text(json.dumps(safe, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def _resolve_juno_token() -> tuple[str, str, dict[str, Any]]:
@@ -102,13 +134,36 @@ def _resolve_juno_token() -> tuple[str, str, dict[str, Any]]:
 
     try:
         live_token, scan_diag = extract_ea_desktop_token()
-        debug["memory_scan"] = scan_diag
+        debug["memory_scan"] = {k: scan_diag.get(k) for k in _MEMORY_SCAN_SAFE_KEYS if k in scan_diag}
         debug["token_source"] = "ea_desktop_memory"
-        mark_connected("ea", {"EA_BEARER_TOKEN": live_token, "enabled": "1"})
+
+        live_account = juno_account_key(live_token) or ""
+        stored_account = str(get_provider_blob("ea").get("EA_JUNO_SUB") or "").strip()
+        if stored_account and live_account and stored_account != live_account:
+            debug["account_mismatch"] = True
+            raise EaAuthError(
+                "EA Desktop is signed into a different account than this profile. "
+                "Open Connections → EA App → Connect to rebind, or sign back into the original "
+                "account in the EA App."
+            )
+        # Skip credential restore if the user disconnected mid-refresh.
+        if not is_local_provider_disabled("ea"):
+            if live_account:
+                blob = get_provider_blob("ea")
+                blob["EA_JUNO_SUB"] = live_account
+                set_provider_blob("ea", blob)
+            mark_connected("ea", {"EA_BEARER_TOKEN": live_token, "enabled": "1"})
         return live_token, "ea_desktop_memory", debug
-    except (EaDesktopNotRunningError, EaCaptureError, EaAuthError) as exc:
+    except EaDesktopNotRunningError as exc:
+        # Subclass of EaAuthError - must not use the generic re-raise below.
         scan_error = exc
         debug["memory_scan_error"] = str(exc)
+    except EaCaptureError as exc:
+        scan_error = exc
+        debug["memory_scan_error"] = str(exc)
+    except EaAuthError:
+        # Account mismatch (and similar) must not fall through to a stale cache.
+        raise
 
     stored = (resolve_env("EA_BEARER_TOKEN", provider="ea") or "").strip()
     if stored and is_ea_token_fresh(stored):
@@ -341,7 +396,13 @@ def main() -> int:
             mark_invalid("ea", error=str(exc))
             stats.error(str(exc))
             return stats.finish("fetch_ea", t0, exit_code=EXIT_CODE_AUTH)
-        stats.error(f"EA GraphQL request failed ({token_source}): {exc}")
+        if token_source == "ea_desktop_memory":
+            source_label = "live EA Desktop"
+        elif token_source == "stored_cache":
+            source_label = "cached token"
+        else:
+            source_label = "EA session"
+        stats.error(f"EA GraphQL request failed ({source_label}): {exc}")
         return stats.finish("fetch_ea", t0, exit_code=1)
     except Exception as exc:  # noqa: BLE001
         stats.error(f"EA GraphQL transport error: {exc}")
@@ -349,8 +410,14 @@ def main() -> int:
 
     items = [i for i in raw_items if _should_include(i)]
     deduped = _dedupe_items(items)
+    if token_source == "ea_desktop_memory":
+        source_label = "live EA Desktop"
+    elif token_source == "stored_cache":
+        source_label = "cached token"
+    else:
+        source_label = "EA session"
     print(
-        f"Found {len(deduped)} EA titles (from {len(raw_items)} Juno rows via {token_source}).",
+        f"Found {len(deduped)} EA titles (from {len(raw_items)} Juno rows via {source_label}).",
         flush=True,
     )
 
@@ -426,6 +493,15 @@ def main() -> int:
             merge_cached_row(row, cached, authoritative=EA, hltb_updated=hltb_updated)
         )
 
+    drift_exit = refuse_drift_result(
+        games_out,
+        label="EA library rows",
+        allow_drift=args.allow_drift,
+        output_path=GAMES_EA_JSON,
+    )
+    if drift_exit is not None:
+        return stats.finish("fetch_ea", t0, exit_code=drift_exit)
+
     games_out = apply_carry_forward(
         games_out,
         existing,
@@ -445,12 +521,14 @@ def main() -> int:
         count=games_out,
         label="EA library",
         allow_empty=args.allow_empty,
-        allow_drift=args.allow_drift,
+        allow_drift=True,  # fresh-count drift already checked above
     )
     if refused:
         return stats.finish("fetch_ea", t0, exit_code=refused)
 
-    mark_connected("ea", {"EA_BEARER_TOKEN": token, "enabled": "1"})
+    # Do not restore credentials if the user disconnected while this run was in flight.
+    if not is_local_provider_disabled("ea"):
+        mark_connected("ea", {"EA_BEARER_TOKEN": token, "enabled": "1"})
     print(f"\nWrote {len(games_out)} games to {GAMES_EA_JSON}.", flush=True)
     stats.ok = len(games_out)
     return stats.finish("fetch_ea", t0, exit_code=0, extra=f"{len(games_out)} games")

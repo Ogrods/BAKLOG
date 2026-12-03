@@ -116,6 +116,7 @@ def _build_row(title: dict, hltb: dict | None) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Fetch Xbox library via OpenXBL")
+    parser.add_argument("--refresh", action="store_true", help="Refetch Xbox library metadata")
     parser.add_argument("--skip-hltb", action="store_true")
     add_only_new_arg(parser)
     add_allow_empty_arg(parser)
@@ -176,7 +177,7 @@ def main() -> int:
         name = title.get("name") or tid_placeholder(title)
         tid = str(title.get("titleId") or title.get("modernTitleId") or "")
         cached = existing.get(tid)
-        if args.only_new and cached:
+        if args.only_new and cached and not args.refresh:
             games_out.append(cached)
             stats.ok += 1
             loop_hb.tick_progress(i, len(games), "Xbox library", "cached")
@@ -185,13 +186,23 @@ def main() -> int:
         loop_hb.reset()
         hltb = None
         hltb_updated = False
-        if not args.skip_hltb:
+        if not args.skip_hltb and (
+            args.refresh or cached is None or cached.get("hltb_main_hours") is None
+        ):
             try:
                 time.sleep(HLTB_DELAY_SEC)
                 hltb = hltb_client.lookup(name)
                 hltb_updated = bool(hltb)
             except Exception as e:
                 stats.warn(f"HLTB for {name!r}: {e}")
+        elif cached:
+            hltb = {
+                "hltb_main_hours": cached.get("hltb_main_hours"),
+                "hltb_main_extra_hours": cached.get("hltb_main_extra_hours"),
+                "hltb_completionist_hours": cached.get("hltb_completionist_hours"),
+                "hltb_match_confidence": cached.get("hltb_match_confidence"),
+                "hltb_name": cached.get("hltb_name"),
+            }
         games_out.append(
             merge_cached_row(
                 _build_row(title, hltb),

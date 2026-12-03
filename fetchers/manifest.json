@@ -105,6 +105,9 @@
         "--skip-hltb",
         "--only-new"
       ],
+      "refreshArgs": [
+        "--refresh"
+      ],
       "metaKey": "xbox",
       "color": "#107C10",
       "requires": [

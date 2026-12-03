@@ -410,9 +410,11 @@ class Run:
                 self._internal_extra_args,
             )
         spec = _fetchers()[self.key]
+        refresh_args = list(spec.get("refreshArgs") or [])
         argv = list(spec["argv"])
-        if self.refresh:
-            for arg in spec.get("refreshArgs") or []:
+        if self.refresh and refresh_args:
+            argv = [a for a in argv if a != "--only-new"]
+            for arg in refresh_args:
                 if arg not in argv:
                     argv.append(arg)
         return argv

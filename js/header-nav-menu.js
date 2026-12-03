@@ -11,6 +11,9 @@ const SHEET_CLASS = 'header-nav-sheet';
 let releaseTrap = null;
 let releaseEsc = null;
 let fitRaf = 0;
+let resizeObserver = null;
+let mutationObserver = null;
+let isSyncing = false;
 
 function isTabletMq() {
   return typeof window !== 'undefined'
@@ -39,6 +42,12 @@ function els() {
   };
 }
 
+function horizontalMargins(el) {
+  if (!el) return 0;
+  const s = getComputedStyle(el);
+  return (parseFloat(s.marginLeft) || 0) + (parseFloat(s.marginRight) || 0);
+}
+
 /** Put bug + profile back in the header actions (after fullscreen). */
 function parkExtrasInActions() {
   const { actions, extras, reportBug, profileWrap, fullscreen } = els();
@@ -57,8 +66,8 @@ function parkExtrasInActions() {
 function parkExtrasInSheet() {
   const { extras, reportBug, profileWrap } = els();
   if (!extras) return;
-  if (reportBug) extras.appendChild(reportBug);
-  if (profileWrap) extras.appendChild(profileWrap);
+  if (reportBug && reportBug.parentElement !== extras) extras.appendChild(reportBug);
+  if (profileWrap && profileWrap.parentElement !== extras) extras.appendChild(profileWrap);
   extras.hidden = false;
 }
 
@@ -140,11 +149,11 @@ function measureNeedsSheet() {
   void row.offsetWidth;
   const styles = getComputedStyle(row);
   const gapX = parseFloat(styles.columnGap || styles.gap || '0') || 0;
-  // Two gaps between three flex children (brand | nav | actions).
+  // Two gaps between three flex children (brand | nav | actions), plus margins.
   const need =
-    brand.getBoundingClientRect().width
-    + nav.scrollWidth
-    + actions.getBoundingClientRect().width
+    brand.getBoundingClientRect().width + horizontalMargins(brand)
+    + nav.scrollWidth + horizontalMargins(nav)
+    + actions.getBoundingClientRect().width + horizontalMargins(actions)
     + gapX * 2;
   const avail = row.clientWidth;
 
@@ -191,10 +200,19 @@ function applySheetMode(on) {
 }
 
 function syncSheetMode() {
-  applySheetMode(measureNeedsSheet());
+  if (isSyncing) return;
+  isSyncing = true;
+  try {
+    applySheetMode(measureNeedsSheet());
+  } finally {
+    // Discard mutations caused by our own parkExtras / class toggles.
+    mutationObserver?.takeRecords();
+    isSyncing = false;
+  }
 }
 
 function scheduleFitSync() {
+  if (isSyncing) return;
   if (fitRaf) cancelAnimationFrame(fitRaf);
   fitRaf = requestAnimationFrame(() => {
     fitRaf = 0;
@@ -202,9 +220,18 @@ function scheduleFitSync() {
   });
 }
 
+function disconnectObservers() {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  mutationObserver?.disconnect();
+  mutationObserver = null;
+}
+
 export function initHeaderNavMenu() {
-  const { toggle, backdrop, panel } = els();
+  const { toggle, backdrop, panel, row, brand, nav, actions } = els();
   if (!toggle || !panel) return;
+
+  disconnectObservers();
 
   toggle.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -219,11 +246,22 @@ export function initHeaderNavMenu() {
 
   window.addEventListener('resize', scheduleFitSync, { passive: true });
   if (typeof ResizeObserver === 'function') {
-    const row = document.querySelector('.app-header-row');
-    if (row) {
-      const ro = new ResizeObserver(() => scheduleFitSync());
-      ro.observe(row);
+    resizeObserver = new ResizeObserver(() => scheduleFitSync());
+    for (const el of [row, brand, nav, actions]) {
+      if (el) resizeObserver.observe(el);
     }
+  }
+  if (typeof MutationObserver === 'function') {
+    mutationObserver = new MutationObserver(() => scheduleFitSync());
+    const opts = {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'class'],
+    };
+    if (actions) mutationObserver.observe(actions, opts);
+    if (nav) mutationObserver.observe(nav, opts);
   }
   if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia(TABLET_MQ);

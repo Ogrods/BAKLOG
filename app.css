@@ -13275,6 +13275,13 @@ html[data-theme="ember"] .conn-primary:hover {
 .app-header-row {
   flex-wrap: nowrap;
 }
+.app-header-nav {
+  flex-wrap: nowrap;
+}
+.app-header-nav .view-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 
 html.header-nav-sheet .app-header-row {
   row-gap: 0.5rem;

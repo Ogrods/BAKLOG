@@ -95,7 +95,6 @@ describe('header nav hamburger menu', () => {
       addListener: vi.fn(),
       removeListener: vi.fn(),
     }));
-    // Make row wide enough for brand + nav + actions in the mocked layout.
     const row = document.querySelector('.app-header-row');
     row.style.width = '1200px';
     document.getElementById('appHeaderNav').style.width = '200px';
@@ -117,5 +116,54 @@ describe('header nav hamburger menu', () => {
     expect(document.documentElement.classList.contains(headerNavSheetClassForTest())).toBe(false);
     expect(openHeaderNavMenu()).toBe(false);
     expect(document.querySelector('.app-header-actions').contains(document.getElementById('reportBugHeader'))).toBe(true);
+  });
+
+  it('engages sheet mode when actions widen past available width', () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: false,
+      media: String(query),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    }));
+
+    let roCallback = null;
+    const observed = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb) { roCallback = cb; }
+      observe(el) { observed.push(el); }
+      disconnect() {}
+    });
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+
+    let actionsWidth = 150;
+    const row = document.querySelector('.app-header-row');
+    const actions = document.querySelector('.app-header-actions');
+    Object.defineProperty(row, 'clientWidth', { configurable: true, get: () => 1100 });
+    Object.defineProperty(document.querySelector('.app-header-brand'), 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ width: 200 }),
+    });
+    Object.defineProperty(actions, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ width: actionsWidth }),
+    });
+    Object.defineProperty(document.getElementById('appHeaderNav'), 'scrollWidth', {
+      configurable: true,
+      get: () => 500,
+    });
+
+    initHeaderNavMenu();
+    expect(observed).toContain(actions);
+    expect(document.documentElement.classList.contains(headerNavSheetClassForTest())).toBe(false);
+
+    // Simulate fetcher pill widening inside .app-header-actions
+    actionsWidth = 450;
+    roCallback();
+    expect(document.documentElement.classList.contains(headerNavSheetClassForTest())).toBe(true);
   });
 });

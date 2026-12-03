@@ -112,7 +112,7 @@ describe('trophy popover', () => {
     const pop = document.getElementById('trophyPop');
     const btn = pop.querySelector('[data-deep-sync]');
     expect(btn).toBeTruthy();
-    expect(btn.textContent).toBe('Deep sync');
+    expect(btn.textContent).toBe('Deep sync PSN');
     expect(btn.dataset.store).toBe('psn');
     expect(btn.dataset.key).toBe('psn:42');
     expect(pop.classList.contains('trophy-pop--interactive')).toBe(true);

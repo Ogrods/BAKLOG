@@ -4504,7 +4504,7 @@ html:has(#viewLoadingOverlay.show) .app-footer {
 .app-header-brand h1 {
   color: var(--accent);
 }
-/* BETA tag â€” in-flow flex child; delete the .brand-beta span to snap header back. */
+/* BETA tag \2014 in-flow flex child; delete the .brand-beta span to snap header back. */
 .brand-beta {
   display: inline-flex;
   align-items: center;
@@ -4537,7 +4537,7 @@ html:has(#viewLoadingOverlay.show) .app-footer {
   display: none;
 }
 .brand-beta-ver:not(.hidden)::before {
-  content: "Â·";
+  content: "\00B7";
   margin-right: 0.3em;
   opacity: 0.7;
 }
@@ -10356,17 +10356,17 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
   tbody
   tr.sponsored-table-row
   > td.col-house-promo,
-#tableWrap.table-phone
-  .games-table
-  tbody
-  tr.sponsored-table-row
-  > td.col-game {
+#tableWrap.table-phone .games-table tbody tr.sponsored-table-row > td.col-game {
   display: block;
   width: 100%;
   grid-column: auto;
   grid-row: auto;
 }
-#tableWrap.table-phone .games-table tbody tr.sponsored-table-row .house-table-strip {
+#tableWrap.table-phone
+  .games-table
+  tbody
+  tr.sponsored-table-row
+  .house-table-strip {
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 0.4rem 0.65rem;
@@ -11489,10 +11489,10 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
   border: 1px solid
     color-mix(in srgb, var(--accent, #38bdf8) 35%, var(--border));
   background: linear-gradient(
-      165deg,
-      color-mix(in srgb, var(--accent) 8%, var(--bg-panel)),
-      var(--bg-panel)
-    );
+    165deg,
+    color-mix(in srgb, var(--accent) 8%, var(--bg-panel)),
+    var(--bg-panel)
+  );
 }
 .pro-view-hero-banner {
   display: block;
@@ -12207,7 +12207,8 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
     z-index: 2;
     box-shadow: 6px 0 10px -6px color-mix(in srgb, #000 55%, transparent);
   }
-  .conn-rail-steam-wrap:has(.conn-rail-item.is-selected) .conn-rail-item.is-selected {
+  .conn-rail-steam-wrap:has(.conn-rail-item.is-selected)
+    .conn-rail-item.is-selected {
     position: static;
     box-shadow: none;
   }
@@ -13197,8 +13198,7 @@ html[data-theme="ember"] .conn-primary:hover {
   }
   18% {
     opacity: 1;
-    transform: translate(calc(var(--baklog-dx, 0) + 0.1em), -0.18em)
-      scale(1.12);
+    transform: translate(calc(var(--baklog-dx, 0) + 0.1em), -0.18em) scale(1.12);
   }
   100% {
     opacity: 0;
@@ -13382,8 +13382,7 @@ html.header-nav-sheet .header-nav-panel {
   flex-direction: column;
   width: min(18.5rem, 86vw);
   max-width: 100%;
-  padding: max(0.85rem, env(safe-area-inset-top, 0px))
-    0.85rem
+  padding: max(0.85rem, env(safe-area-inset-top, 0px)) 0.85rem
     max(0.85rem, env(safe-area-inset-bottom, 0px));
   padding-left: max(0.85rem, env(safe-area-inset-left, 0px));
   background: var(--bg-panel);
@@ -13469,7 +13468,9 @@ html.header-nav-sheet .header-nav-sheet-extras .profile-menu-panel {
     grid-template-columns: 1fr;
   }
   /* Clear fixed A-Z rail on library/wishlist/itch (not dash/connections/pro). */
-  html:not([data-init-view="dashboard"]):not([data-init-view="connections"]):not([data-init-view="pro"])
+  html:not([data-init-view="dashboard"]):not(
+      [data-init-view="connections"]
+    ):not([data-init-view="pro"])
     #tableShell {
     padding-right: 1.25rem;
   }
@@ -13809,7 +13810,13 @@ body {
 /* Tablet: keep anchored popover; tighten cap + respect safe-area. */
 @media (max-width: 1023.98px) and (min-width: 640px) {
   .fetcher-popover {
-    max-height: min(85dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px));
+    max-height: min(
+      85dvh,
+      calc(
+        100dvh - env(safe-area-inset-top, 0px) -
+          env(safe-area-inset-bottom, 0px) - 24px
+      )
+    );
   }
 }
 /* Slimmer in compact, wider in landscape so source chips get more room.
@@ -15052,4 +15059,3 @@ body {
   background: color-mix(in srgb, var(--accent, #38bdf8) 16%, transparent);
   color: var(--accent, #38bdf8);
 }
-

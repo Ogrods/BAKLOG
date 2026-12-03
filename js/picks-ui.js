@@ -149,9 +149,9 @@ export function effectivePicksTab() {
     return "wishlistDeals";
   }
   if (view === "itch") {
-    const t = state.prefs.itchPicksTab || state.prefs.picksTab;
-    if (t === "wishlistDeals" || isCustomListTab(t)) return state.prefs.itchPicksTab || "topRated";
-    return t || "topRated";
+    const t = state.prefs.itchPicksTab || "topRated";
+    if (t === "wishlistDeals" || isCustomListTab(t)) return "topRated";
+    return t;
   }
   const t = state.prefs.picksTab;
   if (t === "wishlistDeals") return state.prefs.libraryPicksTab || "topRated";
@@ -198,7 +198,7 @@ export function renderPicks() {
   let data;
   const customIdx = parseCustomListTabId(tab);
   switch (tab) {
-    case "nextUp": data = pickView === "library" ? nextUp : []; break;
+    case "nextUp": data = (pickView === "library" || pickView === "itch") ? nextUp : []; break;
     case "quickWins": data = pickView === "library" ? quickWins : []; break;
     case "hiddenGems": data = pickView === "library" ? hidden : []; break;
     case "returnTo": data = pickView === "library" ? returnTo : []; break;
@@ -212,7 +212,7 @@ export function renderPicks() {
         data = pickView === "wishlist" ? wishlistDeals : backlogRated;
       }
   }
-  if (pickView === "itch" && tab !== "topRated" && customIdx < 0) data = backlogRated;
+  if (pickView === "itch" && tab !== "topRated" && tab !== "nextUp" && customIdx < 0) data = backlogRated;
   const limit = getPicksLimitForView(pickView);
   const isCustomTab = isCustomListTab(tab);
   const pickLoc = tab === 'wishlistDeals'
@@ -241,6 +241,8 @@ export function renderPicks() {
       : "No wishlist deals on sale right now. Refresh prices from Fetcher health, or check back after the next sale.")
     : pickView === "wishlist" && !isItadDealsAvailable()
     ? "Connect ITAD in Connections, then run the deal price fetcher to see wishlist deals here."
+    : pickView === "itch" && tab === "nextUp"
+      ? "No itch.io games marked as Next up yet."
     : pickView === "itch"
       ? "No rated itch.io backlog games yet. Most indie titles won't have Steam review scores."
       : "No games match this tab yet.";
@@ -306,8 +308,11 @@ export function renderPicks() {
     picksGrid.dataset.renderer = "";
   }
   document.querySelectorAll(".pick-tab").forEach(el => {
-    const owner = el.dataset.pickView;
-    const visibleHere = !owner || owner === pickView;
+    const rawViews = String(el.dataset.pickView || "")
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean);
+    const visibleHere = !rawViews.length || rawViews.includes(pickView);
     el.classList.toggle("active", visibleHere && el.dataset.tab === tab);
   });
   updatePicksChrome();

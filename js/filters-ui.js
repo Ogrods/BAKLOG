@@ -585,11 +585,13 @@ export function updateViewChrome(options) {
 
 export function updatePickTabsVisibility() {
   const lists = getCustomLists();
+  const pickView = state.activeView === "wishlist" ? "wishlist" : state.activeView === "itch" ? "itch" : "library";
   document.querySelectorAll(".pick-tab").forEach(btn => {
-    const owner = btn.dataset.pickView;
-    // Each tab declares data-pick-view (library | wishlist). Hide tabs that
-    // belong to another view so wishlist never shows library "Top Rated", etc.
-    let hidden = !!owner && owner !== state.activeView;
+    const rawViews = String(btn.dataset.pickView || "")
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean);
+    let hidden = rawViews.length > 0 && !rawViews.includes(pickView);
     const customMatch = /^customList([0-2])$/.exec(btn.dataset.tab || '');
     if (customMatch) {
       const idx = Number(customMatch[1]);

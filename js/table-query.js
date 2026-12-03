@@ -316,7 +316,7 @@ function passesFilter(ctx, g) {
   if (view === 'library') {
     if (prefs.storeFilter && ng.store !== prefs.storeFilter) return false;
     if (prefs.releaseYearFilter && !matchesReleaseYearFilter(g, prefs.releaseYearFilter)) return false;
-    if (hiddenKeys.has(gameKey(g))) return false;
+    if (!prefs.storeFilter && hiddenKeys.has(gameKey(g))) return false;
     if (ctx.customListKeySet && !ctx.customListKeySet.has(gameKey(g))) return false;
   }
   if (view === 'wishlist') {
@@ -324,7 +324,7 @@ function passesFilter(ctx, g) {
       const target = g.wishlist_store || g.store_target || (g.manual ? 'manual' : 'steam');
       if (target !== prefs.wishlistStoreFilter) return false;
     }
-    if (hiddenKeys && hiddenKeys.has(gameKey(g))) return false;
+    if (!prefs.wishlistStoreFilter && hiddenKeys && hiddenKeys.has(gameKey(g))) return false;
     if (!passesDealFilters(ctx, g)) return false;
   }
   if (view === 'itch' && ctx.sessionPrefs?.itchHideNonGames && !itchIsGame(g)) return false;

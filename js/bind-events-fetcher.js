@@ -27,7 +27,7 @@ export function handleGlobalStatusClick(e) {
   // Capture navigate target before clearing sticky failed (map drives routing).
   const navTarget = isFailed ? primaryFailureNavigateTarget() : null;
   if (isFailed) {
-    // Always clear â€” otherwise a red pill with an already-connected provider
+    // Always clear — otherwise a red pill with an already-connected provider
     // (or a non-auth failure) stays red and bricks subsequent fetcher UI.
     dismissStickyFailedState({ all: true });
   }
@@ -40,12 +40,12 @@ export function handleGlobalStatusClick(e) {
 }
 
 /**
-- Wire every fetcher-health surface: the dashboard health panel toggles/sliders,
-- the bottom fetcher bar + popover, the log launcher, and the deep-sync hook.
+ * Wire every fetcher-health surface: the dashboard health panel toggles/sliders,
+ * the bottom fetcher bar + popover, the log launcher, and the deep-sync hook.
  *
-- Extracted from bind-events.js so that file stays a thin orchestrator (and so
-- the fetcher-health DOM wiring lives next to the module it drives). Called once
-- from bindEvents().
+ * Extracted from bind-events.js so that file stays a thin orchestrator (and so
+ * the fetcher-health DOM wiring lives next to the module it drives). Called once
+ * from bindEvents().
  */
 export function bindFetcherHealthEvents() {
   document.getElementById("dashboardFetcherHealth")?.addEventListener("change", e => {
@@ -138,18 +138,25 @@ export function bindFetcherHealthEvents() {
     fetcherRunner.run(key, { refresh });
   });
 
-  // Pro-only deep achievement/trophy sync: re-pull the store's achievement data.
+  // Pro-only full-store deep sync: refresh all library and trophy/achievement data for PSN or Xbox.
   document.addEventListener("baklog:deep-sync", (e) => {
-    const store = e.detail?.store;
+    const store = (e.detail?.store || "").toLowerCase();
     if (store !== "psn" && store !== "xbox") return;
-    const notifyError = (msg) => {
+    const storeLabel = store === "psn" ? "PSN" : "Xbox";
+    const formatErr = (err) => {
+      if (!err) return `Unable to start full ${storeLabel} sync (busy, disconnected, or offline).`;
+      if (typeof err === "string") return err;
+      return err.message || String(err);
+    };
+    const notifyError = (err) => {
+      const msg = formatErr(err);
       console.error(`[deep-sync ${store}]`, msg);
       void import("./notice-toast.js").then(async ({ showNoticeToast }) => {
         const { escapeHtml } = await import("./dom-util.js");
-        const detail = escapeHtml(String(msg || "could not start").slice(0, 120));
+        const detail = escapeHtml(msg.slice(0, 140));
         showNoticeToast({
           id: "deepSyncError",
-          html: `<strong>Deep sync failed</strong><span>${detail}</span>`,
+          html: `<strong>${storeLabel} deep sync failed</strong><span>${detail}</span>`,
           variant: "error",
         });
       });
@@ -157,7 +164,9 @@ export function bindFetcherHealthEvents() {
     void Promise.resolve(fetcherRunner.run(store, { refresh: true }))
       .then((started) => {
         if (!started) {
-          notifyError(`Unable to start ${store.toUpperCase()} sync (busy, disconnected, or offline).`);
+          notifyError(
+            `Unable to start full ${storeLabel} sync (busy, disconnected, or offline).`,
+          );
         }
       })
       .catch(notifyError);

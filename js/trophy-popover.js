@@ -3,6 +3,18 @@ import { proFeaturesUnlocked } from "./auth-gate.js";
 
 const POP_ID = "trophyPop";
 const DEEP_SYNC_STORES = new Set(["psn", "xbox"]);
+const DEEP_SYNC_COPY = {
+  psn: {
+    label: "Deep sync PSN",
+    title: "Refresh all PSN trophies & library data",
+    ariaLabel: "Deep sync PSN: refresh all PSN trophies and library data",
+  },
+  xbox: {
+    label: "Deep sync Xbox",
+    title: "Refresh all Xbox achievements & library data",
+    ariaLabel: "Deep sync Xbox: refresh all Xbox achievements and library data",
+  },
+};
 const GAP = 6;
 const VIEWPORT_PAD = 8;
 
@@ -79,16 +91,21 @@ function buildPopHtml(pill) {
     ${buildMeterHtml(pill)}`;
 }
 
-/** Pro-only deep-sync footer for PSN/Xbox pills: cached % is free; a full
--  achievement/trophy re-pull is a paid-tier action. */
+/** Pro-only full-store deep-sync footer for PSN/Xbox pills: cached % is free;
+ *  refreshing all trophies/achievements & library data for the store is Pro-gated. */
 function buildMeterHtml(pill) {
   if (!proFeaturesUnlocked()) return "";
   const store = (pill.dataset.store || "").toLowerCase();
   if (!DEEP_SYNC_STORES.has(store)) return "";
+  const copy = DEEP_SYNC_COPY[store] || {
+    label: `Deep sync ${store.toUpperCase()}`,
+    title: `Refresh all ${store.toUpperCase()} trophies/achievements & library data`,
+    ariaLabel: `Deep sync ${store.toUpperCase()}: refresh all library and trophy data`,
+  };
   const key = pill.dataset.key || "";
   const name = pill.dataset.name || "";
   return `<div class="trophy-pop-meter">
-    <button type="button" class="trophy-pop-sync" data-deep-sync data-store="${escapeHtml(store)}" data-key="${escapeHtml(key)}" data-name="${escapeHtml(name)}">Deep sync</button>
+    <button type="button" class="trophy-pop-sync" data-deep-sync data-store="${escapeHtml(store)}" data-key="${escapeHtml(key)}" data-name="${escapeHtml(name)}" title="${escapeHtml(copy.title)}" aria-label="${escapeHtml(copy.ariaLabel)}">${escapeHtml(copy.label)}</button>
   </div>`;
 }
 

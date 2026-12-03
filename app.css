@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Responsive system (BAKLOG audit — Phase 0+)
+   Responsive system (BAKLOG audit â€” Phase 0+)
    Desktop-first. All new responsive rules use these tiers only.
    Do not add ad-hoc breakpoints (legacy 720/767/900 migrate opportunistically).
 
@@ -11,7 +11,7 @@
    (--touch-min in phone block below).
    ========================================================================== */
 
-/* R5 type tokens — tablet/phone only; desktop keeps literal sizes below. */
+/* R5 type tokens â€” tablet/phone only; desktop keeps literal sizes below. */
 @media (max-width: 1023.98px) {
   :root {
     --type-ribbon: 0.78rem;
@@ -32,7 +32,7 @@
 /* === Global error toast ===
    Surfaces uncaught errors + unhandled promise rejections. Top-right so it
    never collides with the bottom-right undoToast / debug overlay. Sticky
-   (no auto-dismiss) because errors are not ephemeral — the user has to
+   (no auto-dismiss) because errors are not ephemeral â€” the user has to
    actively dismiss or fix them. */
 .baklog-error-toast {
   position: fixed;
@@ -487,11 +487,11 @@ html[data-init-view="pro"] .view-tab[data-view="pro"] {
   --header-control-h: 34px;
   /* Brand lockup: negative gap that reclaims the empty band the square logo SVG
      bakes in below the bricks so the wordmark tucks under the mark. Matches the
-     landing hero (.wordmark margin) — global token, reuse for any mark+wordmark
+     landing hero (.wordmark margin) â€” global token, reuse for any mark+wordmark
      lockup. */
   --brand-lockup-gap: clamp(-3.5rem, -5vw, -1rem);
 
-  /* Store brand primaries — keep in sync with js/store-brand-colors.js */
+  /* Store brand primaries â€” keep in sync with js/store-brand-colors.js */
   --brand-steam: #1b2838;
   --brand-gog: #5100dc;
   --brand-psn: #003791;
@@ -611,7 +611,7 @@ html[data-theme="terminal"] {
   --overlay-scrim-soft: rgba(12, 20, 19, 0.78);
 }
 
-/* Pro bonus palettes — Storybook / Sapphire / Emerald (gated in theme picker). */
+/* Pro bonus palettes â€” Storybook / Sapphire / Emerald (gated in theme picker). */
 html[data-theme="storybook"] {
   --bg: #3d2613;
   --bg-panel: #4c3019;
@@ -890,7 +890,7 @@ html[data-boot-loading] #bootLoadingOverlay {
   color: var(--accent);
   letter-spacing: 0.01em;
   text-align: center;
-  /* Short tips stay one line; long tips wrap to ~2 balanced lines — never ellipsis. */
+  /* Short tips stay one line; long tips wrap to ~2 balanced lines â€” never ellipsis. */
   max-width: min(90vw, 80ch);
   white-space: normal;
   text-wrap: balance;
@@ -948,7 +948,7 @@ html {
   background: var(--bg);
 }
 
-/* Thin themed scrollbar — fetcher log, modals, drawers (add roots to both blocks). */
+/* Thin themed scrollbar â€” fetcher log, modals, drawers (add roots to both blocks). */
 .theme-scrollbar,
 .fh-log-body,
 .fetcher-popover-scroll,
@@ -1214,7 +1214,7 @@ button[disabled] {
 }
 /* Tailwind's committed build has .grid-cols-3 but not .grid-cols-2 - without
    an explicit template the grid collapses to 1 col. Always keep >=2.
-   Ladder: 2 → 4 through tablet → 6 at desktop → 8 at xl (not 6 at 768). */
+   Ladder: 2 â†’ 4 through tablet â†’ 6 at desktop â†’ 8 at xl (not 6 at 768). */
 #picksGrid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -1335,7 +1335,7 @@ button[disabled] {
   user-select: none;
 }
 
-/* Manage my lists dialog — centered native modal + theme accents */
+/* Manage my lists dialog â€” centered native modal + theme accents */
 #customListsDialog.custom-lists-dialog {
   border: 0;
   padding: 0;
@@ -1535,7 +1535,7 @@ button[disabled] {
   font-style: italic;
   color: var(--text-mute);
 }
-/* "Picks" is a static heading, not interactive — keep the default arrow cursor
+/* "Picks" is a static heading, not interactive â€” keep the default arrow cursor
    instead of the text I-beam. */
 #picksSection h2 {
   cursor: default;
@@ -1672,7 +1672,7 @@ button[disabled] {
 .placeholder {
   cursor: default;
 }
-/* The whole top-deal hero is one clickable button — every child should read as
+/* The whole top-deal hero is one clickable button â€” every child should read as
    clickable, overriding the indicator-only defaults above (which still apply to
    the same badges when they appear in table rows). */
 .deal-hero,
@@ -2127,7 +2127,7 @@ html[data-theme="default"] .store-badge.steam {
   background: var(--brand-ea);
   color: #fff;
 }
-/* "EA" / "IG" are two letters — smaller type so they fit the square badge. */
+/* "EA" / "IG" are two letters â€” smaller type so they fit the square badge. */
 .store-badge.ea:not(.store-badge--glyph),
 .store-badge.indiegala:not(.store-badge--glyph) {
   font-size: 0.52rem;
@@ -2171,7 +2171,7 @@ html[data-theme="default"] .store-badge.steam {
   mask: var(--store-badge-glyph) center / contain no-repeat;
 }
 
-/* Full SVG store glyphs (CSS mask) — dashboard hero strip only, js/store-logos.js */
+/* Full SVG store glyphs (CSS mask) â€” dashboard hero strip only, js/store-logos.js */
 .store-logo {
   display: inline-flex;
   align-items: center;
@@ -2238,7 +2238,7 @@ html[data-theme="default"] .store-badge.steam {
 .store-logo--lg .store-logo-word {
   transform: translateY(-1px);
 }
-/* Squeezed lowercase "gog" wordmark in the purple square badge — used sitewide
+/* Squeezed lowercase "gog" wordmark in the purple square badge â€” used sitewide
    by storeLogoHtml for GOG. Box stays even with sibling badges; the wordmark
    scales at a constant ~0.373 font-to-box ratio so proportions hold at every
    size. Vertical centering via flex (inner .store-badge-word nudge in em so it
@@ -2248,7 +2248,7 @@ html[data-theme="default"] .store-badge.steam {
   text-transform: lowercase;
   letter-spacing: -0.05em;
   line-height: 1;
-  font-size: 0.46rem; /* 16px box (sm) — larger so it reads in dense rows */
+  font-size: 0.46rem; /* 16px box (sm) â€” larger so it reads in dense rows */
 }
 .conn-rail-badge.store-badge--word {
   width: 18px;
@@ -2315,7 +2315,7 @@ html[data-theme="default"] .store-badge.steam {
   transform: translate(-1px, 0);
 }
 
-/* Store badge strip layout — js/store-logos.js (balanced wrap via
+/* Store badge strip layout â€” js/store-logos.js (balanced wrap via
    .is-balanced-wrap + --store-strip-cols when a lonely last row would appear). */
 .store-logo-strip {
   display: flex;
@@ -2519,7 +2519,7 @@ html[data-theme="default"] .store-badge.steam {
   background: var(--overlay-scrim-soft);
 }
 /* Tailwind v4 preflight applies `* { margin: 0 }` as an author rule, which
-   overrides the UA `dialog:modal { margin: auto }` that centers native modals —
+   overrides the UA `dialog:modal { margin: auto }` that centers native modals â€”
    without this the dialog anchors to the top-left. Restoring margin:auto plus a
    width cap also stops long claim text from stretching it edge-to-edge. */
 .claim-detail-dialog[open] {
@@ -2824,7 +2824,7 @@ html[data-theme="default"] .store-badge.steam {
   font-size: 0.875rem;
   color: #6ee7b7;
 }
-/* Claimable "fire" identity gradient — hardcoded (not --brand-grad, which is
+/* Claimable "fire" identity gradient â€” hardcoded (not --brand-grad, which is
    only defined in the ember theme) so the CTA renders consistently in every
    theme, matching the .claim-cut-fire badge + .claim-fire-card glow. */
 .claim-detail-claim-btn {
@@ -3320,7 +3320,7 @@ body.row-hero-on .games-table tbody tr.row-focused.row-has-hero > td {
   position: relative;
   z-index: 1;
 }
-/* Backing card so occupied stats stay readable over the row art — matches the
+/* Backing card so occupied stats stay readable over the row art â€” matches the
    HLTB pill (var(--bg-elev) + var(--border), rounded). Wraps just the text so
    the card flexes to its content (see .row-hero-pill in tableRowHtml). */
 body.row-hero-on .games-table tbody tr.row-focused.row-has-hero .row-hero-pill {
@@ -3571,7 +3571,7 @@ body.bulk-bar-open {
   display: none;
 }
 .drawer-tools-summary::before {
-  content: "▸";
+  content: "â–¸";
   display: inline-block;
   margin-right: 0.35rem;
   font-size: 0.55rem;
@@ -3744,7 +3744,7 @@ body.bulk-bar-open {
   opacity: 0.55;
 }
 .row-loading-overlay::after {
-  content: "Updating…";
+  content: "Updatingâ€¦";
 }
 .app-spinner {
   width: 28px;
@@ -3955,12 +3955,12 @@ html[data-page-hidden] .dash-spotlight-hero-zoom img {
   cursor: progress;
 }
 /* Tabs stay hidden while the boot curtain is up, then the whole bar reveals
-   as one unit when liftBootCurtain() removes data-boot-loading — no per-tab
+   as one unit when liftBootCurtain() removes data-boot-loading â€” no per-tab
    pop-in. visibility (not display) preserves the header's height. */
 html[data-boot-loading] .view-tab {
   visibility: hidden;
 }
-/* === A–Z jump nav (visible on all library widths; compact below desktop) === */
+/* === Aâ€“Z jump nav (visible on all library widths; compact below desktop) === */
 #alphaNavWrap {
   position: fixed;
   right: 4px;
@@ -4014,7 +4014,7 @@ html[data-boot-loading] .view-tab {
     min-width: 14px;
   }
 }
-/* Expand A–Z hit targets without growing glyph size (tablet + phone). */
+/* Expand Aâ€“Z hit targets without growing glyph size (tablet + phone). */
 @media (max-width: 1023.98px) {
   .alpha-nav-btn.enabled {
     position: relative;
@@ -4068,7 +4068,7 @@ html[data-boot-loading] .view-tab {
   }
 }
 /* === Back to top ===
-   Two variants share one look: #backToTop sits above the A–Z rail (shows past
+   Two variants share one look: #backToTop sits above the Aâ€“Z rail (shows past
    400px scroll); #backToTopCover lives in the cover-art column of the sticky
    table header and only shows while that header is pinned. */
 #backToTop,
@@ -4338,7 +4338,7 @@ html[data-boot-loading] .view-tab {
 .summary-store-chip[data-store-filter="other"] {
   --store-accent: #475569;
 }
-/* itch.io renders as a jump chip (links to its own tab) — give it the same
+/* itch.io renders as a jump chip (links to its own tab) â€” give it the same
    brand-accent inset bar as the store chips. */
 .summary-jump-chip {
   display: inline-flex;
@@ -4504,7 +4504,7 @@ html:has(#viewLoadingOverlay.show) .app-footer {
 .app-header-brand h1 {
   color: var(--accent);
 }
-/* BETA tag — in-flow flex child; delete the .brand-beta span to snap header back. */
+/* BETA tag â€” in-flow flex child; delete the .brand-beta span to snap header back. */
 .brand-beta {
   display: inline-flex;
   align-items: center;
@@ -4537,7 +4537,7 @@ html:has(#viewLoadingOverlay.show) .app-footer {
   display: none;
 }
 .brand-beta-ver:not(.hidden)::before {
-  content: "·";
+  content: "Â·";
   margin-right: 0.3em;
   opacity: 0.7;
 }
@@ -4602,7 +4602,7 @@ html[data-theme="emerald"] .app-header-brand h1 {
 html[data-theme="storybook"] .brand-logo-mark {
   color: #38bdf8;
 }
-/* Header logo mark — inline SVG with transparent knob cutouts (same mask
+/* Header logo mark â€” inline SVG with transparent knob cutouts (same mask
    technique as web/index.html hero mark). CSS mask-image on the old white
    SVG dropped the inner circles and rendered solid pills. */
 .brand-logo-mark {
@@ -4682,7 +4682,7 @@ html[data-theme="ember"] .brand-logo-pills {
   pointer-events: none;
   z-index: 2;
 }
-/* Sponsored / house deal slot — distinct from organic deal cards, with a clear
+/* Sponsored / house deal slot â€” distinct from organic deal cards, with a clear
    disclosure badge. Amber top-rail (vs emerald) so it never masquerades as a
    wishlist deal you tracked yourself. */
 .sponsored-deal-card {
@@ -4757,7 +4757,7 @@ html[data-theme="ember"] .brand-logo-pills {
 .sponsored-deal-house .sponsored-deal-cta {
   color: #38bdf8;
 }
-/* Full-width house promo banner — fills the whole deal-radar row instead of a
+/* Full-width house promo banner â€” fills the whole deal-radar row instead of a
    1/3-width card. House blue (vs amber) since it's our own promo, never a paid slot.
    Layout: brand block | three info columns (fill the middle) | CTA. */
 .sponsored-deal-banner {
@@ -4787,7 +4787,7 @@ html[data-theme="ember"] .brand-logo-pills {
   color: #34d399;
   border-color: rgba(52, 211, 153, 0.5);
 }
-/* Pro tier upsell banner — dashboard only. Violet/gold accent so it reads
+/* Pro tier upsell banner â€” dashboard only. Violet/gold accent so it reads
    distinct from emerald deal cards and the blue house waitlist banner. */
 .sponsored-deal-pro.deal-rail-card::before {
   background: linear-gradient(90deg, #a78bfa, #fbbf24);
@@ -5716,7 +5716,7 @@ html[data-theme="ember"] .brand-logo-pills {
   min-height: 0;
   height: 100%;
 }
-/* All claimable feature cards share the compact 2×2 stat grid for their info
+/* All claimable feature cards share the compact 2Ã—2 stat grid for their info
    block, so the landscape/hero card (e.g. Tidewright) matches the portrait
    cards instead of stacking the four stats in a single column. */
 .sponsored-claim-feature .sponsored-feature-stats {
@@ -5889,7 +5889,7 @@ html[data-theme="ember"] .brand-logo-pills {
 .library-watch-banner .library-watch-waiting strong {
   color: var(--text-bright);
 }
-/* Undo toast — anchored bottom-right, dismissible. */
+/* Undo toast â€” anchored bottom-right, dismissible. */
 #undoToast {
   position: fixed;
   bottom: 20px;
@@ -6204,7 +6204,7 @@ html[data-theme="ember"] .brand-logo-pills {
   display: none;
 }
 .fh-legend > summary::before {
-  content: "ⓘ ";
+  content: "â“˜ ";
 }
 .fh-legend > summary:hover {
   opacity: 1;
@@ -6653,7 +6653,7 @@ html[data-theme="ember"] .brand-logo-pills {
   background: rgba(248, 113, 113, 0.12);
   cursor: pointer;
 }
-/* Chips carrying data-fetcher-connect route to Connections on click — they are
+/* Chips carrying data-fetcher-connect route to Connections on click â€” they are
    live affordances, not blocked actions, so they must show the pointer even when
    they also carry reconnect-required / auth-cooldown styling (which otherwise sets
    cursor: not-allowed). Placed after those rules so it wins on source order. */
@@ -6745,7 +6745,7 @@ html[data-theme="ember"] .brand-logo-pills {
 }
 /* Fill the full row height (matches the health card via the grid stretch).
    The body is min-height:0 so its content scrolls instead of growing the
-   row — keeps the panel pinned to the health card height with no dead space. */
+   row â€” keeps the panel pinned to the health card height with no dead space. */
 .fh-row.is-expanded .fh-log.open {
   min-height: 7.5rem;
   width: 100%;
@@ -7057,7 +7057,7 @@ html[data-theme="ember"] .brand-logo-pills {
   z-index: 1;
   /* Fixed-width digits so the count doesn't dance horizontally as the
      rolling animation steps through digit widths (e.g. "9" -> "10" ->
-     "1,000"). NB: do NOT also add display:inline-block here — the
+     "1,000"). NB: do NOT also add display:inline-block here â€” the
      .dash-mega .dash-hero-number max-width:60% rule will clip the
      number once it becomes an inline-block. */
   font-variant-numeric: tabular-nums;
@@ -7460,7 +7460,7 @@ html[data-theme="ember"] .brand-logo-pills {
   --spot-glow: #6366f1;
   --spot-grad: linear-gradient(120deg, #38bdf8 0%, #6366f1 55%, #4338ca 100%);
 }
-/* Emerald — matches the deals green palette (#10b981 / #34d399 / #6ee7b7). */
+/* Emerald â€” matches the deals green palette (#10b981 / #34d399 / #6ee7b7). */
 .dash-spotlight--scheme-emerald {
   --accent: #34d399;
   --spot-ink: #04130d;
@@ -7760,7 +7760,7 @@ html[data-theme="ember"] .brand-logo-pills {
   animation: spotlightFloat4 11.5s ease-in-out infinite;
 }
 /* Cursor-tracked gleam: while hovering a portrait spotlight, the auto-sweep is
-   replaced by a highlight that follows the mouse. JS eases --sheen-x (0%–100%
+   replaced by a highlight that follows the mouse. JS eases --sheen-x (0%â€“100%
    across the art) and --sheen-op (fade in/out) in the tilt rAF loop. */
 .dash-spotlight.has-portrait-art.is-tilting .dash-spotlight-sheen::before {
   animation: none !important;
@@ -7822,7 +7822,7 @@ html[data-theme="ember"] .brand-logo-pills {
 }
 .dash-spotlight-nav-btn {
   font-size: 14px;
-  /* ‹ › sit low in the line box; extra bottom padding nudges them up. */
+  /* â€¹ â€º sit low in the line box; extra bottom padding nudges them up. */
   padding: 1px 0 3px;
 }
 .dash-spotlight-pause {
@@ -7922,7 +7922,7 @@ html[data-theme="ember"] .brand-logo-pills {
   font-weight: 600;
 }
 /* "On sale now" spotlight: discount + price reuse the deal cut-depth scale
-   (emerald < 50%, emerald→amber 50–74%, amber→red→pink 75%+). */
+   (emerald < 50%, emeraldâ†’amber 50â€“74%, amberâ†’redâ†’pink 75%+). */
 .dash-spotlight-meta .dash-spotlight-cut,
 .dash-spotlight-meta .dash-spotlight-price {
   color: #6ee7b7;
@@ -7942,8 +7942,8 @@ html[data-theme="ember"] .brand-logo-pills {
   background-clip: text;
   color: transparent;
 }
-/* Deal cut % in insight pill + marquee — cut-depth scale (emerald < 50%,
-   emerald→amber 50–74%, amber→red→pink 75%+). */
+/* Deal cut % in insight pill + marquee â€” cut-depth scale (emerald < 50%,
+   emeraldâ†’amber 50â€“74%, amberâ†’redâ†’pink 75%+). */
 .dash-insight-cut,
 .dash-marquee-item strong.dash-marquee-cut {
   color: #6ee7b7;
@@ -8376,7 +8376,7 @@ html.ui-resizing
   .dash-mega--has-spotlight .dash-insight {
     white-space: normal;
   }
-  /* Stack tagline stats one per line; drop the · separators (avoid orphan seps on wrap). */
+  /* Stack tagline stats one per line; drop the Â· separators (avoid orphan seps on wrap). */
   .dash-hero-tagline {
     flex-direction: column;
     align-items: flex-start;
@@ -8477,8 +8477,8 @@ html.ui-resizing
   color: #6ee7b7;
   border: 1px solid rgba(52, 211, 153, 0.35);
 }
-/* Cut-depth gradient text — restored from the pre-CSS-extract project (commit 6d58be5).
-   big (50–74%): emerald → amber. huge (75%+): amber → red → pink.
+/* Cut-depth gradient text â€” restored from the pre-CSS-extract project (commit 6d58be5).
+   big (50â€“74%): emerald â†’ amber. huge (75%+): amber â†’ red â†’ pink.
    Sub-50% keeps the default emerald pill. */
 .deal-cut-badge.deal-cut-big {
   background: linear-gradient(90deg, #34d399 0%, #fbbf24 100%);
@@ -8495,7 +8495,7 @@ html.ui-resizing
   border-color: rgba(244, 114, 182, 0.45);
 }
 /* Price column text inherits the same cut-depth scale as the deal badge.
-   Sub-50% stays flat emerald, 50–74% emerald→amber, 75%+ amber→red→pink. */
+   Sub-50% stays flat emerald, 50â€“74% emeraldâ†’amber, 75%+ amberâ†’redâ†’pink. */
 .price-cut {
   color: #6ee7b7;
 }
@@ -8573,7 +8573,7 @@ html.ui-resizing
 /* Compact star used to the left of the price in the library/wishlist price
    column. Mirrors .steal-row-low on the dashboard so users learn one shape.
    Lives outside the deal-price-link <a> so it never inherits the link's
-   underline / pointer cursor — the cursor + text-decoration overrides below
+   underline / pointer cursor â€” the cursor + text-decoration overrides below
    keep it visually inert if it ever does get nested under a link. */
 .price-low-star {
   color: #fbbf24;
@@ -8642,8 +8642,8 @@ html.ui-resizing
   color: #64748b;
   font-weight: 700;
 }
-/* Avg / Best Cut numbers — inherit the same cut-depth scale as .deal-cut-badge.
-   Sub-50% stays emerald, 50–74 emerald→amber, 75%+ amber→red→pink. */
+/* Avg / Best Cut numbers â€” inherit the same cut-depth scale as .deal-cut-badge.
+   Sub-50% stays emerald, 50â€“74 emeraldâ†’amber, 75%+ amberâ†’redâ†’pink. */
 .sale-stat-cut {
   color: #6ee7b7;
 }
@@ -8660,7 +8660,7 @@ html.ui-resizing
   color: transparent;
 }
 /* sale-stat-best keeps the dramatic gradient even at sub-50% (it's still the
-   "best" by definition) — but bucket overrides above take precedence when present. */
+   "best" by definition) â€” but bucket overrides above take precedence when present. */
 .sale-stat-best:not(.deal-cut-big):not(.deal-cut-huge) {
   background: linear-gradient(90deg, #34d399 0%, #fbbf24 100%);
   -webkit-background-clip: text;
@@ -9157,7 +9157,7 @@ button.coop-connector-stat:focus-visible {
   background-clip: text;
   color: transparent;
 }
-/* "View on wishlist →" footer is useful from the dashboard, redundant on the
+/* "View on wishlist â†’" footer is useful from the dashboard, redundant on the
    wishlist tab itself (row is right there). Hide when viewing wishlist. */
 html[data-init-view="wishlist"] .steal-list-footer-passive {
   display: none;
@@ -9732,7 +9732,7 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
   flex-shrink: 0;
 }
 
-/* Columns (|||) + kebab (⋯) toolbar buttons: identical square size so they
+/* Columns (|||) + kebab (â‹¯) toolbar buttons: identical square size so they
    match each other and the toolbar row height. */
 #openColumnsBtn,
 #kebabBtn {
@@ -9965,7 +9965,7 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
   }
 }
 
-/* === Phone / short-viewport modal sheets (R4+) — bottom-anchored, safe-area.
+/* === Phone / short-viewport modal sheets (R4+) â€” bottom-anchored, safe-area.
    Sheet mode: portrait phone OR short coarse viewport (phone landscape). === */
 @media (max-width: 639.98px), (max-height: 480px) and (hover: none) {
   :root {
@@ -10176,7 +10176,7 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
 }
 
 /* Multi-column (not grid) so checkboxes read top-to-bottom down the first
-   column, then continue down the second — i.e. in order as you go down. */
+   column, then continue down the second â€” i.e. in order as you go down. */
 #columnsList {
   column-count: 2;
   column-gap: 0.75rem;
@@ -11971,7 +11971,7 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
   border-color: var(--border);
   background: var(--bg-hover);
 }
-/* First-run onboarding (0 connected) — shared with dashboard welcome banner */
+/* First-run onboarding (0 connected) â€” shared with dashboard welcome banner */
 .conn-onboard {
   margin: 0 0 1rem;
   padding: 1rem 1.125rem 1.125rem;
@@ -12156,8 +12156,8 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
   font-size: 10px;
   white-space: nowrap;
 }
-/* The entire rail row is clickable (role=option), so keep every child — status
-   pill, store logo, dot, label — on the pointer cursor rather than the pill's
+/* The entire rail row is clickable (role=option), so keep every child â€” status
+   pill, store logo, dot, label â€” on the pointer cursor rather than the pill's
    indicator-only default or the logo's arrow. */
 .conn-rail-item,
 .conn-rail-item * {
@@ -13123,7 +13123,7 @@ html[data-theme="ember"] .conn-primary:hover {
      0 -> 1,946. Inherits to any nested [data-count-target] span. */
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
-  /* Don't impose a max-width — the inner count node (e.g. .dash-hero-number)
+  /* Don't impose a max-width â€” the inner count node (e.g. .dash-hero-number)
      has its own constraints. Without this comment, future-us will be
      tempted to add overflow:hidden here and clip the count again. */
 }
@@ -13247,7 +13247,7 @@ html[data-theme="ember"] .conn-primary:hover {
 }
 #tableWrap {
   /* clip (not auto) keeps overflow-y visible so thead sticky pins to the page,
-     not this wrapper — page scroll drives virtualization in table-ui.js.
+     not this wrapper â€” page scroll drives virtualization in table-ui.js.
      Do not switch to overflow-x:auto on shrink: that kills sticky thead.
      Mid-width fit comes from table density (js/table-density.js). */
   overflow-x: clip;
@@ -13274,6 +13274,13 @@ html[data-theme="ember"] .conn-primary:hover {
 /* Prefer a single header row; sheet mode engages before wrap (JS fit check). */
 .app-header-row {
   flex-wrap: nowrap;
+}
+.app-header-nav {
+  flex-wrap: nowrap;
+}
+.app-header-nav .view-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 html.header-nav-sheet .app-header-row {
@@ -13475,7 +13482,7 @@ html.header-nav-sheet .header-nav-sheet-extras .profile-menu-panel {
 
 /* --- Phone / short landscape (sheet MQ) ---
    Header compact + touch shell must match TABLE_PHONE_MQ / modal sheets so
-   844×390 does not keep desktop chrome beside phone library cards. */
+   844Ã—390 does not keep desktop chrome beside phone library cards. */
 @media (max-width: 639.98px), (max-height: 480px) and (hover: none) {
   :root {
     --touch-min: 44px;
@@ -13580,7 +13587,7 @@ html.header-nav-sheet .header-nav-sheet-extras .profile-menu-panel {
     order: 1;
     min-height: var(--touch-min);
   }
-  /* Action row: ||| , ⋯ , Filters, Add game (columns/kebab were order 0 and
+  /* Action row: ||| , â‹¯ , Filters, Add game (columns/kebab were order 0 and
      sat alone above search because kebab order targeted the inner button). */
   #toolbarSection #openColumnsBtn {
     order: 2;
@@ -14562,7 +14569,7 @@ body {
 
 /* === Cursor philosophy ===
  * text: memeable/shareable stat values only (brag stats you'd paste into chat)
- * default: badges, pills, chips, labels — tooltip is primary communication
+ * default: badges, pills, chips, labels â€” tooltip is primary communication
  * pointer / not-allowed / progress: interactive states (defined elsewhere) */
 
 .dash-hero-number,
@@ -14605,7 +14612,7 @@ body {
 /* ==========================================================================
    PRINT STYLESHEET (BAKLOG)
    --------------------------------------------------------------------------
-   No deliberate print artifact is targeted today — this is a general-purpose,
+   No deliberate print artifact is targeted today â€” this is a general-purpose,
    defensive stylesheet so *any* on-screen view (library table, dashboard,
    picks, wishlist, connections) prints as a clean, ink-light, paginated
    document regardless of the active dark theme.
@@ -14616,7 +14623,7 @@ body {
    `html[data-theme] body { background }`) without specificity gymnastics.
 
    Inactive views are already display:none (Tailwind .hidden), so print captures
-   exactly the view currently on screen — the intended default behavior.
+   exactly the view currently on screen â€” the intended default behavior.
    Sections: 1) page setup  2) ink reset  3) hide chrome  4) layout unlock
    5) games table  6) cards & charts  7) typography & links  8) masthead.
    ========================================================================== */
@@ -14825,7 +14832,7 @@ body {
   .games-table .notes-input {
     color: #333 !important;
   }
-  /* Hide the virtual scroller's spacer rows — they exist only for on-screen
+  /* Hide the virtual scroller's spacer rows â€” they exist only for on-screen
      windowing and would otherwise print as tall blank gaps. */
   .games-table .virtual-spacer {
     display: none !important;
@@ -14879,7 +14886,7 @@ body {
   }
   /* Reveal destination URLs for real content links so a printout is useful
      offline. Suppressed for in-app nav/buttons and non-navigational hrefs so
-     it stays tasteful (no `(#)` / `(javascript:…)` noise). */
+     it stays tasteful (no `(#)` / `(javascript:â€¦)` noise). */
   a[href^="http"]::after {
     content: " (" attr(href) ")";
     font-size: 0.82em;

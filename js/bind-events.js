@@ -482,15 +482,25 @@ export function bindEvents() {
   document.querySelectorAll(".pick-tab").forEach(btn => {
     btn.addEventListener("click", () => {
       const tab = btn.dataset.tab;
-      state.prefs.picksTab = tab;
       // Tabs without an explicit pick-view (e.g., the shared "Top Rated") apply
       // to whichever pickView the active view maps to, so save against that.
-      const pv = btn.dataset.pickView
-        || (state.activeView === "wishlist" ? "wishlist"
-          : state.activeView === "itch" ? "itch"
-          : "library");
-      if (pv === "library") state.prefs.libraryPicksTab = tab;
-      if (pv === "itch") state.prefs.itchPicksTab = tab;
+      const rawViews = String(btn.dataset.pickView || "")
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean);
+      const pv = state.activeView === "wishlist"
+        ? "wishlist"
+        : state.activeView === "itch"
+          ? "itch"
+          : (rawViews[0] || "library");
+      if (pv === "library") {
+        state.prefs.picksTab = tab;
+        state.prefs.libraryPicksTab = tab;
+      } else if (pv === "itch") {
+        state.prefs.itchPicksTab = tab;
+      } else {
+        state.prefs.picksTab = tab;
+      }
       savePrefs();
       renderPicks();
     });

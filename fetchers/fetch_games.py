@@ -20,6 +20,7 @@ from fetchers._base import (
     add_allow_empty_arg,
     add_no_carry_arg,
     apply_carry_forward,
+    carry_enrichment,
     catalog_file,
     configure_stdout,
     refuse_drift_result,
@@ -50,38 +51,39 @@ def _build_game_row(
     details: dict | None,
     reviews: dict | None,
     hltb: dict | None,
+    cached_row: dict | None = None,
 ) -> dict | None:
     appid = owned["appid"]
     name = owned.get("name") or (details or {}).get("name", f"App {appid}")
 
     if details is None:
-        return _finalize_steam_row(
-            {
-                "appid": appid,
-                "name": name,
-                "playtime_minutes": owned.get("playtime_forever", 0),
-                "last_played": owned.get("rtime_last_played", 0) or None,
-                "header_image": f"https://cdn.akamai.steamstatic.com/steam/apps/{appid}/header.jpg",
-                "library_image": f"https://cdn.akamai.steamstatic.com/steam/apps/{appid}/library_600x900.jpg",
-                "release_date": None,
-                "genres": [],
-                "tags": [],
-                "steam_review_percent": None,
-                "steam_review_count": None,
-                "steam_review_desc": None,
-                "hltb_main_hours": None,
-                "hltb_main_extra_hours": None,
-                "hltb_completionist_hours": None,
-                "hltb_match_confidence": None,
-                "hltb_name": None,
-                "store_url": f"https://store.steampowered.com/app/{appid}",
-                "type": "unknown",
-                "price": None,
-                "price_initial": None,
-                "discount_percent": None,
-                "currency": None,
-            }
-        )
+        row = {
+            "appid": appid,
+            "name": name,
+            "playtime_minutes": owned.get("playtime_forever", 0),
+            "last_played": owned.get("rtime_last_played", 0) or None,
+            "header_image": f"https://cdn.akamai.steamstatic.com/steam/apps/{appid}/header.jpg",
+            "library_image": f"https://cdn.akamai.steamstatic.com/steam/apps/{appid}/library_600x900.jpg",
+            "release_date": None,
+            "genres": [],
+            "tags": [],
+            "steam_review_percent": None,
+            "steam_review_count": None,
+            "steam_review_desc": None,
+            "hltb_main_hours": None,
+            "hltb_main_extra_hours": None,
+            "hltb_completionist_hours": None,
+            "hltb_match_confidence": None,
+            "hltb_name": None,
+            "store_url": f"https://store.steampowered.com/app/{appid}",
+            "type": "unknown",
+            "price": None,
+            "price_initial": None,
+            "discount_percent": None,
+            "currency": None,
+        }
+        row = carry_enrichment(row, cached_row)
+        return _finalize_steam_row(row)
 
     if details.get("type") != "game":
         return None
@@ -144,6 +146,7 @@ def _build_game_row(
             }
         )
 
+    row = carry_enrichment(row, cached_row)
     return _finalize_steam_row(row)
 
 
@@ -361,7 +364,7 @@ def main() -> int:
             loop_hb.tick_progress(i, len(owned_games), "Steam library", name[:40])
             continue
 
-        row = _build_game_row(owned, details_data, reviews, hltb)
+        row = _build_game_row(owned, details_data, reviews, hltb, cached_row=cached_row)
         if row is None:
             skipped += 1
             loop_hb.tick_progress(i, len(owned_games), "Steam library", "skipped")

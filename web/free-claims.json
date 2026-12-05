@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-03T18:44:48.524662+00:00",
+  "generated_at": "2026-12-05T06:43:37.851368+00:00",
   "items": [
     {
       "id": "epic-strange-antiquities-e37660",
       "store": "epic",
       "title": "Strange Antiquities",
       "claim_url": "https://store.epicgames.com/en-US/p/strange-antiquities-e37660",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2885870/7ae4a67e90472e7324a7c32ad2ac1dad14bea103/header.jpg?t=1794848784",
+      "header_image": "https://cdn1.epicgames.com/spt-assets/d0e3b7c3690c485ca7a435d298262ab2/strange-antiquities-1kl5s.png",
       "genres": [],
       "blurb": null,
       "ends_at": "2026-12-10T16:00:00Z",
@@ -20,7 +20,7 @@
       "store": "indiegala",
       "title": "Die Young (IndieGala) Giveaway",
       "claim_url": "https://www.gamerpower.com/open/die-young",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/433170/header.jpg?t=1609754218",
+      "header_image": "https://www.gamerpower.com/offers/1b/61aa6ac241369.jpg",
       "genres": [],
       "blurb": "Ready to dive into some intense survival action? Get Die Young for free via IndieGala! Die Young is a first-person open-world survival game with astonishing landscapes and parkour. Grab it now!",
       "ends_at": null,
@@ -55,20 +55,6 @@
       "review_percent": 74,
       "source": "gamerpower",
       "first_seen": "2026-12-02T19:18:45Z"
-    },
-    {
-      "id": "gamerpower-3862",
-      "store": "itch",
-      "title": "Ba Bị (itch.io) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/n-a",
-      "header_image": "https://www.gamerpower.com/offers/1b/6b0a1024d09c7.jpg",
-      "genres": [],
-      "blurb": "Download Ba Bị for free on itch.io! Ba Bị 3D is a puzzle game based on Vietnamese folklore.",
-      "ends_at": "2026-12-04T23:59:00Z",
-      "steam_appid": 4201500,
-      "review_percent": 100,
-      "source": "gamerpower",
-      "first_seen": "2026-12-02T01:26:31Z"
     },
     {
       "id": "gamerpower-3861",

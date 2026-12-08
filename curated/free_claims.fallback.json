@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-06T06:30:48.097204+00:00",
+  "generated_at": "2026-12-08T01:33:32.973388+00:00",
   "items": [
     {
       "id": "epic-strange-antiquities-e37660",
@@ -26,19 +26,6 @@
       "ends_at": null,
       "steam_appid": 433170,
       "review_percent": 79,
-      "source": "gamerpower",
-      "first_seen": "2026-12-03T18:42:41Z"
-    },
-    {
-      "id": "gamerpower-3825",
-      "store": "epic",
-      "title": "MAFIA HOTEL (Epic Games) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/mafia-hotel-epic-games-giveaway",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5090990/a830b71e3c7a793d5ece3dc0fb3e8121a77f8840/header.jpg?t=1796471460",
-      "genres": [],
-      "blurb": "Claim MAFIA HOTEL for free via Epic Games Store! MAFIA HOTEL is a 3d multiplayer social deduction game for up to 16 players.",
-      "ends_at": "2026-12-07T23:59:00Z",
-      "steam_appid": 5090990,
       "source": "gamerpower",
       "first_seen": "2026-12-03T18:42:41Z"
     },

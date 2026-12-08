@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T01:33:32.973388+00:00",
+  "generated_at": "2026-12-08T17:52:17.073509+00:00",
   "items": [
     {
       "id": "epic-strange-antiquities-e37660",
@@ -13,20 +13,6 @@
       "steam_appid": 2885870,
       "review_percent": 95,
       "source": "epic",
-      "first_seen": "2026-12-03T18:42:41Z"
-    },
-    {
-      "id": "gamerpower-1294",
-      "store": "indiegala",
-      "title": "Die Young (IndieGala) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/die-young",
-      "header_image": "https://www.gamerpower.com/offers/1b/61aa6ac241369.jpg",
-      "genres": [],
-      "blurb": "Ready to dive into some intense survival action? Get Die Young for free via IndieGala! Die Young is a first-person open-world survival game with astonishing landscapes and parkour. Grab it now!",
-      "ends_at": null,
-      "steam_appid": 433170,
-      "review_percent": 79,
-      "source": "gamerpower",
       "first_seen": "2026-12-03T18:42:41Z"
     },
     {
@@ -183,6 +169,20 @@
       "source": "itad",
       "first_seen": "2026-12-03T18:42:41Z",
       "premium_only": true
+    },
+    {
+      "id": "itad-a7671abe1c31",
+      "store": "indiegala",
+      "title": "Die Young - FREE on IndieGala on IndieGala Store",
+      "claim_url": "https://isthereanydeal.com/giveaways/10781/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/433170/header.jpg?t=1609754218",
+      "genres": [],
+      "blurb": "Die Young",
+      "ends_at": "2026-12-18T20:29:35Z",
+      "steam_appid": 433170,
+      "review_percent": 79,
+      "source": "itad",
+      "first_seen": "2026-12-04T20:29:35Z"
     },
     {
       "id": "itad-cf744cc354ac",

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T03:26:25.157709+00:00",
+  "generated_at": "2026-12-09T20:14:00.633454+00:00",
   "items": [
     {
       "id": "epic-strange-antiquities-e37660",
@@ -16,124 +16,9 @@
       "first_seen": "2026-12-03T18:42:41Z"
     },
     {
-      "id": "gamerpower-3861",
-      "store": "itch",
-      "title": "Rulebound (itch.io) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/rulebound-itch-io-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/6b0a0de4276dc.jpg",
-      "genres": [],
-      "blurb": "Score Rulebound for free via itch.io! Rulebound is a 3d surreal incremental game where survival depends on split attention.",
-      "ends_at": "2026-12-31T23:59:00Z",
-      "steam_appid": 5057050,
-      "review_percent": 100,
-      "source": "gamerpower",
-      "first_seen": "2026-12-02T01:26:31Z"
-    },
-    {
-      "id": "gamerpower-3334",
-      "store": "indiegala",
-      "title": "Mysterious House (IndieGala) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/mysterious-house-pc-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/68fcca241e9d0.jpg",
-      "genres": [],
-      "blurb": "Mysterious House is free this week on Indiegala! Mysterious House is a indie 2d platformer filled with challenging puzzles and obstacles.",
-      "ends_at": null,
-      "steam_appid": 1848150,
-      "review_percent": 78,
-      "source": "gamerpower",
-      "first_seen": "2026-11-27T15:30:34Z",
-      "premium_only": true
-    },
-    {
-      "id": "gamerpower-3346",
-      "store": "indiegala",
-      "title": "My Darkest Witch (IndieGala) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/my-darkest-witch-pc-giveaway",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2207120/1a9dd80f0cd22c8e7fb6ad2e9bd31d95762cc146/header.jpg?t=1762268294",
-      "genres": [],
-      "blurb": "Score My Darkest Witch for free on IndieGala! My Darkest Witch is a 2d survival arena game with endless waves of enemies.",
-      "ends_at": null,
-      "steam_appid": 2207120,
-      "review_percent": 64,
-      "source": "gamerpower",
-      "first_seen": "2026-11-02T21:59:37Z"
-    },
-    {
-      "id": "gamerpower-3340",
-      "store": "indiegala",
-      "title": "ANCIENT EVIL (IndieGala) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/ancient-evil-pc-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/69024dade7c16.jpg",
-      "genres": [],
-      "blurb": "Download ANCIENT EVIL for free via IndieGala! Ancient Evil is a 2d tactical RPG with puzzle elements. Don´t miss it!",
-      "ends_at": null,
-      "steam_appid": 1341620,
-      "review_percent": 59,
-      "source": "gamerpower",
-      "first_seen": "2026-10-29T23:12:10Z"
-    },
-    {
-      "id": "gamerpower-3331",
-      "store": "indiegala",
-      "title": "Last Room (IndieGala) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/last-room-pc-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/68f91bd81c328.jpg",
-      "genres": [],
-      "blurb": "Dive into a world of puzzles today! Download Last Room for free on IndieGala! Last Room is a 3d puzzle game with interactive environments, medieval mysteries and secret levels.",
-      "ends_at": null,
-      "steam_appid": 1334010,
-      "review_percent": 70,
-      "source": "gamerpower",
-      "first_seen": "2026-10-21T18:37:40Z"
-    },
-    {
-      "id": "gamerpower-3328",
-      "store": "indiegala",
-      "title": "Best Plumber (IndieGala) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/best-plumber-pc-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/68f40b259de93.jpg",
-      "genres": [],
-      "blurb": "Ever dreamed of being a plumber? Probably not... but now’s your chance! Grab Best Plumber for free on IndieGala and step into the boots of a young plumber!",
-      "ends_at": null,
-      "steam_appid": 1166580,
-      "review_percent": 70,
-      "source": "gamerpower",
-      "first_seen": "2026-10-03T20:18:44Z"
-    },
-    {
-      "id": "gamerpower-3324",
-      "store": "indiegala",
-      "title": "Battle Ram (IndieGala) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/battle-ram-pc-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/68efabd65f913.jpg",
-      "genres": [],
-      "blurb": "Become the battle lamb you were born to be! Battle Ram is free this week on IndieGala, download it now! Battle Ram is a 2d action-packed game with lambs and battling robots.",
-      "ends_at": null,
-      "steam_appid": 1262060,
-      "review_percent": 84,
-      "source": "gamerpower",
-      "first_seen": "2026-09-07T21:47:23Z"
-    },
-    {
-      "id": "itad-5bad70387acc",
-      "store": "steam",
-      "title": "Edge of Memories: Legacy Costume Pack - FREE on Steam",
-      "claim_url": "https://isthereanydeal.com/giveaways/16856/",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3896600/c642f064adfd68ef6fdd21b176738aed9329a4df/header.jpg?t=1796288552",
-      "genres": [
-        "RPG"
-      ],
-      "blurb": "Edge of Memories - Legacy Costume Pack",
-      "ends_at": "2026-12-17T18:42:41Z",
-      "steam_appid": 3896600,
-      "source": "itad",
-      "first_seen": "2026-12-03T18:42:41Z",
-      "premium_only": true
-    },
-    {
       "id": "itad-e9cb3c938211",
       "store": "steam",
-      "title": "Ruins To Fortress",
+      "title": "Ruins To Fortress on Steam",
       "claim_url": "https://isthereanydeal.com/giveaways/16846/",
       "header_image": "https://cdn.akamai.steamstatic.com/steam/apps/2585860/library_600x900_2x.jpg",
       "genres": [
@@ -149,43 +34,6 @@
       "review_percent": 66,
       "source": "itad",
       "first_seen": "2026-12-02T01:26:31Z"
-    },
-    {
-      "id": "itad-f417fb4fd9b0",
-      "store": "steam",
-      "title": "World of Warships: Starter Pack Ishizucki - FREE on Steam",
-      "claim_url": "https://isthereanydeal.com/giveaways/14992/",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/844890/c6b82804ac904eced60c18bbc650774f0839b6a8/header.jpg?t=1794565828",
-      "genres": [
-        "Action",
-        "Massively Multiplayer",
-        "Simulation",
-        "Free To Play"
-      ],
-      "blurb": "World of Warships — Starter Pack: Ishizuchi",
-      "ends_at": "2026-12-17T18:42:41Z",
-      "steam_appid": 844890,
-      "review_percent": 80,
-      "source": "itad",
-      "first_seen": "2026-12-03T18:42:41Z",
-      "premium_only": true
-    },
-    {
-      "id": "itad-cf744cc354ac",
-      "store": "epic",
-      "title": "A Tiny Sticker Tale",
-      "claim_url": "https://isthereanydeal.com/giveaways/16829/",
-      "header_image": "https://cdn.akamai.steamstatic.com/steam/apps/2322180/library_600x900_2x.jpg",
-      "genres": [],
-      "blurb": "A Tiny Sticker Tale",
-      "ends_at": "2026-12-10T18:23:45Z",
-      "steam_appid": 2322180,
-      "review_percent": 97,
-      "source": "itad",
-      "first_seen": "2026-11-26T18:23:45Z"
     }
-  ],
-  "attribution": [
-    "GamerPower.com"
   ]
 }

@@ -1,19 +1,17 @@
 {
-  "generated_at": "2026-12-09T20:14:00.633454+00:00",
+  "generated_at": "2026-12-11T07:45:21.464728+00:00",
   "items": [
     {
-      "id": "epic-strange-antiquities-e37660",
+      "id": "epic-skull-and-bones--deluxe-edition",
       "store": "epic",
-      "title": "Strange Antiquities",
-      "claim_url": "https://store.epicgames.com/en-US/p/strange-antiquities-e37660",
-      "header_image": "https://cdn1.epicgames.com/spt-assets/d0e3b7c3690c485ca7a435d298262ab2/strange-antiquities-1kl5s.png",
+      "title": "Skull and Bones Deluxe Edition",
+      "claim_url": "https://store.epicgames.com/en-US/p/skull-and-bones--deluxe-edition",
+      "header_image": "https://cdn1.epicgames.com/offer/0c05e0889c3e42a4be1d81077d6e653a/EGST_Edition_Thumbnail_1920X1080_1920x1080-2d37d0c820514baa97ee137291b9b4c9",
       "genres": [],
       "blurb": null,
-      "ends_at": "2026-12-10T16:00:00Z",
-      "steam_appid": 2885870,
-      "review_percent": 95,
+      "ends_at": "2026-12-17T16:00:00Z",
       "source": "epic",
-      "first_seen": "2026-12-03T18:42:41Z"
+      "first_seen": "2026-12-11T07:45:20Z"
     },
     {
       "id": "itad-e9cb3c938211",

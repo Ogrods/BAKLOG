@@ -160,3 +160,21 @@ def test_ensure_fx_rates_refuses_ancient_cache(monkeypatch, tmp_path):
         assert False, "expected RuntimeError"
     except RuntimeError as e:
         assert "too old" in str(e).lower()
+
+
+def test_fetch_from_api_uses_fallback_when_frankfurter_fails(monkeypatch):
+    import shared.fx as fx_mod
+
+    calls = []
+
+    def fake_fetch(url, source):
+        calls.append(url)
+        if url == fx_mod.FRANKFURTER_LATEST:
+            raise OSError("offline")
+        return {**_eur_base_rates(), "source": source}
+
+    monkeypatch.setattr(fx_mod, "_fetch_latest", fake_fetch)
+
+    out = fx_mod._fetch_from_api()
+    assert calls == [fx_mod.FRANKFURTER_LATEST, fx_mod.FX_FALLBACK_LATEST]
+    assert out["rates"]["USD"] == 1.10

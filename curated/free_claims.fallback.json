@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T07:45:21.464728+00:00",
+  "generated_at": "2026-12-16T05:42:16.231059+00:00",
   "items": [
     {
       "id": "epic-skull-and-bones--deluxe-edition",
@@ -12,26 +12,6 @@
       "ends_at": "2026-12-17T16:00:00Z",
       "source": "epic",
       "first_seen": "2026-12-11T07:45:20Z"
-    },
-    {
-      "id": "itad-e9cb3c938211",
-      "store": "steam",
-      "title": "Ruins To Fortress on Steam",
-      "claim_url": "https://isthereanydeal.com/giveaways/16846/",
-      "header_image": "https://cdn.akamai.steamstatic.com/steam/apps/2585860/library_600x900_2x.jpg",
-      "genres": [
-        "Action",
-        "Indie",
-        "Massively Multiplayer",
-        "Free To Play",
-        "Early Access"
-      ],
-      "blurb": "Ruins To Fortress",
-      "ends_at": "2026-12-16T01:26:31Z",
-      "steam_appid": 2585860,
-      "review_percent": 66,
-      "source": "itad",
-      "first_seen": "2026-12-02T01:26:31Z"
     }
   ]
 }

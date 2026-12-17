@@ -15,6 +15,8 @@ from shared.money import normalize_currency_code
 from shared.profile_paths import fx_rates_path
 
 FRANKFURTER_LATEST = "https://api.frankfurter.app/latest"
+# Same request/response shape (ECB reference rates); only tried when Frankfurter fails.
+FX_FALLBACK_LATEST = "https://allratestoday.com/api/compat/frankfurter/latest"
 CACHE_MAX_AGE_SECONDS = 24 * 3600
 STALE_WARN_SECONDS = 7 * 24 * 3600
 CACHE_HARD_MAX_AGE_SECONDS = 30 * 24 * 3600
@@ -79,8 +81,16 @@ def load_fx_rates(*, profile_id: str | None = None) -> dict[str, Any] | None:
 
 
 def _fetch_from_api() -> dict[str, Any]:
+    try:
+        return _fetch_latest(FRANKFURTER_LATEST, "frankfurter")
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as e:
+        print(f"WARN: Frankfurter fetch failed ({e}); trying fallback.", file=sys.stderr, flush=True)
+        return _fetch_latest(FX_FALLBACK_LATEST, "allratestoday")
+
+
+def _fetch_latest(url: str, source: str) -> dict[str, Any]:
     req = urllib.request.Request(
-        FRANKFURTER_LATEST,
+        url,
         headers={"Accept": "application/json", "User-Agent": "steam-backlog/1.0"},
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -94,7 +104,7 @@ def _fetch_from_api() -> dict[str, Any]:
             rates[str(code).upper()] = float(val)
     return {
         "fetched_at": datetime.now(UTC).isoformat(),
-        "source": "frankfurter",
+        "source": source,
         "date": data.get("date"),
         "base": base,
         "rates": rates,

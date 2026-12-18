@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-17T19:54:29.381304+00:00",
+  "generated_at": "2026-12-18T21:42:16.424581+00:00",
   "items": [
     {
-      "id": "epic-my-time-at-sandrock",
+      "id": "epic-plateup-a99631",
       "store": "epic",
-      "title": "My Time at Sandrock",
-      "claim_url": "https://store.epicgames.com/en-US/p/my-time-at-sandrock",
-      "header_image": "https://cdn1.epicgames.com/offer/e65d8864e0e84d6eb7fe228b2041c15f/EGS_MyTimeatSandrock_PatheaGames_S1_2560x1440-12c91c4639a51adc5d9064f72a35efe5",
+      "title": "PlateUp!",
+      "claim_url": "https://store.epicgames.com/en-US/p/plateup-a99631",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1599600/fb43872161bed61b812c1875810f5a7b5f120ef9/header_alt_assets_21.jpg?t=1796928077",
       "genres": [],
       "blurb": null,
-      "ends_at": "2026-12-18T16:00:00Z",
-      "steam_appid": 1084600,
-      "review_percent": 88,
+      "ends_at": "2026-12-19T16:00:00Z",
+      "steam_appid": 1599600,
+      "review_percent": 94,
       "source": "epic",
-      "first_seen": "2026-12-17T16:05:04Z"
+      "first_seen": "2026-12-18T21:42:02Z"
     },
     {
       "id": "gamerpower-3887",
@@ -234,19 +234,6 @@
       "first_seen": "2026-06-11T22:48:59Z"
     },
     {
-      "id": "itad-0674816988b1",
-      "store": "epic",
-      "title": "HORN",
-      "claim_url": "https://isthereanydeal.com/giveaways/16901/",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4859110/7ccaa9d110e91b07ddca2841c83969c59daebaae/header.jpg?t=1797512246",
-      "genres": [],
-      "blurb": "HORN",
-      "ends_at": "2026-12-26T18:41:45Z",
-      "steam_appid": 4859110,
-      "source": "itad",
-      "first_seen": "2026-12-12T18:41:45Z"
-    },
-    {
       "id": "itad-1b0433806065",
       "store": "indiegala",
       "title": "Die Young: Prologue - FREE on IndieGala",
@@ -259,6 +246,19 @@
       "review_percent": 78,
       "source": "itad",
       "first_seen": "2026-06-11T22:48:59Z"
+    },
+    {
+      "id": "itad-0674816988b1",
+      "store": "epic",
+      "title": "HORN",
+      "claim_url": "https://isthereanydeal.com/giveaways/16901/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4859110/7ccaa9d110e91b07ddca2841c83969c59daebaae/header.jpg?t=1797512246",
+      "genres": [],
+      "blurb": "HORN",
+      "ends_at": "2026-12-26T18:41:45Z",
+      "steam_appid": 4859110,
+      "source": "itad",
+      "first_seen": "2026-12-12T18:41:45Z"
     }
   ],
   "attribution": [

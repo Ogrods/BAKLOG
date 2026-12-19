@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-18T21:42:16.424581+00:00",
+  "generated_at": "2026-12-19T16:42:26.197001+00:00",
   "items": [
     {
-      "id": "epic-plateup-a99631",
+      "id": "epic-1000xresist-fd0537",
       "store": "epic",
-      "title": "PlateUp!",
-      "claim_url": "https://store.epicgames.com/en-US/p/plateup-a99631",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1599600/fb43872161bed61b812c1875810f5a7b5f120ef9/header_alt_assets_21.jpg?t=1796928077",
+      "title": "1000xRESIST",
+      "claim_url": "https://store.epicgames.com/en-US/p/1000xresist-fd0537",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1675830/header.jpg?t=1795802669",
       "genres": [],
       "blurb": null,
-      "ends_at": "2026-12-19T16:00:00Z",
-      "steam_appid": 1599600,
+      "ends_at": "2026-12-20T16:00:00Z",
+      "steam_appid": 1675830,
       "review_percent": 94,
       "source": "epic",
-      "first_seen": "2026-12-18T21:42:02Z"
+      "first_seen": "2026-12-19T16:42:12Z"
     },
     {
       "id": "gamerpower-3887",
@@ -32,7 +32,7 @@
       "store": "epic",
       "title": "Bunnyhop (Epic Games) Giveaway",
       "claim_url": "https://www.gamerpower.com/open/bunnyhop-epic-games-giveaway",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5001890/5dc5f70eb2a81e3ec2f4ccdd1e9c93102880dd9e/header.jpg?t=1797273257",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5001890/5dc5f70eb2a81e3ec2f4ccdd1e9c93102880dd9e/header.jpg?t=1797698087",
       "genres": [],
       "blurb": "Hop into something adorable! Bunnyhop is a cozy little side-scrolling adventure set in Cloverbell Valley, where you'll bounce through all four changing seasons gathering fresh veggies and rescuing your bunny buddies. And right now you can grab it free to keep on the Epic Games Store until December 31, 2026, so don't let this one hop away!",
       "ends_at": "2026-12-31T23:59:00Z",

@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-20T17:00:00.062050+00:00",
+  "generated_at": "2026-12-21T04:40:32.608543+00:00",
   "items": [
     {
       "id": "epic-graveyard-keeper-fa5116",
       "store": "epic",
       "title": "Graveyard Keeper",
       "claim_url": "https://store.epicgames.com/en-US/p/graveyard-keeper-fa5116",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/599140/07a4abf278d3029bec1bf7dcff9b2852bdde5250/header.jpg?t=1796125337",
+      "header_image": "https://cdn1.epicgames.com/spt-assets/63b9c2996a694b0f8e0d5c6809437352/graveyard-keeper-1edcw.png",
       "genres": [],
       "blurb": null,
       "ends_at": "2026-12-21T16:00:00Z",
@@ -233,19 +233,6 @@
       "review_percent": 78,
       "source": "itad",
       "first_seen": "2026-06-11T22:48:59Z"
-    },
-    {
-      "id": "gamerpower-3829",
-      "store": "itch",
-      "title": "MOLOKAUST (itch.io) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/molokaust-itch-io-giveaway",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4503570/72bfd849533ef8af5e78bc7d7db4ee2b33e2594b/header.jpg?t=1794440889",
-      "genres": [],
-      "blurb": "Download MOLOKAUST for free via itch.io! MOLOKAUST is a 3d first-person survival game with realistic graphics and unforgiving gameplay.",
-      "ends_at": "2026-12-20T23:59:00Z",
-      "steam_appid": 4503570,
-      "source": "gamerpower",
-      "first_seen": "2026-12-17T16:05:04Z"
     },
     {
       "id": "itad-0674816988b1",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,12 @@ def _no_hook_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
+        ["git", *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
     ).stdout.strip()
 
 
@@ -37,10 +43,10 @@ def _write(repo: Path, rel: str, text: str = "x\n") -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _init_repo(tmp_path: Path) -> Path:
+def _init_repo(tmp_path: Path, branch: str = "main") -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
-    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "init", "-q", "-b", branch)
     _git(repo, "config", "user.email", "t@example.com")
     _git(repo, "config", "user.name", "t")
     _write(repo, "README.md")
@@ -100,6 +106,68 @@ def test_changed_files_uses_remote_sha_and_skips_deletes(tmp_path: Path) -> None
         f"(delete) {hook.ZERO_SHA} refs/heads/old {base}",
     ]
     assert hook.changed_files(repo, lines) == ["auth/b.py", "js/a.js"]
+
+
+def test_changed_files_preserves_non_ascii_paths_via_nul_delimiter(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    base = _git(repo, "rev-parse", "HEAD")
+    _write(repo, "js/caf\u00e9.js")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "non-ascii")
+    head = _git(repo, "rev-parse", "HEAD")
+
+    lines = [f"refs/heads/feat/x {head} refs/heads/feat/x {base}"]
+    assert hook.changed_files(repo, lines) == ["js/caf\u00e9.js"]
+
+
+def test_changed_files_skips_non_head_ref_and_unresolved_base(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path, branch="topic")
+    topic_head = _git(repo, "rev-parse", "HEAD")
+
+    notes: list[str] = []
+    # topic repo has neither origin/main nor main, and remote_sha is ZERO_SHA.
+    assert (
+        hook.changed_files(
+            repo,
+            [f"refs/heads/topic {topic_head} refs/heads/topic {hook.ZERO_SHA}"],
+            skip_notes=notes,
+        )
+        == []
+    )
+    assert len(notes) == 1
+    assert "Could not resolve base commit" in notes[0]
+
+    # Push a ref whose sha does not match checked-out HEAD.
+    _git(repo, "checkout", "-qb", "other")
+    _write(repo, "js/other.js")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "other")
+    notes.clear()
+    assert (
+        hook.changed_files(
+            repo,
+            [f"refs/heads/topic {topic_head} refs/heads/topic {hook.ZERO_SHA}"],
+            skip_notes=notes,
+        )
+        == []
+    )
+    assert len(notes) == 1
+    assert "not checked out at HEAD" in notes[0]
+
+
+def test_run_accepts_pytest_exit_5_when_all_deselected(tmp_path: Path) -> None:
+    assert hook._run(
+        "pytest deselected simulation",
+        [sys.executable, "-c", "raise SystemExit(5)"],
+        tmp_path,
+        ok_codes=(0, hook.PYTEST_NO_TESTS_COLLECTED),
+    )
+    assert not hook._run(
+        "pytest real failure simulation",
+        [sys.executable, "-c", "raise SystemExit(1)"],
+        tmp_path,
+        ok_codes=(0, hook.PYTEST_NO_TESTS_COLLECTED),
+    )
 
 
 def test_scrubbed_env_strips_git_hook_vars(monkeypatch: pytest.MonkeyPatch) -> None:

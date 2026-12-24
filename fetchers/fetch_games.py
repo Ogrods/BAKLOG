@@ -381,9 +381,10 @@ def main() -> int:
             if appid in stale_review_appids:
                 try:
                     apply_review_summary(row, steam.get_review_summary(appid))
-                except (requests.RequestException, ValueError) as exc:
-                    # Type only: request errors can echo the URL, which carries the API key.
-                    print(f"  Review refresh warning for {appid}: {type(exc).__name__}", flush=True)
+                except (requests.RequestException, ValueError):
+                    # Fixed text only: the row header above names the game, and request
+                    # errors can echo the URL, which carries the API key.
+                    print("  Review refresh warning: kept the cached score", flush=True)
             if hltb:
                 row.update(
                     {

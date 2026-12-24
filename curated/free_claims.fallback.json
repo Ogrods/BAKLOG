@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-24T05:23:33.491937+00:00",
+  "generated_at": "2026-12-24T18:32:01.253254+00:00",
   "items": [
     {
-      "id": "epic-fortune-seller-218103",
+      "id": "epic-sea-of-stars-sunset-edition-c9cf97",
       "store": "epic",
-      "title": "Fortune Seller",
-      "claim_url": "https://store.epicgames.com/en-US/p/fortune-seller-218103",
-      "header_image": "https://cdn1.epicgames.com/spt-assets/3c0718aa4b08464eb049d8c05afab31b/fortune-seller-dsox8.jpg",
+      "title": "Sea of Stars: Sunset Edition",
+      "claim_url": "https://store.epicgames.com/en-US/p/sea-of-stars-sunset-edition-c9cf97",
+      "header_image": "https://cdn1.epicgames.com/spt-assets/97b217e3fcfc497b8b465e415e100e91/sea-of-stars-sunset-edition-e1dt5.jpg",
       "genres": [],
       "blurb": null,
-      "ends_at": "2026-12-24T16:00:00Z",
-      "steam_appid": 3874000,
-      "review_percent": 85,
+      "ends_at": "2026-12-25T16:00:00Z",
+      "steam_appid": 1244090,
+      "review_percent": 88,
       "source": "epic",
-      "first_seen": "2026-12-23T22:40:30Z"
+      "first_seen": "2026-12-24T18:16:02Z"
     },
     {
       "id": "gamerpower-3887",
@@ -221,19 +221,6 @@
       "review_percent": 78,
       "source": "itad",
       "first_seen": "2026-06-11T22:48:59Z"
-    },
-    {
-      "id": "itad-0674816988b1",
-      "store": "epic",
-      "title": "HORN",
-      "claim_url": "https://isthereanydeal.com/giveaways/16901/",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4859110/7ccaa9d110e91b07ddca2841c83969c59daebaae/header.jpg?t=1797512246",
-      "genres": [],
-      "blurb": "HORN",
-      "ends_at": "2026-12-26T18:41:45Z",
-      "steam_appid": 4859110,
-      "source": "itad",
-      "first_seen": "2026-12-12T18:41:45Z"
     }
   ],
   "attribution": [

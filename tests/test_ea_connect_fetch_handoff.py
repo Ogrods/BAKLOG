@@ -99,10 +99,11 @@ def test_main_success_from_live_memory_token(isolated_profile, monkeypatch) -> N
     )
     monkeypatch.setattr(fetch_ea, "mark_connected", lambda *_a, **_k: None)
     monkeypatch.setattr(fetch_ea, "catalog_file", lambda _p: out)
+    client_tokens: list[str] = []
 
     class Client:
-        def __init__(self, _token: str) -> None:
-            pass
+        def __init__(self, token: str) -> None:
+            client_tokens.append(token)
 
         def get_owned_games(self) -> list[dict]:
             return [_owned_game()]
@@ -115,6 +116,7 @@ def test_main_success_from_live_memory_token(isolated_profile, monkeypatch) -> N
 
     code = fetch_ea.main()
     assert code == 0
+    assert client_tokens == [tok]
     assert out.is_file()
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["game_count"] == 1

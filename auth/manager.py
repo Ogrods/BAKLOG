@@ -23,6 +23,7 @@ from auth.secrets import (
     get_provider_blob,
     profile_dir,
     set_provider_blob,
+    update_provider_blob,
 )
 from shared.platform_support import platform_supported
 from shared.profile_paths import DEFAULT_PROFILE_ID, auth_dir, epic_cache_dir, get_active_profile_id
@@ -455,6 +456,40 @@ def mark_connected(
     """``profile_id`` must be passed when writing another profile's secrets, so the
     probe strike is cleared on that profile rather than the active one."""
     blob = get_provider_blob(provider)
+    _apply_connected(blob, creds, clear_error=clear_error)
+    set_provider_blob(provider, blob)
+    _clear_probe_strike(provider, profile_id)
+
+
+def mark_connected_if_enabled(
+    provider: str,
+    creds: dict[str, str],
+    *,
+    extra: dict[str, Any] | None = None,
+    profile_id: str | None = None,
+) -> bool:
+    """``mark_connected`` unless the user has disconnected this local provider.
+
+    The ``disabled`` check and the write happen under one cross-process lock, so a
+    fetcher still running when the user clicks Disconnect cannot restore the
+    credential afterwards. Returns False when skipped.
+    """
+
+    def _mutate(blob: dict[str, Any]) -> dict[str, Any] | None:
+        if blob.get("disabled"):
+            return None
+        if extra:
+            blob.update(extra)
+        _apply_connected(blob, creds, clear_error=True)
+        return blob
+
+    if update_provider_blob(provider, _mutate) is None:
+        return False
+    _clear_probe_strike(provider, profile_id)
+    return True
+
+
+def _apply_connected(blob: dict[str, Any], creds: dict[str, str], *, clear_error: bool) -> None:
     blob.update(creds)
     blob["status"] = "connected"
     blob["connected_at"] = blob.get("connected_at") or _now_iso()
@@ -462,7 +497,9 @@ def mark_connected(
     if clear_error:
         blob.pop("last_error", None)
         blob.pop("expired_at", None)
-    set_provider_blob(provider, blob)
+
+
+def _clear_probe_strike(provider: str, profile_id: str | None) -> None:
     try:
         from auth.connection_probe import clear_probe_strike
         from shared.profile_paths import get_active_profile_id
@@ -768,17 +805,20 @@ def clear_browser_session(provider: str) -> None:
 def disconnect(provider: str) -> None:
     spec = spec_for(provider)
     if spec.kind == "local":
-        blob = get_provider_blob(provider)
-        blob["disabled"] = True
-        if provider in ("itch_local", "ea"):
-            blob.pop("enabled", None)
-        if provider == "ea":
-            blob.pop("EA_BEARER_TOKEN", None)
-            blob.pop("EA_JUNO_SUB", None)
-            blob.pop("status", None)
-            blob.pop("last_error", None)
-            blob.pop("expired_at", None)
-        set_provider_blob(provider, blob)
+
+        def _disable(blob: dict[str, Any]) -> dict[str, Any]:
+            blob["disabled"] = True
+            if provider in ("itch_local", "ea"):
+                blob.pop("enabled", None)
+            if provider == "ea":
+                blob.pop("EA_BEARER_TOKEN", None)
+                blob.pop("EA_JUNO_SUB", None)
+                blob.pop("status", None)
+                blob.pop("last_error", None)
+                blob.pop("expired_at", None)
+            return blob
+
+        update_provider_blob(provider, _disable)
         if provider == "ea":
             clear_browser_session("ea")
         return

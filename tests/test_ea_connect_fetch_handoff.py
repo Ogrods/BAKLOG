@@ -65,24 +65,26 @@ def test_resolve_juno_token_prefers_live_memory_and_persists(monkeypatch) -> Non
     import fetchers.fetch_ea as fetch_ea
 
     live_tok = _make_rs256_token(ttl_sec=7200)
-    saved: list[tuple[str, dict]] = []
+    saved: list[tuple[str, dict, dict | None]] = []
 
     monkeypatch.setattr(
         fetch_ea,
         "extract_ea_desktop_token",
         lambda: (live_tok, {"selected_pid": 999}),
     )
-    monkeypatch.setattr(
-        fetch_ea,
-        "mark_connected",
-        lambda prov, creds: saved.append((prov, creds)),
-    )
+    monkeypatch.setattr(fetch_ea, "get_provider_blob", lambda _p: {})
+
+    def _fake_mark(prov, creds, *, extra=None):
+        saved.append((prov, creds, extra))
+        return True
+
+    monkeypatch.setattr(fetch_ea, "mark_connected_if_enabled", _fake_mark)
 
     tok, src, dbg = fetch_ea._resolve_juno_token()
     assert tok == live_tok
     assert src == "ea_desktop_memory"
     assert dbg.get("memory_scan", {}).get("selected_pid") == 999
-    assert saved == [("ea", {"EA_BEARER_TOKEN": live_tok, "enabled": "1"})]
+    assert saved == [("ea", {"EA_BEARER_TOKEN": live_tok, "enabled": "1"}, None)]
 
 
 def test_main_success_from_live_memory_token(isolated_profile, monkeypatch) -> None:
@@ -97,7 +99,7 @@ def test_main_success_from_live_memory_token(isolated_profile, monkeypatch) -> N
         "extract_ea_desktop_token",
         lambda: (tok, {"selected_pid": 999}),
     )
-    monkeypatch.setattr(fetch_ea, "mark_connected", lambda *_a, **_k: None)
+    monkeypatch.setattr(fetch_ea, "mark_connected_if_enabled", lambda *_a, **_k: True)
     monkeypatch.setattr(fetch_ea, "catalog_file", lambda _p: out)
     client_tokens: list[str] = []
 

@@ -7,11 +7,14 @@ import os
 import secrets
 import sys
 import threading
+import time
 from base64 import b64decode, b64encode
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from hashlib import scrypt
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -77,7 +80,12 @@ _MPW_SALT_MAGIC = b"BKMPW1\n"
 _lock = threading.RLock()
 _cache: dict[str, Any] | None = None
 # Stamp so JWT/ContextVar profile pins cannot reuse another profile's decrypted doc.
-_cache_key: tuple[str, str] | None = None
+# Includes the file signature so writes from another process (fetcher subprocesses
+# vs the server) invalidate this process's cache.
+_cache_key: tuple[str, str, tuple[int, int, int] | None] | None = None
+# Nesting depth of _interprocess_lock in this process (guarded by _lock).
+_ipc_depth = 0
+IPC_LOCK_TIMEOUT_SEC = 30.0
 _master_password: str | None = None
 _warned_plaintext_master_key = False
 # Set by _get_master_key (password path) when the on-disk store used an older
@@ -415,8 +423,81 @@ def _effective_profile_id() -> str:
     return get_active_profile_id() or "default"
 
 
-def _current_cache_key() -> tuple[str, str]:
-    return (_effective_profile_id(), str(_secrets_file()))
+def _file_signature(path: Path) -> tuple[int, int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+
+def _current_cache_key() -> tuple[str, str, tuple[int, int, int] | None]:
+    path = _secrets_file()
+    return (_effective_profile_id(), str(path), _file_signature(path))
+
+
+def _acquire_file_lock(fh: IO[bytes], timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"timed out waiting for {fh.name}") from None
+            time.sleep(0.05)
+
+
+def _release_file_lock(fh: IO[bytes]) -> None:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+@contextmanager
+def _interprocess_lock(timeout: float | None = None) -> Iterator[None]:
+    """Serialize secrets.bin read-modify-write across processes.
+
+    The server and fetcher subprocesses each hold their own decrypted cache, so a
+    thread lock alone cannot stop one process from saving a stale document over
+    another's write. Re-entrant within a process.
+    """
+    global _ipc_depth
+    with _lock:
+        if _ipc_depth:
+            _ipc_depth += 1
+            try:
+                yield
+            finally:
+                _ipc_depth -= 1
+            return
+        path = _secrets_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path.with_name(path.name + ".lock"), "a+b") as fh:
+            _acquire_file_lock(fh, IPC_LOCK_TIMEOUT_SEC if timeout is None else timeout)
+            _ipc_depth = 1
+            try:
+                yield
+            finally:
+                _ipc_depth = 0
+                _release_file_lock(fh)
 
 
 def reset_cache() -> None:
@@ -609,15 +690,36 @@ def reset_secrets_store(*, archive: bool = True) -> None:
 
 
 def set_provider_blob(provider: str, blob: dict[str, Any]) -> None:
-    doc = load_doc()
-    doc["providers"][provider] = blob
-    save_doc(doc)
+    with _interprocess_lock():
+        doc = load_doc()
+        doc["providers"][provider] = blob
+        save_doc(doc)
+
+
+def update_provider_blob(
+    provider: str, mutate: Callable[[dict[str, Any]], dict[str, Any] | None]
+) -> dict[str, Any] | None:
+    """Atomically read-modify-write one provider blob, across processes.
+
+    ``mutate`` receives a fresh copy of the stored blob and returns the blob to
+    save, or ``None`` to leave the store untouched. Returns what was saved.
+    """
+    with _interprocess_lock():
+        doc = load_doc()
+        current = doc["providers"].get(provider)
+        updated = mutate(dict(current) if isinstance(current, dict) else {})
+        if updated is None:
+            return None
+        doc["providers"][provider] = updated
+        save_doc(doc)
+        return dict(updated)
 
 
 def delete_provider_blob(provider: str) -> None:
-    doc = load_doc()
-    doc["providers"].pop(provider, None)
-    save_doc(doc)
+    with _interprocess_lock():
+        doc = load_doc()
+        doc["providers"].pop(provider, None)
+        save_doc(doc)
 
 
 def profile_dir(provider: str) -> Path:

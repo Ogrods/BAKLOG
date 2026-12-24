@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-22T13:41:31.860757+00:00",
+  "generated_at": "2026-12-24T05:23:33.491937+00:00",
   "items": [
     {
-      "id": "epic-demonic-mahjong-b2778d",
+      "id": "epic-fortune-seller-218103",
       "store": "epic",
-      "title": "Demonic Mahjong",
-      "claim_url": "https://store.epicgames.com/en-US/p/demonic-mahjong-b2778d",
-      "header_image": "https://cdn1.epicgames.com/spt-assets/deab0f327953498eadab2da419bd91f6/demonic-mahjong-185x7.png",
+      "title": "Fortune Seller",
+      "claim_url": "https://store.epicgames.com/en-US/p/fortune-seller-218103",
+      "header_image": "https://cdn1.epicgames.com/spt-assets/3c0718aa4b08464eb049d8c05afab31b/fortune-seller-dsox8.jpg",
       "genres": [],
       "blurb": null,
-      "ends_at": "2026-12-22T16:00:00Z",
-      "steam_appid": 3444020,
-      "review_percent": 96,
+      "ends_at": "2026-12-24T16:00:00Z",
+      "steam_appid": 3874000,
+      "review_percent": 85,
       "source": "epic",
-      "first_seen": "2026-12-22T00:12:20Z"
+      "first_seen": "2026-12-23T22:40:30Z"
     },
     {
       "id": "gamerpower-3887",
@@ -53,18 +53,6 @@
       "review_percent": 81,
       "source": "gamerpower",
       "first_seen": "2026-12-12T18:41:45Z"
-    },
-    {
-      "id": "gamerpower-3878",
-      "store": "other",
-      "title": "TTPK (Stove) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/ttpk-stove-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/6b1a0b99b867e.jpg",
-      "genres": [],
-      "blurb": "Claim TTPK for free via Stove. TTPK is a 2d vertical pixel-art rhythm action game.",
-      "ends_at": "2026-12-22T23:59:00Z",
-      "source": "gamerpower",
-      "first_seen": "2026-12-10T18:29:51Z"
     },
     {
       "id": "gamerpower-3861",

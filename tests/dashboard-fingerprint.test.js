@@ -42,6 +42,14 @@ describe('dashboardFingerprint', () => {
     expect(dashboardFingerprint()).not.toBe(b3);
   });
 
+  it('changes when a no-discount wishlist entry is added (deal scoreboard total)', () => {
+    state.wishlistGames = [];
+    const before = dashboardFingerprint();
+    state.wishlistGames = [{ store: 'wishlist', id: 'wish-manual-x', name: 'Wish X', manual: true, wishlist: true }];
+    expect(dashboardFingerprint()).not.toBe(before);
+    state.wishlistGames = [];
+  });
+
   it('does NOT change when _dataVersion bumps (avoids chart teardown on no-op refetches)', () => {
     const b4 = dashboardFingerprint();
     window._dataVersion = (window._dataVersion || 0) + 2;

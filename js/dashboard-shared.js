@@ -148,6 +148,25 @@ export function animateCount(el, from, to, format, durationMs = 900, opts = {}) 
   requestAnimationFrame(tick);
 }
 
+/**
+ * Decide how a dashboard hero counter should update on re-render.
+ *   'skip'    - leave the node alone (mid-roll, or already showing the target)
+ *   'snap'    - write the final value immediately
+ *   'animate' - roll prev -> to
+ * Never returns a "keep the old value" action: a render that drops the node back
+ * to `prev` and waits for a flash that never comes leaves the count stale
+ * (custom game added off the dashboard, reduced motion, hidden tab).
+ *
+ * @param {{ prev: number|undefined, to: number, animating: boolean, currentText: string, format: (n:number)=>string }} opts
+ * @returns {'skip'|'snap'|'animate'}
+ */
+export function heroCounterAction({ prev, to, animating, currentText, format }) {
+  if (animating) return 'skip';
+  if (!Number.isFinite(prev) || !(to > prev)) return 'snap';
+  if (String(currentText ?? '').trim() === format(to)) return 'skip';
+  return 'animate';
+}
+
 export function dashboardLibraryGames() {
   return filterCounted(libraryGamesBase());
 }

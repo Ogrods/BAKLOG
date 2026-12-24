@@ -392,6 +392,18 @@
       "color": "#f97316"
     },
     {
+      "key": "nintendoMeta",
+      "label": "Switch info",
+      "group": "enrich",
+      "script": "enrichers/enrich_nintendo_meta.py",
+      "refreshArgs": [
+        "--retry-misses"
+      ],
+      "metaKey": "nintendoMeta",
+      "color": "#E60012",
+      "maxRunSeconds": 0
+    },
+    {
       "key": "hltb",
       "label": "HLTB",
       "group": "enrich",

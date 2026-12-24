@@ -40,6 +40,7 @@ ENRICH_CACHE_LOADERS = {
     "steamCovers": "loadSteamCoversMeta",
     "steamTags": "loadSteamTagsMeta",
     "protondb": "loadProtondbCache",
+    "nintendoMeta": "loadNintendoMetaCache",
 }
 
 

@@ -37,6 +37,17 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+### Added
+
+- Switch info: Nintendo games and wishlist items get genres, release dates, publisher and box art from the US Nintendo eShop, including Switch exclusives with no Steam match
+- Nintendo store links open the game's eShop page
+
+### Fixed
+
+- Nintendo games no longer show the purchase date as the release date
+- Nintendo wishlist genres no longer list storefront labels such as "Nintendo Switch"
+- Nintendo wishlist store links no longer land on a missing page
+
 ## [0.9.36] - 2026-12-01
 
 ### Changed

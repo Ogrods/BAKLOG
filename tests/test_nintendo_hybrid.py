@@ -168,9 +168,35 @@ def test_is_nintendo_playable_game_rejects_skins_and_dlc() -> None:
     )
 
 
-def test_nintendo_store_url_prefers_application_id() -> None:
+def test_nintendo_store_url_uses_eshop_title_redirect() -> None:
     url = nintendo_store_url("01008F600B514000", "Some Game")
-    assert url.endswith("/game/01008F600B514000/")
+    assert url == "https://ec.nintendo.com/apps/01008f600b514000/US"
+
+
+def test_nintendo_store_url_falls_back_to_search_without_title_id() -> None:
+    url = nintendo_store_url(None, "Some Game")
+    assert url == "https://www.nintendo.com/us/search/#q=Some%20Game"
+
+
+def test_repair_purchase_release_dates_only_touches_unenriched_iso_rows() -> None:
+    from fetchers.nintendo_hybrid import repair_nintendo_purchase_release_dates
+
+    rows = [
+        {"id": "a", "release_date": "2024-12-11"},
+        {"id": "b", "release_date": "2024-06-10T09:43:04-07:00"},
+        {"id": "c", "release_date": "Feb 24, 2017"},
+        {"id": "d", "release_date": "2024-11-07", "nintendo_nsuid": "70010000084613"},
+        {"id": "e", "release_date": "2025-01-01", "nintendo_purchase_date": "2025-01-01"},
+    ]
+    out, repaired = repair_nintendo_purchase_release_dates(rows)
+    assert repaired == 2
+    by_id = {r["id"]: r for r in out}
+    assert by_id["a"]["release_date"] is None
+    assert by_id["a"]["nintendo_purchase_date"] == "2024-12-11"
+    assert by_id["b"]["nintendo_purchase_date"].startswith("2024-06-10")
+    assert by_id["c"]["release_date"] == "Feb 24, 2017"
+    assert by_id["d"]["release_date"] == "2024-11-07"
+    assert by_id["e"]["release_date"] == "2025-01-01"
 
 
 def test_find_existing_row_matches_application_id_after_id_migration() -> None:

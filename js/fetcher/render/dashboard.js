@@ -196,6 +196,7 @@ export function renderDashboardFetcherHealth() {
           refreshHint ? `Shift+click: ${refreshHint}` : 'Shift+click: not supported for this fetcher',
           `Command: ${src.cmd}${refreshHint
             ? (src.key === 'hltb' || src.key === 'steamReviews' || src.key === 'steamCovers'
+              || src.key === 'nintendoMeta'
               ? ' [+ --retry-misses on Shift+click]'
               : src.key === 'protondb'
                 ? ' [+ --retry-misses --refresh on Shift+click]'

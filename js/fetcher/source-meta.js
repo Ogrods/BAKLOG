@@ -3,8 +3,9 @@ import { baklogFetch } from '../api-client.js';
 import { state, ITCH_NON_GAME_CLASSIFICATIONS } from '../state.js';
 import { formatNum } from '../dom-util.js';
 import { fetcherSources, setFetcherSources } from '../fetcher-health-shared.js';
+import { shouldAutoHideLibraryRow } from '../library-noise.js';
 
-export const ENRICH_KEYS = new Set(['hltb', 'steamReviews', 'steamCovers', 'steamTags', 'protondb']);
+export const ENRICH_KEYS = new Set(['nintendoMeta', 'hltb', 'steamReviews', 'steamCovers', 'steamTags', 'protondb']);
 /** Cache JSON loaded after library files in reloadGames — avoid "missing" flash during boot. */
 export const BOOT_DEFERRED_FETCHER_KEYS = new Set([...ENRICH_KEYS, 'itad', 'claims']);
 export const MAX_SSE_HINT = 'max 8 live streams';
@@ -39,6 +40,7 @@ export const COUNT_FNS = {
   steamCovers: m => (m?.last_updated != null ? m.last_updated : null),
   steamTags: m => (m?.rows_updated != null ? m.rows_updated : null),
   protondb: m => Object.keys(m || {}).filter(k => k !== 'fetched_at').length,
+  nintendoMeta: m => (m?.rows_matched != null ? m.rows_matched : null),
 };
 
 // Plain-English description of what a normal click does for each fetcher.
@@ -71,6 +73,7 @@ const CLICK_HINTS = {
   steamCovers: 'Generate covers for non-Steam games missing artwork',
   steamTags: 'Backfill co-op tags + missing genres on non-Steam games using Steam category data',
   protondb: 'Pull ProtonDB Linux / Steam Deck compatibility tiers for Steam-matched games',
+  nintendoMeta: 'Pull genres, release dates, publisher and art for Nintendo games and wishlist items from the Nintendo eShop',
 };
 
 // What Shift+click (--refresh) actually changes, per fetcher.
@@ -87,6 +90,7 @@ const REFRESH_HINTS = {
   steamTags: 'Re-fetch Steam appdetails ignoring the local cache - picks up newly-added Steam categories',
   protondb:
     'Also retry appids previously cached as "no reports" and re-fetch rows that already have a tier',
+  nintendoMeta: 'Also retry titles previously cached as not listed on the US Nintendo eShop',
 };
 
 // Pending breakdown for the enrichment chips so the tooltip can say
@@ -182,6 +186,18 @@ export function pendingForEnrich(key) {
     }
     return { unchecked, retry: 0, noMatch };
   }
+  if (key === 'nintendoMeta') {
+    const meta = state.libraryMeta.nintendoMeta || {};
+    const skipped = new Set(meta.no_match || []);
+    let unchecked = 0;
+    let noMatch = 0;
+    for (const g of nintendoMetaRows()) {
+      if (g.nintendo_nsuid) continue;
+      if (skipped.has(`${g.store || 'steam'}:${g.id}`)) noMatch++;
+      else unchecked++;
+    }
+    return { unchecked, retry: 0, noMatch };
+  }
   return null;
 }
 
@@ -247,6 +263,16 @@ function protondbEligibleRows() {
   return allLibraryRows().filter(g => protonAppIdForRow(g, reviewCache));
 }
 
+/** Nintendo library + Nintendo wishlist rows the catalog enricher targets (noise excluded). */
+export function nintendoMetaRows() {
+  const isPlayable = g => !shouldAutoHideLibraryRow(g, { store: 'nintendo' });
+  const lib = (state.allGames || []).filter(g => g.store === 'nintendo' && isPlayable(g));
+  const wl = (state.wishlistGames || []).filter(
+    g => g.wishlist_store === 'nintendo' && isPlayable(g),
+  );
+  return [...lib, ...wl];
+}
+
 export function coverableRows() {
   const itch = (state.itchGames || []).filter(itchIsGame);
   return [...nonSteamRows(), ...(state.wishlistGames || []), ...itch];
@@ -288,6 +314,7 @@ const COVERAGE_FNS = {
     protondbEligibleRows(),
     g => g.protondb_tier != null,
   ),
+  nintendoMeta: () => coverageOf(nintendoMetaRows(), g => Boolean(g.nintendo_nsuid)),
 };
 
 export function coverageLabel(key) {
@@ -315,7 +342,9 @@ export function coverageTooltipLine(key) {
         ? 'have Steam-derived co-op tags'
         : key === 'protondb'
           ? 'have ProtonDB compatibility tiers'
-          : 'have artwork';
+          : key === 'nintendoMeta'
+            ? 'have Nintendo eShop details'
+            : 'have artwork';
   let line = `${formatNum(covered)} of ${formatNum(total)} ${verb}.`;
   if (!pending) return line;
   if (pending.unchecked > 0) {
@@ -323,7 +352,9 @@ export function coverageTooltipLine(key) {
   } else if (pending.retry > 0 && key === 'steamReviews') {
     line += ` ${formatNum(pending.retry)} were tried before with no review score - clicking will re-check but rarely changes the number.`;
   } else if (pending.noMatch > 0) {
-    const src = key === 'hltb' ? 'HowLongToBeat' : 'Steam';
+    const src = key === 'hltb'
+      ? 'HowLongToBeat'
+      : key === 'nintendoMeta' ? 'the US Nintendo eShop' : 'Steam';
     line += ` Remaining ${formatNum(pending.noMatch)} have no match on ${src} - clicking won't add more.`;
   } else {
     line += ' Nothing pending.';

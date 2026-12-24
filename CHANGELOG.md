@@ -44,6 +44,16 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 ### Added
 
 - Clear button next to "Missing from last sync" removes every game the latest store sync did not return; Remove on a single flagged row does the same. Undo is available, and a game comes back on its own if the store lists it again
+### Added
+
+- Switch info: Nintendo games and wishlist items get genres, release dates, publisher and box art from the US Nintendo eShop, including Switch exclusives with no Steam match
+- Nintendo store links open the game's eShop page
+
+### Fixed
+
+- Nintendo games no longer show the purchase date as the release date
+- Nintendo wishlist genres no longer list storefront labels such as "Nintendo Switch"
+- Nintendo wishlist store links no longer land on a missing page
 
 ## [0.9.36] - 2026-12-01
 

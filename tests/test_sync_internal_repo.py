@@ -72,26 +72,33 @@ def _run_sync(
     repo_root: Path,
     internal: Path,
     manifest: Path,
+    push: bool = False,
+    message: str | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     if extra_env:
         env.update(extra_env)
+    cmd = [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(SYNC_PS1),
+        "-RepoRoot",
+        str(repo_root),
+        "-InternalRepo",
+        str(internal),
+        "-ManifestFile",
+        str(manifest),
+    ]
+    if push:
+        cmd.append("-Push")
+    if message is not None:
+        cmd.extend(["-Message", message])
     return subprocess.run(
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(SYNC_PS1),
-            "-RepoRoot",
-            str(repo_root),
-            "-InternalRepo",
-            str(internal),
-            "-ManifestFile",
-            str(manifest),
-        ],
+        cmd,
         check=False,
         capture_output=True,
         text=True,
@@ -161,3 +168,224 @@ def test_sync_refuses_public_baklog_as_destination(tmp_path: Path) -> None:
     blob = f"{proc.stdout}\n{proc.stderr}"
     assert "same git work tree" in blob or "not baklog-internal" in blob
     assert _git(public, "rev-parse", "HEAD") == public_head
+
+
+def _init_bare_remote(path: Path) -> None:
+    path.mkdir(parents=True)
+    subprocess.run(
+        ["git", "init", "--bare"],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=path,
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+    )
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell sync script")
+def test_sync_stages_internal_only_tracker_and_leaves_non_manifest_untouched(
+    tmp_path: Path,
+) -> None:
+    public = tmp_path / "public"
+    internal = tmp_path / "internal"
+    _init_repo(public, origin="https://github.com/Ogrods/BAKLOG.git")
+    _init_repo(internal, origin="https://github.com/Ogrods/baklog-internal.git")
+
+    (public / "keep.txt").write_text("public\n", encoding="utf-8")
+    _git(public, "add", "-A")
+    _git(public, "commit", "-m", "public base")
+
+    (internal / "README.md").write_text("internal\n", encoding="utf-8")
+    (internal / "tracker.html").write_text("line1\n", encoding="utf-8")
+    claims_dir = internal / "claims"
+    claims_dir.mkdir(parents=True)
+    (claims_dir / "free_claims.approved.json").write_text("{}\n", encoding="utf-8")
+    _git(internal, "add", "-A")
+    _git(internal, "commit", "-m", "internal base")
+
+    # Direct edit in internal-only tracker.html + unrelated dirty claims file.
+    (internal / "tracker.html").write_text("line1\nline2-direct\n", encoding="utf-8")
+    (claims_dir / "free_claims.approved.json").write_text('{"x": 1}\n', encoding="utf-8")
+
+    manifest = tmp_path / "manifest.txt"
+    manifest.write_text("tracker.html\n", encoding="utf-8")
+
+    proc = _run_sync(
+        repo_root=public,
+        internal=internal,
+        manifest=manifest,
+        message="tracker: direct edit",
+    )
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+    assert _git(internal, "status", "--porcelain", "--", "tracker.html") == ""
+    assert "tracker: direct edit" in _git(internal, "log", "-1", "--pretty=%s")
+    assert "claims/free_claims.approved.json" in _git(internal, "status", "--porcelain")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell sync script")
+def test_sync_skips_empty_manifest_noise_commit_when_unchanged(tmp_path: Path) -> None:
+    public = tmp_path / "public"
+    internal = tmp_path / "internal"
+    _init_repo(public, origin="https://github.com/Ogrods/BAKLOG.git")
+    _init_repo(internal, origin="https://github.com/Ogrods/baklog-internal.git")
+
+    (public / "favicon.svg").write_text("<svg/>\n", encoding="utf-8")
+    _git(public, "add", "-A")
+    _git(public, "commit", "-m", "public base")
+
+    (internal / "README.md").write_text("internal\n", encoding="utf-8")
+    _git(internal, "add", "-A")
+    _git(internal, "commit", "-m", "internal base")
+
+    manifest = tmp_path / "manifest.txt"
+    manifest.write_text("favicon.svg\n", encoding="utf-8")
+
+    first = _run_sync(repo_root=public, internal=internal, manifest=manifest)
+    assert first.returncode == 0, f"stdout={first.stdout}\nstderr={first.stderr}"
+    head_after_first = _git(internal, "rev-parse", "HEAD")
+
+    # Second run with identical content must not create a SYNC-MANIFEST-only commit.
+    second = _run_sync(repo_root=public, internal=internal, manifest=manifest)
+    assert second.returncode == 0, f"stdout={second.stdout}\nstderr={second.stderr}"
+    assert _git(internal, "rev-parse", "HEAD") == head_after_first
+    assert _git(internal, "status", "--porcelain") == ""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell sync script")
+def test_sync_push_rebases_onto_advanced_remote_and_resolves_manifest_conflict(
+    tmp_path: Path,
+) -> None:
+    remote = tmp_path / "baklog-internal-remote.git"
+    _init_bare_remote(remote)
+
+    public_a = tmp_path / "public_a"
+    public_b = tmp_path / "public_b"
+    _init_repo(public_a, origin="https://github.com/Ogrods/BAKLOG.git")
+    _init_repo(public_b, origin="https://github.com/Ogrods/BAKLOG.git")
+    for pub in (public_a, public_b):
+        (pub / "favicon.svg").write_text("<svg/>\n", encoding="utf-8")
+        _git(pub, "add", "-A")
+        _git(pub, "commit", "-m", "public base")
+
+    internal_a = tmp_path / "internal_a"
+    _init_repo(internal_a, origin=str(remote))
+    (internal_a / "README.md").write_text("internal\n", encoding="utf-8")
+    (internal_a / "tracker.html").write_text(
+        "top\nmiddle-1\nmiddle-2\nmiddle-3\nmiddle-4\nbottom\n", encoding="utf-8"
+    )
+    (internal_a / "claims").mkdir()
+    (internal_a / "claims" / "free_claims.approved.json").write_text("{}\n", encoding="utf-8")
+    _git(internal_a, "add", "-A")
+    _git(internal_a, "commit", "-m", "seed")
+    _git(internal_a, "push", "-u", "origin", "main")
+    # Extra remote branch so multi-ref fetches populate FETCH_HEAD with >1 ref.
+    _git(internal_a, "push", "origin", "HEAD:refs/heads/chore/other-branch")
+
+    manifest = tmp_path / "manifest.txt"
+    manifest.write_text("favicon.svg\ntracker.html\n", encoding="utf-8")
+
+    # Clone B starts from the initial seed before Clone A pushes a new sync commit.
+    internal_b = tmp_path / "internal_b"
+    subprocess.run(
+        ["git", "clone", "-b", "main", str(remote), str(internal_b)],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+    )
+    _git(internal_b, "config", "user.email", "baklog-test@example.com")
+    _git(internal_b, "config", "user.name", "baklog-test")
+
+    # Clone A edits top of tracker.html and pushes via sync-internal-repo.ps1 -Push.
+    (internal_a / "tracker.html").write_text(
+        "top-from-a\nmiddle-1\nmiddle-2\nmiddle-3\nmiddle-4\nbottom\n",
+        encoding="utf-8",
+    )
+    proc_a = _run_sync(
+        repo_root=public_a,
+        internal=internal_a,
+        manifest=manifest,
+        push=True,
+        message="tracker: from a",
+    )
+    assert proc_a.returncode == 0, f"stdout={proc_a.stdout}\nstderr={proc_a.stderr}"
+
+    # Clone B (now behind origin/main!) edits bottom of tracker.html + has dirty claims.
+    (internal_b / "tracker.html").write_text(
+        "top\nmiddle-1\nmiddle-2\nmiddle-3\nmiddle-4\nbottom-from-b\n",
+        encoding="utf-8",
+    )
+    (internal_b / "claims" / "free_claims.approved.json").write_text(
+        '{"draft": true}\n', encoding="utf-8"
+    )
+    # Poison FETCH_HEAD in Clone B with multiple refs before running sync -Push.
+    _git(internal_b, "fetch", "origin")
+
+    proc_b = _run_sync(
+        repo_root=public_b,
+        internal=internal_b,
+        manifest=manifest,
+        push=True,
+        message="tracker: from b",
+    )
+    assert proc_b.returncode == 0, f"stdout={proc_b.stdout}\nstderr={proc_b.stderr}"
+
+    merged_tracker = (internal_b / "tracker.html").read_text(encoding="utf-8")
+    assert "top-from-a" in merged_tracker
+    assert "bottom-from-b" in merged_tracker
+    assert (internal_b / "claims" / "free_claims.approved.json").read_text(
+        encoding="utf-8"
+    ) == '{"draft": true}\n'
+    assert _git(internal_b, "rev-parse", "HEAD") == _git(
+        remote, "rev-parse", "refs/heads/main"
+    )
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell sync script")
+def test_sync_push_aborts_rebase_cleanly_on_real_tracker_conflict(
+    tmp_path: Path,
+) -> None:
+    remote = tmp_path / "baklog-internal-remote.git"
+    _init_bare_remote(remote)
+
+    public = tmp_path / "public"
+    _init_repo(public, origin="https://github.com/Ogrods/BAKLOG.git")
+    (public / "keep.txt").write_text("public\n", encoding="utf-8")
+    _git(public, "add", "-A")
+    _git(public, "commit", "-m", "public base")
+
+    internal_a = tmp_path / "internal_a"
+    _init_repo(internal_a, origin=str(remote))
+    (internal_a / "README.md").write_text("internal\n", encoding="utf-8")
+    (internal_a / "tracker.html").write_text("shared-line\n", encoding="utf-8")
+    _git(internal_a, "add", "-A")
+    _git(internal_a, "commit", "-m", "seed")
+    _git(internal_a, "push", "-u", "origin", "main")
+
+    internal_b = tmp_path / "internal_b"
+    subprocess.run(
+        ["git", "clone", "-b", "main", str(remote), str(internal_b)],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+    )
+    _git(internal_b, "config", "user.email", "baklog-test@example.com")
+    _git(internal_b, "config", "user.name", "baklog-test")
+
+    manifest = tmp_path / "manifest.txt"
+    manifest.write_text("tracker.html\n", encoding="utf-8")
+
+    (internal_a / "tracker.html").write_text("conflict-a\n", encoding="utf-8")
+    assert _run_sync(
+        repo_root=public, internal=internal_a, manifest=manifest, push=True
+    ).returncode == 0
+
+    (internal_b / "tracker.html").write_text("conflict-b\n", encoding="utf-8")
+    proc_b = _run_sync(
+        repo_root=public, internal=internal_b, manifest=manifest, push=True
+    )
+    assert proc_b.returncode != 0
+    assert not (internal_b / ".git" / "rebase-merge").exists()
+    assert not (internal_b / ".git" / "rebase-apply").exists()
+

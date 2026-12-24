@@ -238,7 +238,9 @@ export function createLogPanelHelpers(deps) {
     const toggleEl = bar.querySelector('[data-role="bar-toggle"]');
     if (statusEl) statusEl.textContent = barStatusFromRuns();
     if (tailEl) {
-      tailEl.textContent = deps.getLastLineText() || 'No fetcher activity yet.';
+      const tailText = deps.getLastLineText() || 'No fetcher activity yet.';
+      tailEl.textContent = tailText;
+      tailEl.title = tailText;
       tailEl.className = `fh-bar-tail${deps.getLastLineKind() === 'stderr' ? ' stderr' : ''}`;
     }
     if (dotEl) dotEl.classList.toggle('is-live', deps.isFetcherInFlight());
@@ -518,7 +520,10 @@ export function createLogPanelHelpers(deps) {
     const el = panel.querySelector('[data-role="status"]');
     if (!el) return;
     el.className = `fh-log-status ${status}`;
-    el.textContent = extra ? `${status} · ${extra}` : status;
+    const text = extra ? `${status} · ${extra}` : status;
+    el.textContent = text;
+    // CSS clamps long progress text to two lines; keep the full string reachable.
+    el.title = text;
     const body = panel.querySelector('[data-role="body"]');
     if (body) {
       if (status === 'running' || status === 'queued' || status === 'launching') {

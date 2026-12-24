@@ -684,6 +684,7 @@ _EMPTY_CACHE_META_JSON: dict[str, dict[str, Any]] = {
     "cross_store_images_meta.json": {"fetched_at": None, "no_steam_match": []},
     "steam_tags_meta.json": {"fetched_at": None},
     "protondb_map.json": {"fetched_at": None},
+    "nintendo_catalog_map.json": {"fetched_at": None},
     "fx_rates.json": {"fetched_at": None, "rates": {}},
 }
 

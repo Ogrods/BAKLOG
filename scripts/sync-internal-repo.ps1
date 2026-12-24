@@ -112,26 +112,34 @@ function Assert-SafeInternalDestination([string]$SourceRoot, [string]$DestRoot) 
     }
 }
 
-function Copy-InternalPath([string]$RepoRoot, [string]$InternalRepo, [string]$rel) {
+function Assert-SafeManifestRelPath([string]$InternalRepo, [string]$rel) {
     if ([string]::IsNullOrWhiteSpace($rel)) {
         throw "Refusing empty internal-manifest path."
     }
     if ([System.IO.Path]::IsPathRooted($rel) -or $rel.Contains("..")) {
         throw "Refusing unsafe internal-manifest path: $rel"
     }
+    $dest = Join-Path $InternalRepo $rel
+    $internalFull = [System.IO.Path]::GetFullPath($InternalRepo).TrimEnd("\", "/") + [System.IO.Path]::DirectorySeparatorChar
+    $destFull = [System.IO.Path]::GetFullPath($dest)
+    $destOk = $destFull.StartsWith($internalFull, [System.StringComparison]::OrdinalIgnoreCase) -or
+        ($destFull.TrimEnd("\", "/") -ieq $internalFull.TrimEnd("\", "/"))
+    if (-not $destOk) {
+        throw "Refusing path escape in internal sync: rel=$rel dest=$destFull"
+    }
+}
+
+function Copy-InternalPath([string]$RepoRoot, [string]$InternalRepo, [string]$rel) {
+    Assert-SafeManifestRelPath -InternalRepo $InternalRepo -rel $rel
     $src = Join-Path $RepoRoot $rel
     if (-not (Test-Path -LiteralPath $src)) { return $false }
     $dest = Join-Path $InternalRepo $rel
     $repoRootFull = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd("\", "/") + [System.IO.Path]::DirectorySeparatorChar
-    $internalFull = [System.IO.Path]::GetFullPath($InternalRepo).TrimEnd("\", "/") + [System.IO.Path]::DirectorySeparatorChar
     $srcFull = [System.IO.Path]::GetFullPath($src)
-    $destFull = [System.IO.Path]::GetFullPath($dest)
     $srcOk = $srcFull.StartsWith($repoRootFull, [System.StringComparison]::OrdinalIgnoreCase) -or
         ($srcFull.TrimEnd("\", "/") -ieq $repoRootFull.TrimEnd("\", "/"))
-    $destOk = $destFull.StartsWith($internalFull, [System.StringComparison]::OrdinalIgnoreCase) -or
-        ($destFull.TrimEnd("\", "/") -ieq $internalFull.TrimEnd("\", "/"))
-    if (-not $srcOk -or -not $destOk) {
-        throw "Refusing path escape in internal sync: rel=$rel src=$srcFull dest=$destFull"
+    if (-not $srcOk) {
+        throw "Refusing path escape in internal sync: rel=$rel src=$srcFull"
     }
     # Block Discord webhook URLs from being re-synced into the private repo.
     if ($srcItem = Get-Item -LiteralPath $src -ErrorAction SilentlyContinue) {
@@ -202,11 +210,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $InternalRepo ".git"))) {
 Assert-SafeInternalDestination -SourceRoot $RepoRoot -DestRoot $InternalRepo
 $publicHeadBefore = Get-HeadSha $RepoRoot
 
-$paths = Get-Content -LiteralPath $ManifestFile | ForEach-Object {
+$paths = @(Get-Content -LiteralPath $ManifestFile | ForEach-Object {
     $line = $_.Trim()
     if (-not $line -or $line.StartsWith("#")) { return }
     $line
-} | Where-Object { $_ }
+} | Where-Object { $_ })
 
 $copied = @()
 foreach ($rel in $paths) {
@@ -223,7 +231,7 @@ Source:   $RepoRoot
 Git HEAD: $gitHead
 Copied:   $($copied -join ", ")
 "@
-Set-Content -Path (Join-Path $InternalRepo "SYNC-MANIFEST.txt") -Value $syncManifest -Encoding UTF8
+$syncManifestPath = Join-Path $InternalRepo "SYNC-MANIFEST.txt"
 
 $readmePath = Join-Path $InternalRepo "README.md"
 if (-not (Test-Path -LiteralPath $readmePath)) {
@@ -264,7 +272,61 @@ function Assert-PublicHeadUnchanged([string]$ExpectedHead) {
         "Reset public HEAD $after -> $ExpectedHead (git reset --hard exit $($reset.Code)). Refusing to continue.")
 }
 
+function Resolve-InternalUpstream([string]$InternalRepo) {
+    # Resolve a single (remote, branch) target; never consult FETCH_HEAD, since a
+    # multi-ref FETCH_HEAD makes bare `git pull --rebase` fail with
+    # "Cannot rebase onto multiple branches" (mirror shared/claims_sync.py).
+    $head = Invoke-GitAt -Path $InternalRepo -GitArgs @("rev-parse", "--abbrev-ref", "HEAD")
+    if ($head.Code -ne 0 -or -not $head.Text -or $head.Text -eq "HEAD") {
+        Assert-PublicHeadUnchanged $publicHeadBefore
+        throw "Refusing internal sync: $InternalRepo is detached HEAD; check out master/main first."
+    }
+    $branch = $head.Text
+    $upstream = Invoke-GitAt -Path $InternalRepo -GitArgs @("rev-parse", "--abbrev-ref", "@{upstream}")
+    if ($upstream.Code -eq 0 -and $upstream.Text.Contains("/")) {
+        $idx = $upstream.Text.IndexOf("/")
+        $remote = $upstream.Text.Substring(0, $idx)
+        $tracked = $upstream.Text.Substring($idx + 1)
+        if ($remote -and $tracked) {
+            return [pscustomobject]@{ Remote = $remote; Branch = $tracked; HasUpstream = $true }
+        }
+    }
+    return [pscustomobject]@{ Remote = "origin"; Branch = $branch; HasUpstream = $false }
+}
+
+function Sync-InternalUpstream([string]$InternalRepo, [string]$ManifestContent = "") {
+    $up = Resolve-InternalUpstream $InternalRepo
+    $fetch = Invoke-GitAt -Path $InternalRepo -GitArgs @("fetch", "-q", $up.Remote, $up.Branch)
+    if ($fetch.Code -ne 0) {
+        if ($fetch.Text -match "couldn't find remote ref") {
+            return $false
+        }
+        Assert-PublicHeadUnchanged $publicHeadBefore
+        throw "git fetch $($up.Remote) $($up.Branch) in internal repo failed: $($fetch.Text)"
+    }
+    $onto = "$($up.Remote)/$($up.Branch)"
+    $rebase = Invoke-GitAt -Path $InternalRepo -GitArgs @("rebase", "--autostash", $onto)
+    if ($rebase.Code -eq 0) { return $true }
+
+    # Auto-resolve if SYNC-MANIFEST.txt timestamp metadata is the sole conflict.
+    $conflicts = Invoke-GitAt -Path $InternalRepo -GitArgs @("diff", "--name-only", "--diff-filter=U")
+    $unmerged = @($conflicts.Text -split "\r?\n" | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
+    if ($ManifestContent -and $unmerged.Count -eq 1 -and $unmerged[0] -eq "SYNC-MANIFEST.txt") {
+        Set-Content -Path (Join-Path $InternalRepo "SYNC-MANIFEST.txt") -Value $ManifestContent -Encoding UTF8
+        $reAdd = Invoke-GitAt -Path $InternalRepo -GitArgs @("add", "--", "SYNC-MANIFEST.txt")
+        if ($reAdd.Code -eq 0) {
+            $cont = Invoke-GitAt -Path $InternalRepo -GitArgs @("-c", "core.editor=true", "rebase", "--continue")
+            if ($cont.Code -eq 0) { return $true }
+        }
+    }
+
+    Invoke-GitAt -Path $InternalRepo -GitArgs @("rebase", "--abort") | Out-Null
+    Assert-PublicHeadUnchanged $publicHeadBefore
+    throw "git rebase onto $onto in internal repo failed: $($rebase.Text)"
+}
+
 if ($NoCommit) {
+    Set-Content -Path $syncManifestPath -Value $syncManifest -Encoding UTF8
     Write-Host "  Commit:      skipped (-NoCommit)" -ForegroundColor Yellow
     Assert-PublicHeadUnchanged $publicHeadBefore
     exit 0
@@ -274,23 +336,46 @@ if (-not $Message) {
     $Message = "sync internal docs from steam-backlog at $gitHead"
 }
 
-$addArgs = @("add", "--", "SYNC-MANIFEST.txt", "README.md") + $copied
-$add = Invoke-GitAt -Path $InternalRepo -GitArgs $addArgs
+# Stage every manifest path present in the internal clone (including internal-only
+# files like tracker.html that do not exist in the public repo), not only $copied.
+$stagePaths = @("README.md")
+foreach ($rel in $paths) {
+    if (Test-Path -LiteralPath (Join-Path $InternalRepo $rel)) {
+        $stagePaths += $rel
+    }
+}
+
+$add = Invoke-GitAt -Path $InternalRepo -GitArgs (@("add", "--") + $stagePaths)
 if ($add.Code -ne 0) {
     Assert-PublicHeadUnchanged $publicHeadBefore
     throw "git add in internal repo failed: $($add.Text)"
 }
 
-$status = Invoke-GitAt -Path $InternalRepo -GitArgs @("status", "--porcelain")
-if (-not $status.Text) {
+$staged = Invoke-GitAt -Path $InternalRepo -GitArgs (@("diff", "--cached", "--name-only", "--") + $stagePaths)
+if ($staged.Code -ne 0) {
+    Assert-PublicHeadUnchanged $publicHeadBefore
+    throw "git diff --cached in internal repo failed: $($staged.Text)"
+}
+
+$hasChanges = ([bool]$staged.Text) -or (-not (Test-Path -LiteralPath $syncManifestPath))
+$committed = $false
+if (-not $hasChanges) {
     Write-Host "  Commit:      nothing to commit (already up to date)" -ForegroundColor DarkGray
 } else {
-    $commit = Invoke-GitAt -Path $InternalRepo -GitArgs @("commit", "-m", $Message)
+    Set-Content -Path $syncManifestPath -Value $syncManifest -Encoding UTF8
+    $addManifest = Invoke-GitAt -Path $InternalRepo -GitArgs @("add", "--", "SYNC-MANIFEST.txt")
+    if ($addManifest.Code -ne 0) {
+        Assert-PublicHeadUnchanged $publicHeadBefore
+        throw "git add SYNC-MANIFEST.txt in internal repo failed: $($addManifest.Text)"
+    }
+    $commitPaths = @("SYNC-MANIFEST.txt") + $stagePaths
+    $commit = Invoke-GitAt -Path $InternalRepo -GitArgs (@("commit", "-m", $Message, "--") + $commitPaths)
     if ($commit.Code -ne 0) {
         Assert-PublicHeadUnchanged $publicHeadBefore
         throw "git commit in internal repo failed: $($commit.Text)"
     }
     Write-Host "  Commit:      $Message" -ForegroundColor Green
+    $committed = $true
 }
 
 Assert-PublicHeadUnchanged $publicHeadBefore
@@ -301,14 +386,31 @@ if ((Normalize-RepoPath $internalTop) -eq (Normalize-RepoPath (Get-RepoToplevel 
 }
 
 if ($Push) {
-    $pushResult = Invoke-GitAt -Path $InternalRepo -GitArgs @("push")
-    if ($pushResult.Code -ne 0) {
-        $pushResult = Invoke-GitAt -Path $InternalRepo -GitArgs @("push", "-u", "origin", "HEAD")
-        if ($pushResult.Code -ne 0) {
-            throw "git push of baklog-internal failed: $($pushResult.Text)"
+    $up = Resolve-InternalUpstream $InternalRepo
+    $needsPush = $committed -or (-not $up.HasUpstream)
+    if (-not $needsPush) {
+        $ahead = Invoke-GitAt -Path $InternalRepo -GitArgs @("rev-list", "--count", "@{upstream}..HEAD")
+        $needsPush = ($ahead.Code -ne 0) -or ($ahead.Text -ne "0")
+    }
+    if (-not $needsPush) {
+        Write-Host "  Push:        up to date (nothing to push)" -ForegroundColor DarkGray
+    } else {
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $up = Resolve-InternalUpstream $InternalRepo
+            $pushArgs = if ($up.HasUpstream) { @("push") } else { @("push", "-u", $up.Remote, "HEAD:$($up.Branch)") }
+            $pushResult = Invoke-GitAt -Path $InternalRepo -GitArgs $pushArgs
+            if ($pushResult.Code -eq 0) {
+                Write-Host "  Push:        done" -ForegroundColor Green
+                break
+            }
+            if ($attempt -eq 3) {
+                Assert-PublicHeadUnchanged $publicHeadBefore
+                throw "git push of baklog-internal failed: $($pushResult.Text)"
+            }
+            Sync-InternalUpstream -InternalRepo $InternalRepo -ManifestContent $syncManifest | Out-Null
+            Start-Sleep -Seconds $attempt
         }
     }
-    Write-Host "  Push:        done" -ForegroundColor Green
 }
 
 Write-Host ""

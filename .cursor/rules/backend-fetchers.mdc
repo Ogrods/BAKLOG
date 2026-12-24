@@ -40,4 +40,4 @@ alwaysApply: false
 
 ## Groups in manifest
 
-`library` (12 stores), `wishlist` (8), `prices` (ITAD, free claims), `enrich` (HLTB, reviews, covers, co-op tags, ProtonDB) — **27 manifest keys** total
+`library` (12 stores), `wishlist` (8), `prices` (ITAD, free claims), `enrich` (Switch info, HLTB, reviews, covers, co-op tags, ProtonDB) — **28 manifest keys** total

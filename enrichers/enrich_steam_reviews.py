@@ -330,7 +330,7 @@ def main() -> int:
                 try:
                     reviews = steam.get_review_summary(int(_row_steam_appid(g)))
                 except Exception as e:
-                    stats.warn(f"review refresh error for {g.get('name')}: {e}")
+                    stats.warn(f"review refresh error for {g.get('name')}: {type(e).__name__}")
                     continue
                 if apply_review_summary(g, reviews):
                     refreshed += 1

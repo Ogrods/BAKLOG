@@ -32,10 +32,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Reject automated tool attribution trailers on PR commits
+      - name: Reject automated tool attribution on PR commits and body
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           bad="$(git log "origin/${BASE_REF}..HEAD^2" --format='%h %s%n%b' | grep -i -E \
             -e '^[[:space:]]*co-authored-by:.*(cursor|g[r]ok|@x\.ai|cursoragent@)' \
@@ -44,6 +46,15 @@ jobs:
           if [ -n "$bad" ]; then
             echo "::error::PR commits contain automated tool attribution trailers:"
             printf '%s\n' "$bad"
+            exit 1
+          fi
+          pr_bad="$(printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | grep -i -E \
+            -e '(made|generated|created)[ -]+(with|by)[: ].*\[.*\]\(https?://(cursor\.com|x\.ai|g[r]ok\.com)' \
+            -e '\bg[r]ok\b' \
+            -e 'cursoragent@' || true)"
+          if [ -n "$pr_bad" ]; then
+            echo "::error::PR title or description contains automated tool attribution:"
+            printf '%s\n' "$pr_bad"
             exit 1
           fi
 

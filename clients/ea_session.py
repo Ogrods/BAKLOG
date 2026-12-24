@@ -6,6 +6,7 @@ import base64
 import ctypes
 import ctypes.wintypes as wt
 import json
+import math
 import os
 import re
 import sys
@@ -23,11 +24,12 @@ _JWT_RE = re.compile(
     rb"eyJ[A-Za-z0-9_-]{10,256}\.eyJ[A-Za-z0-9_-]{20,8192}\.[A-Za-z0-9_-]{20,1024}"
 )
 
-# Memory scan bounds: skip huge mapped blobs (>64 MB) and overlap chunk reads by 4 KB
-# so a JWT straddling two ReadProcessMemory buffers is never cut in half.
+# Memory scan bounds: skip huge mapped blobs (>64 MB) and overlap chunk reads by more
+# than the longest token _JWT_RE accepts (259 + 1 + 8195 + 1 + 1024 = 9480 bytes) so a
+# JWT straddling two ReadProcessMemory buffers is never cut in half.
 _MAX_REGION_BYTES = 64 * 1024 * 1024
 _READ_CHUNK_BYTES = 1024 * 1024
-_CHUNK_OVERLAP_BYTES = 4096
+_CHUNK_OVERLAP_BYTES = 10 * 1024
 
 
 class EaDesktopNotRunningError(EaAuthError):
@@ -42,9 +44,9 @@ def ea_connect_snapshot_path() -> Path:
 
 
 def _b64url_json(segment: bytes | str) -> dict[str, Any] | None:
-    raw = segment.encode("ascii") if isinstance(segment, str) else segment
-    pad = b"=" * ((4 - (len(raw) % 4)) % 4)
     try:
+        raw = segment.encode("ascii") if isinstance(segment, str) else segment
+        pad = b"=" * ((4 - (len(raw) % 4)) % 4)
         decoded = base64.urlsafe_b64decode(raw + pad)
         obj = json.loads(decoded.decode("utf-8"))
     except Exception:  # noqa: BLE001
@@ -88,7 +90,7 @@ def is_valid_juno_access_token(
     if not isinstance(nexus, dict) or not nexus.get("sco"):
         return False, 0.0
     exp_raw = payload.get("exp")
-    if not isinstance(exp_raw, (int, float)):
+    if not isinstance(exp_raw, (int, float)) or not math.isfinite(exp_raw):
         return False, 0.0
     now_ts = time.time() if now is None else now
     if float(exp_raw) <= now_ts + min_ttl_sec:
@@ -199,6 +201,31 @@ def ea_desktop_running() -> bool:
     return bool(_find_ea_pids_win32())
 
 
+def _scan_chunk_for_tokens(
+    chunk: bytes,
+    *,
+    more_follows: bool,
+    now: float,
+    seen: set[str],
+    found: list[tuple[float, str]],
+) -> bytes:
+    """Append valid Juno tokens in ``chunk`` to ``found``; return the tail for the next read."""
+    if b"eyJ" in chunk:
+        for m in _JWT_RE.finditer(chunk):
+            # A match touching the buffer end may be cut mid-signature; the returned
+            # tail carries it into the next read where it is matched whole.
+            if more_follows and m.end() == len(chunk):
+                continue
+            tok = m.group(0).decode("ascii", errors="ignore")
+            if tok in seen:
+                continue
+            seen.add(tok)
+            valid, exp = is_valid_juno_access_token(tok, now=now)
+            if valid:
+                found.append((exp, tok))
+    return chunk[-_CHUNK_OVERLAP_BYTES:] if len(chunk) > _CHUNK_OVERLAP_BYTES else chunk
+
+
 def _scan_pid_for_juno_tokens(pid: int, *, now: float) -> tuple[list[tuple[float, str]], bool]:
     """Scan readable committed memory of ``pid``.
 
@@ -297,20 +324,12 @@ def _scan_pid_for_juno_tokens(pid: int, *, now: float) -> tuple[list[tuple[float
                         tail = b""
                         offset += to_read
                         continue
-                    chunk = tail + buf.raw[:n]
-                    if b"eyJ" in chunk:
-                        for m in _JWT_RE.finditer(chunk):
-                            tok = m.group(0).decode("ascii", errors="ignore")
-                            if tok in seen_tokens:
-                                continue
-                            seen_tokens.add(tok)
-                            valid, exp = is_valid_juno_access_token(tok, now=now)
-                            if valid:
-                                found.append((exp, tok))
-                    tail = (
-                        chunk[-_CHUNK_OVERLAP_BYTES:]
-                        if len(chunk) > _CHUNK_OVERLAP_BYTES
-                        else chunk
+                    tail = _scan_chunk_for_tokens(
+                        tail + buf.raw[:n],
+                        more_follows=offset + n < size,
+                        now=now,
+                        seen=seen_tokens,
+                        found=found,
                     )
                     offset += n
 

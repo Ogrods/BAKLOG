@@ -139,6 +139,64 @@ def test_get_owned_games_queries_all_storefronts_and_paginates() -> None:
     ]
     assert {i["_queried_storefront"] for i in items} == {"EA", "STEAM"}
     assert len(JUNO_STOREFRONTS) == 3
+    requested = [
+        (next(sf for sf in JUNO_STOREFRONTS if f"storefronts: [{sf}]" in c["query"]), c["next"])
+        for c in calls
+    ]
+    assert requested == [("EA", "0"), ("EA", "cursor-ea-2"), ("STEAM", "0"), ("EPIC", "0")]
+
+
+def test_page_limit_with_pending_cursor_refuses_partial_library(monkeypatch) -> None:
+    monkeypatch.setattr("clients.ea_client.MAX_PAGES_PER_STOREFRONT", 2)
+    pages = iter(range(100))
+
+    def fake_post(url, json=None, timeout=60):
+        n = next(pages)
+        return _make_resp(
+            {
+                "data": {
+                    "me": {
+                        "ownedGameProducts": {
+                            "next": f"cursor-{n + 1}",
+                            "items": [{"originOfferId": f"id-{n}", "product": {"name": f"Game {n}"}}],
+                        }
+                    }
+                }
+            }
+        )
+
+    client = EaClient("tok")
+    client.session = MagicMock()
+    client.session.post = fake_post
+
+    with pytest.raises(EaAuthError, match="refusing a partial library"):
+        client.get_owned_games(storefronts=("EA",))
+
+
+def test_terminal_page_at_limit_succeeds(monkeypatch) -> None:
+    monkeypatch.setattr("clients.ea_client.MAX_PAGES_PER_STOREFRONT", 2)
+    responses = iter(["cursor-1", None])
+
+    def fake_post(url, json=None, timeout=60):
+        nxt = next(responses)
+        return _make_resp(
+            {
+                "data": {
+                    "me": {
+                        "ownedGameProducts": {
+                            "next": nxt,
+                            "items": [{"originOfferId": f"id-{nxt}", "product": {"name": "Game"}}],
+                        }
+                    }
+                }
+            }
+        )
+
+    client = EaClient("tok")
+    client.session = MagicMock()
+    client.session.post = fake_post
+
+    assert len(client.get_owned_games(storefronts=("EA",))) == 2
 
 
 def test_graphql_post_treats_empty_401_as_auth_error() -> None:
@@ -204,5 +262,5 @@ def test_get_play_times_chunks_slugs() -> None:
 
     slugs = [f"slug-{i}" for i in range(160)]
     rows = client.get_play_times(slugs)
-    assert len(batches) == 3
+    assert batches == [slugs[0:75], slugs[75:150], slugs[150:160]]
     assert len(rows) == 3

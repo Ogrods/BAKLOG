@@ -37,6 +37,12 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+### Fixed
+
+- Trophy and achievement popups now close when you move away from them, switch tabs, click elsewhere, or press Escape, and the Deep sync button is easier to reach
+- Escape closes the library More actions menu and the profile menu
+- The profile menu no longer reopens already open after closing the header menu on narrow screens
+
 ## [0.9.36] - 2026-12-01
 
 ### Changed

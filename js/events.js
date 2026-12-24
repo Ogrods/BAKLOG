@@ -48,6 +48,11 @@ export function createGlobalKeydownHandler(deps) {
     if (!hidden('profilePinModal')) return true;
     if (!hidden('customListsDialog')) return true;
     if (!hidden('bugReportModal')) return true;
+    // Fetcher + Connections popovers use the `hidden` attribute and own their Escape.
+    for (const id of ['fetcherPopover', 'connPopover']) {
+      const el = document.getElementById(id);
+      if (el && !el.hidden) return true;
+    }
     return false;
   }
 

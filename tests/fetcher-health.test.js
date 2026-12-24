@@ -952,6 +952,14 @@ describe('syncLogPanelChrome', () => {
     expect(document.querySelector('.fh-log-body')?.getAttribute('data-running')).toBe('1');
   });
 
+  it('keeps the full status text in a tooltip for long progress summaries', () => {
+    const extra = '[3/10] (30%) PSN library capture (title stats, trophies, entitlements)';
+    fetcherRunner.syncLogPanelChrome({ label: 'PSN', key: 'psn' }, 'running', extra);
+    const status = document.querySelector('[data-role="status"]');
+    expect(status?.textContent).toBe(`running · ${extra}`);
+    expect(status?.getAttribute('title')).toBe(`running · ${extra}`);
+  });
+
   it('maps queued with extra to Queued title and queue position badge', () => {
     fetcherRunner.syncLogPanelChrome(
       { label: 'Cross-store', key: 'crossStore' },
@@ -1474,6 +1482,7 @@ describe('fetcher bar collapse', () => {
     fetcherRunner.flushLinesNow();
     const tail = document.querySelector('[data-role="bar-tail"]');
     expect(tail?.textContent).toBe('hello from fetcher');
+    expect(tail?.title).toBe('hello from fetcher');
   });
 
   it('force expand without manual keeps pref collapsed for revert', () => {

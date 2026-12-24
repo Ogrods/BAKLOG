@@ -249,10 +249,13 @@ class EaClient:
             nxt = owned.get("next")
             nxt_str = str(nxt).strip() if nxt is not None else ""
             if not nxt_str or nxt_str in seen_cursors or not batch:
-                break
+                return out
             cursor = nxt_str
 
-        return out
+        raise EaAuthError(
+            f"EA GraphQL storefront {storefront} still had more pages after "
+            f"{MAX_PAGES_PER_STOREFRONT}; refusing a partial library."
+        )
 
     def get_owned_games(
         self,

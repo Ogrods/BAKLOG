@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from auth import mark_invalid, resolve_env
 from auth.secrets import profile_dir
 from clients.hltb_client import HltbClient
+from clients.nintendo_catalog import project_nintendo_catalog
 from clients.nintendo_client import (
     NintendoAuthError,
     NintendoCaptureError,
@@ -60,6 +61,7 @@ from fetchers.nintendo_hybrid import (
     merge_vgc_with_transactions,
     nintendo_store_url,
     norm_nintendo_title,
+    repair_nintendo_purchase_release_dates,
 )
 from shared.library_noise import catalog_game_count, maybe_tag_library_noise_row
 from shared.profile_paths import personal_path
@@ -385,7 +387,8 @@ def maybe_repair_nintendo_catalog_on_disk(dropped_ids: set[str] | None = None) -
     )
     games, cover_repaired = repair_nintendo_cover_urls(games)
     games, pruned = prune_nintendo_non_playable_rows(games)
-    repaired = stale_repaired + cover_repaired + pruned
+    games, dates_repaired = repair_nintendo_purchase_release_dates(games)
+    repaired = stale_repaired + cover_repaired + pruned + dates_repaired
     if not repaired:
         return 0
     payload["games"] = games
@@ -405,6 +408,8 @@ def maybe_repair_nintendo_catalog_on_disk(dropped_ids: set[str] | None = None) -
         notes.append(f"{cover_repaired} cover URL(s)")
     if pruned:
         notes.append(f"{pruned} library noise tag(s)")
+    if dates_repaired:
+        notes.append(f"{dates_repaired} purchase date(s) moved out of release_date")
     print(f"  Repaired Nintendo catalog on disk ({', '.join(notes)}).", flush=True)
     return repaired
 
@@ -511,7 +516,8 @@ def _build_row(item: dict, hltb: dict | None) -> dict:
         "last_played": None,
         "header_image": header_icon,
         "library_image": library_icon,
-        "release_date": item.get("purchase_date"),
+        "release_date": None,
+        "nintendo_purchase_date": item.get("purchase_date"),
         "genres": [],
         "tags": list(item.get("tags") or []),
         "steam_review_percent": None,
@@ -727,11 +733,13 @@ def main() -> int:
             except Exception as e:
                 print(f"  HLTB warning: {e}")
         games_out.append(
-            merge_cached_row(
-                _build_row(item, hltb),
-                cached,
-                authoritative=NINTENDO,
-                hltb_updated=hltb_updated,
+            project_nintendo_catalog(
+                merge_cached_row(
+                    _build_row(item, hltb),
+                    cached,
+                    authoritative=NINTENDO,
+                    hltb_updated=hltb_updated,
+                )
             )
         )
 

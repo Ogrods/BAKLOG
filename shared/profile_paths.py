@@ -281,6 +281,7 @@ PROFILE_CACHE_JSON_FILES = frozenset({
     "cross_store_images_meta.json",
     "steam_tags_meta.json",
     "protondb_map.json",
+    "nintendo_catalog_map.json",
     "fx_rates.json",
 })
 

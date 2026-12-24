@@ -121,15 +121,19 @@ def _write_fetch_debug(debug: dict[str, Any]) -> None:
     path.write_text(json.dumps(safe, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def _resolve_juno_token() -> tuple[str, str, dict[str, Any]]:
+def _resolve_juno_token(debug: dict[str, Any] | None = None) -> tuple[str, str, dict[str, Any]]:
     """Return ``(token, token_source, debug_info)``.
 
     1. Prefer scanning live ``EADesktop.exe`` / ``EABackgroundService.exe`` memory so every
        run while EA Desktop is open refreshes the ~3-day cached token.
     2. If EA Desktop is closed (or mid-startup), fall back to a non-expired cached
        ``EA_BEARER_TOKEN`` from the profile's encrypted store.
+
+    ``debug`` is filled in place so callers keep the diagnostics when lookup raises.
     """
-    debug: dict[str, Any] = {"token_source": None}
+    if debug is None:
+        debug = {}
+    debug["token_source"] = None
     scan_error: Exception | None = None
 
     try:
@@ -363,7 +367,7 @@ def main() -> int:
     _dbg: dict[str, Any] = {}
     try:
         token, token_source, _dbg = run_with_heartbeat(
-            _resolve_juno_token,
+            lambda: _resolve_juno_token(_dbg),
             "EA Desktop token lookup",
         )
     except (EaDesktopNotRunningError, EaCaptureError) as exc:

@@ -27,7 +27,7 @@ export function handleGlobalStatusClick(e) {
   // Capture navigate target before clearing sticky failed (map drives routing).
   const navTarget = isFailed ? primaryFailureNavigateTarget() : null;
   if (isFailed) {
-    // Always clear â€” otherwise a red pill with an already-connected provider
+    // Always clear — otherwise a red pill with an already-connected provider
     // (or a non-auth failure) stays red and bricks subsequent fetcher UI.
     dismissStickyFailedState({ all: true });
   }

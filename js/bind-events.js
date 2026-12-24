@@ -342,6 +342,13 @@ export function bindEvents() {
       kebabMenu.classList.remove("open");
       kebabBtn.setAttribute("aria-expanded", "false");
     });
+    document.addEventListener("keydown", e => {
+      if (e.key !== "Escape" || !kebabMenu.classList.contains("open")) return;
+      kebabMenu.classList.remove("open");
+      kebabBtn.setAttribute("aria-expanded", "false");
+      if (kebabMenu.contains(document.activeElement)) kebabBtn.focus({ preventScroll: true });
+      e.stopPropagation();
+    }, true);
   }
   document.getElementById("coopFilterSegmented")?.addEventListener("click", e => {
     const btn = e.target.closest(".filter-segment[data-coop-mode]");

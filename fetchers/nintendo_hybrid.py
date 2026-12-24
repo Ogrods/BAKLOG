@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from typing import Any
-from urllib.parse import quote
 
+from clients.nintendo_catalog import nintendo_link
 from shared.library_noise import (
     edition_title_join_key,
     is_nintendo_noise_row,
@@ -40,12 +40,35 @@ def match_nintendo_title_key(name: str) -> str:
 
 
 def nintendo_store_url(application_id: str | None, name: str) -> str:
-    """Best-effort Nintendo store link; application_id (NS UID) is stable when present."""
-    app = str(application_id or "").strip()
-    if len(app) >= 8:
-        return f"https://www.nintendo.com/us/store/products/game/{app}/"
-    safe_name = quote((name or "").strip())
-    return f"https://www.nintendo.com/us/store/products/{safe_name}/"
+    """Pre-enrichment Nintendo link: eShop title-id redirect, else a nintendo.com search."""
+    return nintendo_link(title_id=application_id, name=name)
+
+
+_ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def repair_nintendo_purchase_release_dates(games: list[dict]) -> tuple[list[dict], int]:
+    """Move receipt purchase dates that older syncs wrote into ``release_date``.
+
+    Steam enrichment writes ``Mon D, YYYY`` and catalog enrichment sets
+    ``nintendo_nsuid``, so an ISO ``release_date`` on an un-enriched row can only
+    be the eShop transaction date.
+    """
+    repaired = 0
+    out: list[dict] = []
+    for row in games:
+        merged = dict(row)
+        release = str(merged.get("release_date") or "")
+        if (
+            not merged.get("nintendo_nsuid")
+            and "nintendo_purchase_date" not in merged
+            and _ISO_DAY_RE.match(release)
+        ):
+            merged["nintendo_purchase_date"] = merged.pop("release_date")
+            merged["release_date"] = None
+            repaired += 1
+        out.append(merged)
+    return out, repaired
 
 
 def index_existing_rows(existing: dict[str, dict]) -> tuple[dict[str, dict], dict[str, dict], dict[str, dict]]:

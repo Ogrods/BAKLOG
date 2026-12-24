@@ -98,7 +98,7 @@ Fetcher failures show in the Fetcher health panel and run logs - they are not au
 | `--retry-misses` | Re-attempt enricher rows cached as no match |
 | `--only-new` | Only fetch games not already in the store JSON file |
 | `--skip-hltb` | Skip HowLongToBeat lookups (faster) |
-| `--rebuild` (alias `--no-carry`) | Library scripts only: write just the games the store returned now, dropping rows flagged **Missing from last sync** |
+| `--rebuild` (alias `--no-carry`) | Library scripts only: skip carry-forward for this run instead of keeping omitted rows as **Missing from last sync** (multi-source stores still keep rows from their other source) |
 | `--allow-empty` | Allow writing a zero-item result |
 
 Per-store Connect steps: [Connecting stores](connecting-stores.md).

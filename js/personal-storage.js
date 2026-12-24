@@ -333,6 +333,46 @@ export function removeDroppedId(store, id, options) {
   return saveDroppedIds(store, ids, options);
 }
 
+/** Hide a single missing-from-sync row via Clear without adding a title-wide norm. */
+export function markGameClearedMissing(g, options) {
+  if (!g) return;
+  const key = gameKey(g);
+  if (!key || isMetaPersonalKey(key)) return;
+  if (!state.personal[key]) state.personal[key] = { ...PERSONAL_DEFAULT };
+  state.personal[key].hidden = true;
+  state.personal[key].cleared_missing = true;
+  window._dataVersion = (window._dataVersion || 0) + 1;
+  personalMemo.bump();
+  savePersonal();
+  if (!options?.silent) scheduleDownstreamSync();
+}
+
+/** When a store returns a game again (!stale), end any prior Clear/drop state. */
+export function reconcileReturnedMissingGames(games, options) {
+  let changed = false;
+  for (const g of games || []) {
+    if (!g || g.manual || g.stale || g.store === 'nintendo') continue;
+    const id = droppedIdForGame(g);
+    if (id && isDroppedId(g.store, id)) {
+      if (removeDroppedId(g.store, id, { silent: true })) changed = true;
+    }
+    const key = gameKey(g);
+    const rec = state.personal[key];
+    if (rec?.cleared_missing === true) {
+      rec.hidden = false;
+      delete rec.cleared_missing;
+      changed = true;
+    }
+  }
+  if (changed) {
+    window._dataVersion = (window._dataVersion || 0) + 1;
+    personalMemo.bump();
+    savePersonal();
+    if (!options?.silent) scheduleDownstreamSync();
+  }
+  return changed;
+}
+
 function isMetaPersonalKey(key) {
   return META_KEYS.has(key) || String(key).startsWith("__");
 }
@@ -781,7 +821,7 @@ export function migrateHiddenTitleNorms() {
   // Any catalog-backed hidden entry implies the title norm is hidden (per realm).
   for (const [key, rec] of Object.entries(state.personal)) {
     if (isMetaPersonalKey(key)) continue;
-    if (!rec || rec.hidden !== true) continue;
+    if (!rec || rec.hidden !== true || rec.cleared_missing === true) continue;
     const g = findGameByKey(key);
     if (!g) continue;
     const norm = normalizeNameForDedup(g.name);

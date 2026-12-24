@@ -9,8 +9,17 @@ import {
   removeNintendoDroppedId,
   removeDroppedId,
   droppedIdForGame,
+  DROPPED_IDS_KEY,
+  NINTENDO_DROPPED_KEY,
+  HIDDEN_TITLE_NORMS_LIBRARY_KEY,
+  HIDDEN_TITLE_NORMS_WISHLIST_KEY,
 } from './personal-storage.js';
-import { storeBadgeHtml, wishlistBadgeHtml } from './game-core.js';
+import {
+  storeBadgeHtml,
+  wishlistBadgeHtml,
+  findGameByKey,
+  getSameTitleKeysInRealm,
+} from './game-core.js';
 import { storeLogoHtml } from './store-logos.js';
 import { invalidateTableCacheInPlace, renderTable, pushPersonalUndo } from './table-ui.js';
 import { renderSummary } from './filters-ui.js';
@@ -154,11 +163,34 @@ function close() {
   modal.classList.remove('flex');
 }
 
+function expandRestoreUndoKeys(entries) {
+  const expanded = new Set([
+    DROPPED_IDS_KEY,
+    NINTENDO_DROPPED_KEY,
+    HIDDEN_TITLE_NORMS_LIBRARY_KEY,
+    HIDDEN_TITLE_NORMS_WISHLIST_KEY,
+  ]);
+  for (const entry of entries) {
+    expanded.add(entry.key);
+    if (entry.game) {
+      for (const k of getSameTitleKeysInRealm(entry.game)) expanded.add(k);
+    }
+  }
+  return [...expanded];
+}
+
 function unhideEntry(entry, options) {
-  if (entry.game?.store === 'nintendo') {
-    removeNintendoDroppedId(entry.game.nintendo_id ?? entry.game.id, { silent: true });
-  } else if (entry.game) {
-    removeDroppedId(entry.game.store, droppedIdForGame(entry.game), { silent: true });
+  const targetKeys = entry.game
+    ? new Set([entry.key, ...getSameTitleKeysInRealm(entry.game)])
+    : new Set([entry.key]);
+  for (const k of targetKeys) {
+    if (state.personal[k]?.cleared_missing) delete state.personal[k].cleared_missing;
+    const g = findGameByKey(k);
+    if (g?.store === 'nintendo') {
+      removeNintendoDroppedId(g.nintendo_id ?? g.id, { silent: true });
+    } else if (g) {
+      removeDroppedId(g.store, droppedIdForGame(g), { silent: true });
+    }
   }
   // Catalog or orphan: always go through unhidePersonalKey so title-norm sets
   // stay in sync (setPersonalByKey alone left sticky norms that re-hid on merge).
@@ -172,7 +204,7 @@ function restoreKey(key) {
   if (!entry) return;
   pushPersonalUndo({
     label: `Restored ${entryName(entry)}`,
-    keys: [key],
+    keys: expandRestoreUndoKeys([entry]),
     afterUndo: () => {
       render();
       afterHiddenChange();
@@ -189,10 +221,9 @@ function restoreAll() {
   if (!entries.length) return;
   const scope = _noiseOnlyFilter ? 'auto-filtered non-games' : 'hidden games';
   if (!confirm(`Restore all ${entries.length} ${scope}?`)) return;
-  const keys = entries.map(e => e.key);
   pushPersonalUndo({
     label: `Restored ${entries.length} hidden game${entries.length === 1 ? '' : 's'}`,
-    keys,
+    keys: expandRestoreUndoKeys(entries),
     afterUndo: () => {
       close();
       afterHiddenChange();

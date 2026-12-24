@@ -18,6 +18,14 @@ let addDroppedId;
 let removeDroppedId;
 let droppedIdForGame;
 let DROPPED_IDS_KEY;
+let setGameHidden;
+let applyHiddenTitleNorms;
+let reconcileReturnedMissingGames;
+let HIDDEN_TITLE_NORMS_LIBRARY_KEY;
+let openHiddenPanel;
+let bindHiddenPanelUI;
+let createGlobalKeydownHandler;
+let rebuildGameKeyIndex;
 
 const staleSteam = { store: 'steam', id: 'steam-10', appid: 10, name: 'Gone Steam', stale: true };
 const staleGog = { store: 'gog', id: 'g-5', name: 'Gone GOG', stale: true };
@@ -32,9 +40,20 @@ beforeEach(async () => {
 
   ({ state } = await import('../js/state.js'));
   ({ bulkRemove, clearMissingFromSync, performUndo, hideUndoToast } = await import('../js/table-ui.js'));
-  ({ isDroppedId, addDroppedId, removeDroppedId, droppedIdForGame, DROPPED_IDS_KEY } =
-    await import('../js/personal-storage.js'));
-  ({ gameKey } = await import('../js/game-core.js'));
+  ({
+    isDroppedId,
+    addDroppedId,
+    removeDroppedId,
+    droppedIdForGame,
+    DROPPED_IDS_KEY,
+    setGameHidden,
+    applyHiddenTitleNorms,
+    reconcileReturnedMissingGames,
+    HIDDEN_TITLE_NORMS_LIBRARY_KEY,
+  } = await import('../js/personal-storage.js'));
+  ({ gameKey, rebuildGameKeyIndex } = await import('../js/game-core.js'));
+  ({ openHiddenPanel, bindHiddenPanelUI } = await import('../js/hidden-panel.js'));
+  ({ createGlobalKeydownHandler } = await import('../js/events.js'));
 
   state.personal = {};
   state.allGames = [staleSteam, staleGog, fresh];
@@ -113,5 +132,108 @@ describe('plain Remove on a missing row', () => {
     bulkRemove();
     expect(state.personal[DROPPED_IDS_KEY]).toEqual({ gog: ['g-5'] });
     expect(state.personal[gameKey(fresh)].hidden).toBe(true);
+  });
+});
+
+describe('Clear scope, relist recovery, restore undo, and keyboard activation', () => {
+  it('Clear hides only the missing copy and leaves a fresh same-title copy visible', () => {
+    const freshTwin = { store: 'steam', id: 'steam-99', appid: 99, name: 'Shared Title' };
+    const staleTwin = { store: 'gog', id: 'gog-99', name: 'Shared Title', stale: true };
+    state.sessionPrefs.crossStoreDedup = false;
+    state.allGames = [freshTwin, staleTwin];
+    rebuildGameKeyIndex();
+
+    clearMissingFromSync();
+
+    expect(state.personal[gameKey(staleTwin)]?.hidden).toBe(true);
+    expect(state.personal[gameKey(staleTwin)]?.cleared_missing).toBe(true);
+    expect(state.personal[gameKey(freshTwin)]?.hidden).toBeFalsy();
+    expect(state.personal[HIDDEN_TITLE_NORMS_LIBRARY_KEY]).toBeUndefined();
+  });
+
+  it('reconcileReturnedMissingGames unhides Clear-hidden games on relist without unhiding user-hidden games', () => {
+    clearMissingFromSync();
+    setGameHidden(fresh, true, { silent: true });
+    addDroppedId('steam', '20', { silent: true });
+
+    const returnedSteam = { store: 'steam', id: 'steam-10', appid: 10, name: 'Gone Steam' };
+    state.allGames = [returnedSteam, staleGog, fresh];
+    rebuildGameKeyIndex();
+    reconcileReturnedMissingGames(state.allGames, { silent: true });
+    applyHiddenTitleNorms({ silent: true });
+
+    expect(state.personal[gameKey(returnedSteam)]?.hidden).toBe(false);
+    expect(state.personal[gameKey(returnedSteam)]?.cleared_missing).toBeUndefined();
+    expect(isDroppedId('steam', '10')).toBe(false);
+    expect(isDroppedId('steam', '20')).toBe(false);
+    expect(isDroppedId('gog', 'g-5')).toBe(true);
+    expect(state.personal[gameKey(fresh)]?.hidden).toBe(true);
+  });
+
+  it('Hidden games Restore clears dropped ids across same-title copies and Undo restores them', () => {
+    const steamTwin = { store: 'steam', id: 'steam-77', appid: 77, name: 'Twin Game', stale: true };
+    const gogTwin = { store: 'gog', id: 'gog-77', name: 'Twin Game', stale: true };
+    state.allGames = [steamTwin, gogTwin];
+    rebuildGameKeyIndex();
+    state.selectedKeys = new Set([gameKey(steamTwin), gameKey(gogTwin)]);
+    bulkRemove();
+    expect(state.personal[DROPPED_IDS_KEY]).toEqual({ gog: ['gog-77'], steam: ['77'] });
+
+    bindHiddenPanelUI();
+    openHiddenPanel();
+    const restoreBtn = document.querySelector(`[data-restore-key="${gameKey(steamTwin)}"]`);
+    expect(restoreBtn).toBeTruthy();
+    restoreBtn.click();
+
+    expect(state.personal[gameKey(steamTwin)]?.hidden).toBe(false);
+    expect(state.personal[gameKey(gogTwin)]?.hidden).toBe(false);
+    expect(state.personal[DROPPED_IDS_KEY]).toEqual({});
+
+    performUndo();
+    expect(state.personal[gameKey(steamTwin)]?.hidden).toBe(true);
+    expect(state.personal[DROPPED_IDS_KEY]).toEqual({ gog: ['gog-77'], steam: ['77'] });
+  });
+
+  it('global keydown lets Enter and Space reach the Clear button instead of table shortcuts', () => {
+    const openStoreForFocused = vi.fn();
+    const toggleSelection = vi.fn();
+    const handler = createGlobalKeydownHandler({
+      canUndo: () => false,
+      performUndo: () => {},
+      closeFiltersDrawer: () => {},
+      updateBulkBar: () => {},
+      renderTable: () => {},
+      visibleListForKeyboard: () => [fresh],
+      scrollToRowIndex: () => {},
+      openStoreForFocused,
+      setPersonal: () => {},
+      gameKey,
+      toggleSelection,
+    });
+    state.focusedRowIndex = 0;
+    const btn = document.createElement('button');
+    btn.className = 'summary-stale-clear';
+    document.body.appendChild(btn);
+
+    const enterEvt = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    btn.dispatchEvent(enterEvt);
+    expect(enterEvt.defaultPrevented).toBe(false);
+    expect(openStoreForFocused).not.toHaveBeenCalled();
+
+    const spaceEvt = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    btn.dispatchEvent(spaceEvt);
+    expect(spaceEvt.defaultPrevented).toBe(false);
+    expect(toggleSelection).not.toHaveBeenCalled();
+
+    document.addEventListener('keydown', handler);
+    const enterEvt2 = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    btn.dispatchEvent(enterEvt2);
+    expect(enterEvt2.defaultPrevented).toBe(false);
+    expect(openStoreForFocused).not.toHaveBeenCalled();
+    const spaceEvt2 = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    btn.dispatchEvent(spaceEvt2);
+    expect(spaceEvt2.defaultPrevented).toBe(false);
+    expect(toggleSelection).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', handler);
   });
 });

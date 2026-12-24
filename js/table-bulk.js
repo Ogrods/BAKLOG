@@ -22,6 +22,7 @@ import {
   addDroppedId,
   droppedIdForGame,
   DROPPED_IDS_KEY,
+  markGameClearedMissing,
   HIDDEN_TITLE_NORMS_LIBRARY_KEY,
   HIDDEN_TITLE_NORMS_WISHLIST_KEY,
 } from './personal-storage.js';
@@ -226,6 +227,7 @@ export function clearMissingFromSync() {
   if (!keys.length) return;
   removeGameKeys(keys, {
     verb: "Clear",
+    clearMissingOnly: true,
     note:
       "These games were not returned by the latest sync of their store. They are hidden now and dropped from " +
       "your library on that store's next sync. If a store lists a game again, it comes back. " +
@@ -233,7 +235,7 @@ export function clearMissingFromSync() {
   });
 }
 
-function removeGameKeys(affectedKeys, { verb = "Remove", note = "" } = {}) {
+function removeGameKeys(affectedKeys, { verb = "Remove", note = "", clearMissingOnly = false } = {}) {
   if (!affectedKeys.length) return;
   let customCount = 0;
   let pulledCount = 0;
@@ -263,7 +265,8 @@ function removeGameKeys(affectedKeys, { verb = "Remove", note = "" } = {}) {
       } else if (g.stale) {
         addDroppedId(g.store, droppedIdForGame(g), { silent: true });
       }
-      setGameHidden(g, true, { silent: true });
+      if (clearMissingOnly) markGameClearedMissing(g, { silent: true });
+      else setGameHidden(g, true, { silent: true });
     }
   }
   savePersonal();

@@ -28,6 +28,7 @@ from fetchers._base import (
     carry_enrichment,
     catalog_file,
     configure_stdout,
+    filter_user_dropped_rows,
     merge_cached_row,
     refuse_empty_result,
     write_catalog_text,
@@ -550,11 +551,10 @@ def main() -> int:
 
     hltb_client = HltbClient()
     existing = load_existing()
-    carried_rows = [
-        row
-        for row in existing.values()
-        if _effective_row_source(row) != source
-    ]
+    carried_rows, _ = filter_user_dropped_rows(
+        (row for row in existing.values() if _effective_row_source(row) != source),
+        key_fn=_match_key,
+    )
     if carried_rows:
         print(
             f"Keeping {len(carried_rows)} row(s) from the other GOG source.",

@@ -1,10 +1,14 @@
 #!/bin/sh
-# Leak scan + auto-sync gitignored internal docs to baklog-internal before public push.
+# Leak scan + related tests + auto-sync gitignored internal docs to baklog-internal before public push.
 # Enable once: git config core.hooksPath scripts/hooks
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 LEAK_PS1="$REPO_ROOT/scripts/hooks/pre-push-leakcheck.ps1"
 SYNC_PS1="$REPO_ROOT/scripts/hooks/pre-push-internal.ps1"
+TESTS_PY="$REPO_ROOT/scripts/hooks/pre_push_related_tests.py"
+
+# git passes the pushed refs on stdin; keep them for the related-tests step.
+PUSH_REFS="$(cat)"
 
 run_ps1() {
   if command -v pwsh >/dev/null 2>&1; then
@@ -17,7 +21,25 @@ run_ps1() {
   fi
 }
 
+find_python() {
+  for candidate in "$REPO_ROOT/.venv/Scripts/python.exe" "$REPO_ROOT/.venv/bin/python"; do
+    if [ -x "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  command -v python3 || command -v python
+}
+
 run_ps1 "$LEAK_PS1" || exit $?
+
+PY="$(find_python)"
+if [ -n "$PY" ]; then
+  printf '%s\n' "$PUSH_REFS" | "$PY" "$TESTS_PY" || exit $?
+else
+  echo "[pre-push] Python not found - skipping related tests." >&2
+fi
+
 # Sync is best-effort on machines without PowerShell for the sync script only —
 # but leakcheck above already failed closed.
 if command -v pwsh >/dev/null 2>&1 || command -v powershell >/dev/null 2>&1; then

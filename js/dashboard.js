@@ -26,7 +26,7 @@ import { getPersonal, wishlistGamesBase } from './personal-storage.js';
 import { getDealInfo } from './deals.js';
 import { isItadDealsAvailable } from './itad-deal-gate.js';
 import { ensureChartJs } from './chart-loader.js';
-import { animateCount, countUpDurationForDelta, dashboardLibraryGames, sortStoresByDisplayOrder } from './dashboard-shared.js';
+import { animateCount, countUpDurationForDelta, dashboardLibraryGames, heroCounterAction, sortStoresByDisplayOrder } from './dashboard-shared.js';
 import { isSurfaceAnimating } from './library-count-animation.js';
 import {
   computeDashboardAggregates,
@@ -117,7 +117,8 @@ export function dashboardFingerprint() {
     }
   }
   let dealSig = 0;
-  for (const g of wishlistGamesBase()) {
+  const wishlistBase = wishlistGamesBase();
+  for (const g of wishlistBase) {
     const d = getDealInfo(g);
     if (d) dealSig += (d.cut || 0) + (d.isHistoricalLow ? 1000 : 0);
   }
@@ -131,6 +132,9 @@ export function dashboardFingerprint() {
     rc: recentCount,
     rm: recentMax,
     ds: dealSig,
+    // Wishlist size: a no-discount add leaves dealSig unchanged but still moves
+    // the scoreboard's "of N" total.
+    wl: wishlistBase.length,
     // Charts read CSS accent tokens at render time; fold the active theme in so
     // switching back to the dashboard after a theme change repaints the charts.
     th: (typeof document !== "undefined" && document.documentElement.getAttribute("data-theme")) || "default",
@@ -246,13 +250,21 @@ function applyMegaHeroCounters(stats) {
         _dashLastCounters[item.id] = item.to;
         continue;
       }
-      if (item.id === 'dashHeroCount' && Number.isFinite(prev) && item.to > prev) {
-        const acquisitionBurst = (state._lastNewlyAddedCount ?? 0) > 0;
-        if (acquisitionBurst) {
-          // fireLibraryCountFlash (after render) owns the roll + popups.
-          node.textContent = item.format(prev);
-        } else {
+      if (item.id === 'dashHeroCount') {
+        // Never reset the node to `prev` and wait for a flash: adds happen on
+        // other tabs (no hero flash runs) and reduced-motion/hidden-tab flashes
+        // settle instantly, so that left the total stale until reload.
+        const action = heroCounterAction({
+          prev,
+          to: item.to,
+          animating: false,
+          currentText: node.textContent,
+          format: item.format,
+        });
+        if (action === 'animate') {
           animateCount(node, prev, item.to, item.format, countUpDurationForDelta(item.to - prev), { linear: true });
+        } else if (action === 'snap') {
+          node.textContent = item.format(item.to);
         }
       } else {
         node.textContent = item.format(item.to);

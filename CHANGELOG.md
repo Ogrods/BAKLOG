@@ -37,6 +37,11 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+### Fixed
+
+- Dashboard library total updates right away after adding a custom game, without a refresh
+- Dashboard wishlist deal totals and the "Showing N of Y" row count no longer lag behind after adding or filtering games
+
 ## [0.9.36] - 2026-12-01
 
 ### Changed

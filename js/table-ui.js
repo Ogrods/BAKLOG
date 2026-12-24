@@ -3,7 +3,7 @@ import { escapeHtml, escapeAttr } from './dom-util.js';
 import { beginRowLoader, endRowLoader, forceHideRowLoader, isViewOverlayVisible } from './loading-curtain.js';
 import { deferTableRender, isTableDataView } from './render-gate.js';
 import { noteTableRender, noteTableRenderSkipped } from './propagation-trace.js';
-import { isSurfaceAnimating } from './library-count-animation.js';
+import { isSurfaceAnimating, rollTargetsDifferentCount } from './library-count-animation.js';
 import {
   collectTableParams,
   queryGames,
@@ -1712,14 +1712,27 @@ export function renderRowCountEl(el, view, list) {
   el.textContent = formatRowCountText(view, list);
 }
 
+/**
+ * False only while the row-count number is mid-roll toward the value we are
+ * about to paint (repainting would restart the roll). If the roll is heading
+ * to a different count (filter change / second merge inside the roll), repaint
+ * so the label cannot freeze on a stale target; the detached node's tick then
+ * cleans its own episode up.
+ */
+export function shouldRepaintRowCount(el, view, list) {
+  const anim = el?.querySelector?.('[data-count-target^="rowcount-"]');
+  if (!anim || !isSurfaceAnimating(anim)) return true;
+  const rows = list || [];
+  const next = view === "library" ? rows.filter(countsInLibraryTotal).length : rows.length;
+  return rollTargetsDifferentCount(anim, next);
+}
+
 /** Keep #rowCount in sync with activeView (e.g. after tab switch before async renderTable finishes). */
 export function syncRowCountLabel() {
   const el = document.getElementById("rowCount");
   if (!el) return;
   const view = state.activeView;
   if (view === "dashboard" || view === "connections") return;
-  const animTarget = el.querySelector('[data-count-target^="rowcount-"]');
-  if (animTarget && isSurfaceAnimating(animTarget)) return;
   let list = state._visibleListView === view ? state._visibleList : null;
   if (!Array.isArray(list)) {
     const params = collectTableParams(state.sessionPrefs);
@@ -1734,7 +1747,7 @@ export function syncRowCountLabel() {
       },
     });
   }
-  renderRowCountEl(el, view, list);
+  if (shouldRepaintRowCount(el, view, list)) renderRowCountEl(el, view, list);
   const topEl = document.getElementById("rowCountTop");
   if (topEl) topEl.textContent = formatRowCountText(view, list);
 }
@@ -1876,8 +1889,7 @@ export async function renderTable(opts) {
   });
 
   const rowCountEl = document.getElementById("rowCount");
-  const rowAnim = rowCountEl?.querySelector('[data-count-target^="rowcount-"]');
-  if (!rowAnim || !isSurfaceAnimating(rowAnim)) {
+  if (shouldRepaintRowCount(rowCountEl, state.activeView, list)) {
     renderRowCountEl(rowCountEl, state.activeView, list);
   }
   const rowCountTopEl = document.getElementById("rowCountTop");

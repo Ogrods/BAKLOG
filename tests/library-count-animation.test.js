@@ -13,6 +13,8 @@ import {
   armLibraryCountAnimations,
   disarmLibraryCountAnimations,
   strictSyncRollMs,
+  libraryCountAnimationTarget,
+  rollTargetsDifferentCount,
 } from '../js/library-count-animation.js';
 import { state } from '../js/state.js';
 
@@ -325,5 +327,41 @@ describe('flashCountUp', () => {
     const hero = document.getElementById('dashHeroCount');
     // If the second call had taken effect we'd see 199 here, not 103.
     expect(hero.textContent.replace(/,/g, '')).toBe('103');
+  });
+});
+
+describe('libraryCountAnimationTarget / rollTargetsDifferentCount', () => {
+  let flushRaf;
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    vi.useFakeTimers();
+    flushRaf = rafSync();
+    vi.stubGlobal('matchMedia', (q) => ({
+      matches: false,
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+
+  afterEach(() => {
+    cancelAllLibraryCountAnimations();
+    document.body.innerHTML = '';
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('returns the roll target mid-roll and null after settle', () => {
+    const node = mountCountSurface();
+    expect(libraryCountAnimationTarget(node)).toBeNull();
+    flashCountUp(node, 10, 12, (n) => String(Math.round(n)), { popups: false });
+    expect(libraryCountAnimationTarget(node)).toBe(12);
+    expect(rollTargetsDifferentCount(node, 12)).toBe(false);
+    expect(rollTargetsDifferentCount(node, 11)).toBe(true);
+    flushRaf(3000);
+    expect(libraryCountAnimationTarget(node)).toBeNull();
+    expect(rollTargetsDifferentCount(node, 99)).toBe(false);
   });
 });

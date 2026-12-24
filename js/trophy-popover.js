@@ -6,9 +6,14 @@ const DEEP_SYNC_STORES = new Set(["psn", "xbox"]);
 const GAP = 6;
 const VIEWPORT_PAD = 8;
 
+/** Grace period before an interactive popover closes, so the cursor can cross
+ *  from the pill into the popover without it vanishing. */
+const HIDE_DELAY_MS = 120;
+
 let popEl = null;
 let anchorEl = null;
-let hoverAnchor = null;
+let hideTimer = null;
+let detachObserver = null;
 
 function ensurePop() {
   if (popEl?.isConnected) return popEl;
@@ -18,8 +23,61 @@ function ensurePop() {
   popEl.setAttribute("role", "tooltip");
   popEl.hidden = true;
   popEl.addEventListener("click", onDeepSyncClick);
+  // Keep focus on the pill while pressing inside the popover; otherwise the
+  // pill's focusout (no relatedTarget in Safari) would close it mid-click.
+  popEl.addEventListener("mousedown", (e) => e.preventDefault());
   document.body.appendChild(popEl);
   return popEl;
+}
+
+function isOpen() {
+  return !!(popEl && !popEl.hidden && anchorEl);
+}
+
+function inHoverArea(node) {
+  return !!node && (anchorEl?.contains(node) || popEl?.contains(node));
+}
+
+function cancelHide() {
+  if (hideTimer == null) return;
+  clearTimeout(hideTimer);
+  hideTimer = null;
+}
+
+/** Interactive popovers get a short grace delay; passive ones close at once. */
+function scheduleHide() {
+  if (!isOpen()) return;
+  cancelHide();
+  if (!popEl.classList.contains("trophy-pop--interactive")) {
+    hidePop();
+    return;
+  }
+  hideTimer = setTimeout(() => {
+    hideTimer = null;
+    hidePop();
+  }, HIDE_DELAY_MS);
+}
+
+/** Close if the pill is removed (table repaint) while the popover is open. */
+function watchAnchor() {
+  unwatchAnchor();
+  if (typeof MutationObserver === "undefined" || !document.body) return;
+  detachObserver = new MutationObserver(() => {
+    if (anchorEl && !anchorEl.isConnected) hidePop();
+  });
+  detachObserver.observe(document.body, { childList: true, subtree: true });
+}
+
+function unwatchAnchor() {
+  detachObserver?.disconnect();
+  detachObserver = null;
+}
+
+/** Close the popover. Returns true when it was open. */
+export function hideTrophyPopover() {
+  const wasOpen = isOpen();
+  hidePop();
+  return wasOpen;
 }
 
 function onDeepSyncClick(e) {
@@ -28,6 +86,7 @@ function onDeepSyncClick(e) {
   e.preventDefault();
   e.stopPropagation();
   if (btn.disabled) return;
+  hidePop();
   document.dispatchEvent(
     new CustomEvent("baklog:deep-sync", {
       detail: {
@@ -102,9 +161,12 @@ function positionPop(pill) {
   const rect = pill.getBoundingClientRect();
   const popRect = pop.getBoundingClientRect();
   let top = rect.top - popRect.height - GAP;
-  if (top < VIEWPORT_PAD) {
+  const below = top < VIEWPORT_PAD;
+  if (below) {
     top = rect.bottom + GAP;
   }
+  pop.classList.toggle("trophy-pop--below", below);
+  pop.classList.toggle("trophy-pop--above", !below);
   let left = rect.left + rect.width / 2 - popRect.width / 2;
   left = Math.max(
     VIEWPORT_PAD,
@@ -119,28 +181,64 @@ function setExpanded(pill, open) {
 }
 
 function hidePop() {
+  cancelHide();
+  unwatchAnchor();
   if (!popEl) return;
   popEl.hidden = true;
   popEl.classList.remove("trophy-pop--interactive");
   if (anchorEl) setExpanded(anchorEl, false);
   anchorEl = null;
-  hoverAnchor = null;
 }
 
 function showFor(pill) {
   if (!pill?.matches?.("[data-trophy-pop]")) return;
+  cancelHide();
+  // Same pill already showing: keep the DOM (and any focused button) intact.
+  if (isOpen() && anchorEl === pill) return;
+  if (anchorEl && anchorEl !== pill) setExpanded(anchorEl, false);
   const pop = ensurePop();
   pop.replaceChildren();
   pop.insertAdjacentHTML("beforeend", buildPopHtml(pill));
   anchorEl = pill;
-  hoverAnchor = pill;
   setExpanded(pill, true);
   positionPop(pill);
+  watchAnchor();
 }
 
 function onScrollOrResize() {
-  if (!popEl || popEl.hidden || !anchorEl) return;
+  if (isOpen()) hidePop();
+}
+
+function onEscape(e) {
+  if (e.key !== "Escape" || !isOpen()) return;
+  const pill = anchorEl;
+  const focusInside = popEl.contains(document.activeElement);
   hidePop();
+  if (focusInside) pill?.focus?.({ preventScroll: true });
+  // Consumed: do not also clear the table selection / close other surfaces.
+  e.stopPropagation();
+}
+
+function onTab(e) {
+  if (e.key !== "Tab" || !isOpen()) return;
+  const btn = popEl.querySelector("[data-deep-sync]");
+  if (!btn) return;
+  const active = document.activeElement;
+  if (active === anchorEl && !e.shiftKey) {
+    // The popover lives at the end of <body>; route Tab into it explicitly.
+    e.preventDefault();
+    btn.focus();
+  } else if (active === btn) {
+    const pill = anchorEl;
+    if (e.shiftKey) {
+      e.preventDefault();
+      pill.focus();
+    } else {
+      // Hand focus back to the pill, then let Tab continue to the next control.
+      pill.focus();
+      hidePop();
+    }
+  }
 }
 
 export function initTrophyPopover() {
@@ -148,33 +246,49 @@ export function initTrophyPopover() {
   document.documentElement.dataset.trophyPopInit = "1";
 
   document.addEventListener("mouseover", (e) => {
-    const pill = e.target.closest("[data-trophy-pop]");
-    if (!pill) return;
-    showFor(pill);
+    const t = e.target;
+    if (popEl?.contains(t)) {
+      cancelHide();
+      return;
+    }
+    const pill = t.closest?.("[data-trophy-pop]");
+    if (pill) showFor(pill);
   });
 
+  // The pill and the popover form one hover area: only leaving both closes it.
   document.addEventListener("mouseout", (e) => {
-    const from = e.target.closest("[data-trophy-pop]");
-    if (!from || from !== hoverAnchor) return;
-    const to = e.relatedTarget;
-    if (to && (from.contains(to) || popEl?.contains(to))) return;
-    hidePop();
+    if (!isOpen() || !inHoverArea(e.target)) return;
+    if (inHoverArea(e.relatedTarget)) return;
+    scheduleHide();
   });
 
   document.addEventListener("focusin", (e) => {
-    const pill = e.target.closest("[data-trophy-pop]");
-    if (!pill) return;
-    showFor(pill);
+    const pill = e.target.closest?.("[data-trophy-pop]");
+    if (pill) showFor(pill);
+    else if (popEl?.contains(e.target)) cancelHide();
   });
 
   document.addEventListener("focusout", (e) => {
-    const pill = e.target.closest("[data-trophy-pop]");
-    if (!pill || pill !== hoverAnchor) return;
-    const to = e.relatedTarget;
-    if (to && (pill.contains(to) || popEl?.contains(to))) return;
+    if (!isOpen() || !inHoverArea(e.target)) return;
+    if (inHoverArea(e.relatedTarget)) return;
     hidePop();
+  });
+
+  // Capture phase so a press anywhere outside closes it before other handlers run.
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (isOpen() && !inHoverArea(e.target)) hidePop();
+    },
+    true,
+  );
+  document.addEventListener("keydown", onEscape, true);
+  document.addEventListener("keydown", onTab);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hidePop();
   });
 
   window.addEventListener("scroll", onScrollOrResize, true);
   window.addEventListener("resize", onScrollOrResize);
 }
+

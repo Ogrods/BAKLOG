@@ -1964,6 +1964,20 @@ button[disabled] {
 .trophy-pop--interactive {
   pointer-events: auto;
 }
+/* Transparent strip over the gap to the pill so the cursor never leaves the hover area. */
+.trophy-pop--interactive::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 8px;
+}
+.trophy-pop--interactive.trophy-pop--above::before {
+  top: 100%;
+}
+.trophy-pop--interactive.trophy-pop--below::before {
+  bottom: 100%;
+}
 .trophy-pop-meter {
   margin-top: 10px;
   padding-top: 8px;

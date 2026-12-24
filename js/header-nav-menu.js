@@ -4,6 +4,7 @@
  * Sheet also hosts Report bug + profile; fullscreen is CSS-hidden.
  */
 import { bindEscapeClose, trapFocus } from './focus-trap.js';
+import { closeProfileMenu } from './profiles.js';
 
 const TABLET_MQ = '(max-width: 1023.98px)';
 const SHEET_CLASS = 'header-nav-sheet';
@@ -78,6 +79,8 @@ export function isHeaderNavMenuOpen() {
 
 export function closeHeaderNavMenu() {
   const { toggle, backdrop, panel, wrap } = els();
+  // The profile menu is parked inside the sheet; do not let it reopen already open.
+  closeProfileMenu();
   releaseTrap?.();
   releaseTrap = null;
   releaseEsc?.();

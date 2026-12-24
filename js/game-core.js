@@ -661,7 +661,7 @@ export function trophyProgressPillHtml(g) {
   const tip = `${label}: ${pct}%`;
   const keyAttr = ` data-key="${escapeAttr(gameKey(g))}"`;
   const nameAttr = g.name ? ` data-name="${escapeAttr(g.name)}"` : "";
-  return `<button type="button" class="trophy-pill" data-trophy-pop data-store="${escapeAttr(store)}"${keyAttr}${nameAttr} data-pct="${pct}" data-label="${escapeAttr(label)}"${gsCurAttr}${gsTotalAttr}${troCurAttr}${troTotalAttr} aria-label="${escapeAttr(tip)}" aria-haspopup="true" aria-expanded="false" title="${escapeAttr(tip)}">&#127942; ${pct}%</button>`;
+  return `<button type="button" class="trophy-pill" data-trophy-pop data-store="${escapeAttr(store)}"${keyAttr}${nameAttr} data-pct="${pct}" data-label="${escapeAttr(label)}"${gsCurAttr}${gsTotalAttr}${troCurAttr}${troTotalAttr} aria-label="${escapeAttr(tip)}" aria-haspopup="true" aria-expanded="false">&#127942; ${pct}%</button>`;
 }
 
 export function platinumBadgeHtml(g) {

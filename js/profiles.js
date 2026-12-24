@@ -314,6 +314,25 @@ function closeMenu() {
   if (trigger) trigger.setAttribute('aria-expanded', 'false');
 }
 
+/** Close the profile menu (e.g. when the narrow-screen header sheet closes). */
+export function closeProfileMenu() {
+  if (_menuOpen) closeMenu();
+}
+
+let _menuEscBound = false;
+/** Escape closes the open menu and returns focus to its trigger. */
+function bindMenuEscape() {
+  if (_menuEscBound) return;
+  _menuEscBound = true;
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !_menuOpen) return;
+    const focusInside = el('profileMenu')?.contains(document.activeElement);
+    closeMenu();
+    if (focusInside) el('profileMenuTrigger')?.focus({ preventScroll: true });
+    e.stopPropagation();
+  }, true);
+}
+
 function openMenu() {
   _menuOpen = true;
   const menu = el('profileMenu');
@@ -763,6 +782,7 @@ export function bindProfilesUI() {
   const trigger = el('profileMenuTrigger');
   const menu = el('profileMenu');
   if (!trigger || !menu) return;
+  bindMenuEscape();
 
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -860,6 +880,7 @@ function bindAccountMenu() {
   const trigger = el('profileMenuTrigger');
   const menu = el('profileMenu');
   if (!trigger || !menu) return;
+  bindMenuEscape();
 
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();

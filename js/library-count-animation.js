@@ -510,6 +510,21 @@ export function isSurfaceAnimating(node) {
   return !!(node && node[SURFACE_KEY]);
 }
 
+/** Final value of the in-flight roll on `node`, or null when none is running. */
+export function libraryCountAnimationTarget(node) {
+  const ep = node && node[SURFACE_KEY];
+  return ep && Number.isFinite(ep.to) ? ep.to : null;
+}
+
+/**
+ * True when `node` is mid-roll toward a value other than `nextCount`, so the
+ * caller must cancel the roll and repaint instead of leaving a stale target.
+ */
+export function rollTargetsDifferentCount(node, nextCount) {
+  const target = libraryCountAnimationTarget(node);
+  return target != null && target !== nextCount;
+}
+
 /** Test/diagnostic helper — episodes retained only while spawn timers remain. */
 export function lingeringLibraryCountEpisodeCount() {
   return _lingeringEpisodes.size;

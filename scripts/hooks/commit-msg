@@ -1,0 +1,25 @@
+#!/bin/sh
+# Strip Grok/Cursor attribution trailers (Co-authored-by, "Made with Cursor", etc.)
+# from every commit message, regardless of which tool wrote it.
+# Enable once: git config core.hooksPath scripts/hooks
+
+MSG_FILE="$1"
+[ -f "$MSG_FILE" ] || exit 0
+
+TMP="$MSG_FILE.baklog-strip"
+
+grep -v -i -E \
+  -e '^[[:space:]]*co-authored-by:.*(cursor|grok)' \
+  -e '^[[:space:]]*(made|generated|created)[ -]+(with|by)[: ].*(cursor|grok)' \
+  -e '^[[:space:]]*made-with:.*(cursor|grok)' \
+  "$MSG_FILE" > "$TMP"
+
+# grep exits 1 when every line was removed; the message is still valid (empty).
+mv "$TMP" "$MSG_FILE"
+
+# Drop trailing blank lines left behind by a removed trailer block.
+# (awk keeps interior blank lines, trims only the end.)
+awk '{ lines[NR] = $0 } END { n = NR; while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print lines[i] }' \
+  "$MSG_FILE" > "$TMP" && mv "$TMP" "$MSG_FILE"
+
+exit 0

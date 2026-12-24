@@ -114,6 +114,29 @@ def test_expired_cached_token_marks_invalid_exit_auth(monkeypatch) -> None:
     assert len(invalid_calls) == 1
 
 
+def test_dump_debug_keeps_diagnostics_when_token_lookup_raises(monkeypatch) -> None:
+    import fetchers.fetch_ea as fetch_ea
+
+    expired_tok = _make_rs256_token(ttl_sec=-60)
+    monkeypatch.setattr(fetch_ea, "_ea_connected", lambda: True)
+    monkeypatch.setattr(
+        fetch_ea,
+        "extract_ea_desktop_token",
+        lambda: (_ for _ in ()).throw(EaDesktopNotRunningError("closed")),
+    )
+    monkeypatch.setattr(fetch_ea, "resolve_env", lambda *_a, **_k: expired_tok)
+    monkeypatch.setattr(fetch_ea, "mark_invalid", lambda *_a, **_k: None)
+    written: list[dict] = []
+    monkeypatch.setattr(fetch_ea, "_write_fetch_debug", lambda d: written.append(dict(d)))
+    monkeypatch.setattr(sys, "argv", ["fetch_ea", "--skip-hltb", "--dump-debug"])
+
+    assert fetch_ea.main() == EXIT_CODE_AUTH
+    assert len(written) == 1
+    assert written[0]["memory_scan_error"] == "closed"
+    assert written[0]["stored_token_expired"] is True
+    assert expired_tok not in json.dumps(written[0])
+
+
 def test_empty_owned_without_allow_empty_exits_2(monkeypatch) -> None:
     import fetchers.fetch_ea as fetch_ea
 
@@ -150,6 +173,7 @@ def test_graphql_unauthorized_marks_invalid_exit_auth(monkeypatch) -> None:
         def get_owned_games(self) -> list[dict]:
             raise EaAuthError("EA GraphQL unauthorized (401)")
 
+    monkeypatch.setattr(fetch_ea, "mark_invalid", lambda *_a, **_k: None)
     monkeypatch.setattr(fetch_ea, "EaClient", Client)
     monkeypatch.setattr(sys, "argv", ["fetch_ea", "--skip-hltb"])
     code = fetch_ea.main()

@@ -240,6 +240,10 @@ export async function loadProtondbCache() {
   await loadCacheMeta("cache/protondb_map.json", "protondb");
 }
 
+export async function loadNintendoMetaCache() {
+  await loadCacheMeta("cache/nintendo_catalog_map.json", "nintendoMeta");
+}
+
 /** Snapshot library keys before a catalog rebuild so merge diff can stamp real first-seen times.
  *  Keep the first snapshot in a reload burst so a later enrich reload cannot
  *  hide the library merge diff. */
@@ -802,6 +806,7 @@ export async function reloadAfterFetcher(key) {
     if (key === "steamCovers") await loadSteamCoversMeta();
     if (key === "steamTags") await loadSteamTagsMeta();
     if (key === "protondb") await loadProtondbCache();
+    if (key === "nintendoMeta") await loadNintendoMetaCache();
     if (isStaleLoad(gen)) return;
   } else if (key === "claims") {
     const wasAuto = consumeClaimsAutoRunFlag();
@@ -957,6 +962,7 @@ export async function reloadGames() {
     loadSteamCoversMeta(),
     loadSteamTagsMeta(),
     loadProtondbCache(),
+    loadNintendoMetaCache(),
   ]);
   if (isStaleLoad(gen)) return;
   await applyMergedLibrary();

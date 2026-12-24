@@ -42,6 +42,16 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Trophy and achievement popups now close when you move away from them, switch tabs, click elsewhere, or press Escape, and the Deep sync button is easier to reach
 - Escape closes the library More actions menu and the profile menu
 - The profile menu no longer reopens already open after closing the header menu on narrow screens
+### Added
+
+- Switch info: Nintendo games and wishlist items get genres, release dates, publisher and box art from the US Nintendo eShop, including Switch exclusives with no Steam match
+- Nintendo store links open the game's eShop page
+
+### Fixed
+
+- Nintendo games no longer show the purchase date as the release date
+- Nintendo wishlist genres no longer list storefront labels such as "Nintendo Switch"
+- Nintendo wishlist store links no longer land on a missing page
 
 ## [0.9.36] - 2026-12-01
 

@@ -32,6 +32,7 @@ from dotenv import load_dotenv
 from auth import mark_invalid
 from auth.secrets import profile_dir
 from clients.hltb_client import HltbClient
+from clients.nintendo_catalog import carry_catalog_fields, nintendo_link
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
@@ -335,7 +336,7 @@ def _store_url(product_id: str, path_or_url: str | None) -> str:
         if u.startswith("/"):
             return urljoin("https://www.nintendo.com", u)
     if product_id:
-        return f"https://www.nintendo.com/us/store/products/game/{product_id}/"
+        return nintendo_link(nsuid=product_id)
     return WISHLIST_URL
 
 
@@ -396,7 +397,9 @@ def _item_from_dict(obj: dict) -> WishlistItem | None:
         release = release.get("date") or release.get("rawValue")
     release_s = str(release)[:10] if isinstance(release, str) and release.strip() else None
     genres: list[str] = []
-    for gk in ("genres", "categories", "gameGenre", "genre"):
+    # Not "categories": storefront categories are platform buckets
+    # ("Games", "Nintendo Switch", "Nintendo 3DS Family"), not genres.
+    for gk in ("genres", "gameGenre", "genre"):
         gr = obj.get(gk)
         if isinstance(gr, list):
             for g in gr:
@@ -1300,7 +1303,7 @@ def main() -> int:
                     hltb = hltb_client.lookup(item.title)
                 except Exception as exc:  # noqa: BLE001
                     print(f"  HLTB warning: {exc}", flush=True)
-        rows.append(_build_row(item, hltb))
+        rows.append(carry_catalog_fields(_build_row(item, hltb), cached))
 
     payload = {
         "fetched_at": datetime.now(UTC).isoformat(),

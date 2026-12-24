@@ -10,8 +10,11 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 EXIT_LABELS = {0: "ok", 1: "error", 2: "empty_refused", 3: "drift_refused", 4: "auth"}
-LIVE_WITHOUT_PROVIDER = frozenset({"claims", "hltb", "steamCovers", "steamReviews", "steamTags", "protondb"})
+LIVE_WITHOUT_PROVIDER = frozenset(
+    {"claims", "hltb", "steamCovers", "steamReviews", "steamTags", "protondb", "nintendoMeta"}
+)
 DEFAULT_TIMEOUTS = {
+    "nintendoMeta": 90,
     "hltb": 90,
     "steamCovers": 90,
     "steamReviews": 90,

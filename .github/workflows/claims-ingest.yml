@@ -14,8 +14,9 @@ name: Claims ingest
 on:
   schedule:
     - cron: "0 */6 * * *"
-    # Epic weekly rollover is Thursday 15:00 UTC
-    - cron: "30 15 * * 4"
+    # Epic rolls over at 11:00 US Eastern (15:00 UTC in summer, 16:00 UTC in winter),
+    # weekly on Thursday and daily during holiday events. 16:30 lands after both.
+    - cron: "30 16 * * *"
   workflow_dispatch:
     inputs:
       dry_run:

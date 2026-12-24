@@ -1,0 +1,19 @@
+{
+  "objectID": "7100084613",
+  "sku": "7100084613",
+  "nsuid": "70010000084613",
+  "title": "Mario & Luigi\u2122: Brothership",
+  "urlKey": "mario-and-luigi-brothership-switch",
+  "releaseDate": "2024-11-07T00:00:00.000Z",
+  "gameGenreLabels": ["Action", "Role playing"],
+  "gameFeatureLabels": ["Raise your stats"],
+  "playerCount": "Single player",
+  "playModes": ["TV mode", "Tabletop mode", "Handheld mode"],
+  "softwareDeveloper": null,
+  "softwarePublisher": "Nintendo",
+  "contentRating": {"code": "e", "label": "Everyone", "system": "ESRB"},
+  "description": "Set sail with Mario and Luigi in Mario & Luigi: Brothership.",
+  "productImage": "store/software/switch/70010000084613/9afc95d7",
+  "productImageSquare": "https://assets.nintendo.com/image/fetch/q_auto/f_auto/https://atum-img-lp1.cdn.nintendo.net/i/c/43f1_1024",
+  "topLevelCategoryCode": "GAMES"
+}

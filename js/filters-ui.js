@@ -15,6 +15,7 @@ import {
 } from './render-gate.js';
 import { cancelAllLibraryCountAnimations } from './library-count-animation.js';
 import { noteDeferredFlush } from './propagation-trace.js';
+import { hideTrophyPopover } from './trophy-popover.js';
 import {
   state,
   GENRE_CHIP_COLLAPSE_AT,
@@ -661,6 +662,7 @@ export function applyItchTabVisibility() {
 export function switchView(view) {
   if (view === state.activeView) return;
   cancelAllLibraryCountAnimations();
+  hideTrophyPopover();
   const fromView = state.activeView;
   const drillIn = !!state._pendingFocusKey;
   let drillOverlaySafety = null;

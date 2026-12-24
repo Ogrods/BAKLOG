@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 
 const isProMock = vi.fn(() => false);
 
@@ -7,7 +7,7 @@ vi.mock('../js/auth-gate.js', () => ({
   proFeaturesUnlocked: () => isProMock(),
 }));
 
-import { initTrophyPopover } from '../js/trophy-popover.js';
+import { initTrophyPopover, hideTrophyPopover } from '../js/trophy-popover.js';
 
 function makePill(attrs = {}) {
   const btn = document.createElement('button');
@@ -36,6 +36,7 @@ describe('trophy popover', () => {
   });
 
   beforeEach(() => {
+    hideTrophyPopover();
     isProMock.mockReturnValue(false);
     document.body.innerHTML = '';
     const pop = document.getElementById('trophyPop');
@@ -137,5 +138,158 @@ describe('trophy popover', () => {
     pop.querySelector('[data-deep-sync]').click();
     expect(events).toHaveLength(1);
     expect(events[0]).toEqual({ store: 'xbox', key: 'xbox:7', name: 'Halo' });
+  });
+
+  describe('dismissal', () => {
+    function proPill(attrs = {}) {
+      isProMock.mockReturnValue(true);
+      return makePill({ store: 'psn', key: 'psn:1', name: 'G', troCur: 1, troTotal: 10, ...attrs });
+    }
+    const mouseout = (el, relatedTarget) =>
+      el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget }));
+    const mouseover = (el) => el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('stays open when the pointer moves from the pill into the popover', () => {
+      vi.useFakeTimers();
+      const pill = proPill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      mouseout(pill, pop);
+      mouseover(pop);
+      vi.advanceTimersByTime(500);
+      expect(pop.hidden).toBe(false);
+    });
+
+    it('closes after the pointer leaves the popover', () => {
+      vi.useFakeTimers();
+      const pill = proPill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      mouseout(pill, pop);
+      mouseover(pop);
+      mouseout(pop.querySelector('[data-deep-sync]'), document.body);
+      vi.advanceTimersByTime(500);
+      expect(pop.hidden).toBe(true);
+      expect(pill.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('survives a gap crossing: leaving the pill then re-entering the popover within the grace period', () => {
+      vi.useFakeTimers();
+      const pill = proPill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      mouseout(pill, document.body);
+      vi.advanceTimersByTime(60);
+      expect(pop.hidden).toBe(false);
+      mouseover(pop);
+      vi.advanceTimersByTime(500);
+      expect(pop.hidden).toBe(false);
+    });
+
+    it('stays open when moving from the popover back to the pill', () => {
+      vi.useFakeTimers();
+      const pill = proPill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      mouseout(pop, pill);
+      mouseover(pill);
+      vi.advanceTimersByTime(500);
+      expect(pop.hidden).toBe(false);
+    });
+
+    it('marks above/below placement for the gap bridge', () => {
+      const pill = proPill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      expect(
+        pop.classList.contains('trophy-pop--above') !== pop.classList.contains('trophy-pop--below'),
+      ).toBe(true);
+    });
+
+    it('closes on Escape and reports it was open', () => {
+      const pill = makePill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      const bubbled = vi.fn();
+      document.body.addEventListener('keydown', bubbled);
+      pill.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(pop.hidden).toBe(true);
+      expect(bubbled).not.toHaveBeenCalled();
+      expect(hideTrophyPopover()).toBe(false);
+    });
+
+    it('hideTrophyPopover returns true when it closes an open popover', () => {
+      hover(makePill());
+      expect(hideTrophyPopover()).toBe(true);
+      expect(document.getElementById('trophyPop').hidden).toBe(true);
+    });
+
+    it('closes on a pointerdown outside but not inside', () => {
+      const pill = proPill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      pop.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(pop.hidden).toBe(false);
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(pop.hidden).toBe(true);
+    });
+
+    it('closes when the pill is removed from the DOM', async () => {
+      const pill = makePill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      pill.remove();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(pop.hidden).toBe(true);
+    });
+
+    it('closes after clicking Deep sync', () => {
+      const pill = proPill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      pop.querySelector('[data-deep-sync]').click();
+      expect(pop.hidden).toBe(true);
+    });
+
+    it('closes when focus leaves both the pill and the popover', () => {
+      const pill = proPill();
+      pill.focus();
+      const pop = document.getElementById('trophyPop');
+      expect(pop.hidden).toBe(false);
+      const btn = pop.querySelector('[data-deep-sync]');
+      pill.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: btn }));
+      expect(pop.hidden).toBe(false);
+      btn.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }));
+      expect(pop.hidden).toBe(true);
+    });
+
+    it('Tab from the pill moves focus into Deep sync; Shift+Tab returns', () => {
+      const pill = proPill();
+      pill.focus();
+      const pop = document.getElementById('trophyPop');
+      const btn = pop.querySelector('[data-deep-sync]');
+      pill.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(btn);
+      btn.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }),
+      );
+      expect(document.activeElement).toBe(pill);
+      expect(pop.hidden).toBe(false);
+    });
+
+    it('Tab from Deep sync closes the popover and hands focus back to the pill', () => {
+      const pill = proPill();
+      pill.focus();
+      const pop = document.getElementById('trophyPop');
+      const btn = pop.querySelector('[data-deep-sync]');
+      btn.focus();
+      btn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      expect(pop.hidden).toBe(true);
+      expect(document.activeElement).toBe(pill);
+    });
   });
 });

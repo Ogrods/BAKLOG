@@ -43,6 +43,11 @@ export function updateBulkBar() {
   const show = n > 0 && state.activeView !== "dashboard";
   bar.classList.toggle("hidden", !show);
   document.body.classList.toggle("bulk-bar-open", show);
+  if (!show) {
+    // Do not let the add-to-list menu reappear open the next time the bar shows.
+    document.getElementById("bulkAddToListMenu")?.classList.add("hidden");
+    document.getElementById("bulkAddToListBtn")?.setAttribute("aria-expanded", "false");
+  }
 }
 
 export function toggleSelection(key, on) {

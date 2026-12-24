@@ -45,6 +45,7 @@ const STALE_SWEEP_ORDER = {
   ubisoft: 100,
   nintendo: 110,
   ea: 120,
+  nintendoMeta: 195,
   hltb: 200,
   steamReviews: 210,
   steamCovers: 220,

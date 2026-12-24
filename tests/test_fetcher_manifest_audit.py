@@ -83,8 +83,8 @@ def test_manifest_keys_unique() -> None:
     assert len(keys) == len(set(keys))
 
 
-def test_manifest_has_27_fetchers() -> None:
-    assert len(ENTRIES) == 27
+def test_manifest_has_28_fetchers() -> None:
+    assert len(ENTRIES) == 28
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=[e["key"] for e in ENTRIES])
@@ -144,6 +144,7 @@ NO_EMPTY_GUARD_SCRIPTS = {
     "enrichers/enrich_cross_store_images.py",
     "enrichers/enrich_steam_tags.py",
     "enrichers/enrich_protondb.py",
+    "enrichers/enrich_nintendo_meta.py",
 }
 
 
@@ -236,6 +237,7 @@ ENRICH_CACHE_LOADERS: dict[str, str] = {
     "steamCovers": "loadSteamCoversMeta",
     "steamTags": "loadSteamTagsMeta",
     "protondb": "loadProtondbCache",
+    "nintendoMeta": "loadNintendoMetaCache",
 }
 
 

@@ -89,6 +89,7 @@ NINTENDO = library_authoritative(
     "nintendo_contains_released",
     "nintendo_ownership_source",
     "nintendo_transaction_name",
+    "nintendo_purchase_date",
 )
 HUMBLE = library_authoritative(
     "humble_id",

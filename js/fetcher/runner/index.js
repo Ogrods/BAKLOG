@@ -1111,6 +1111,7 @@ export const fetcherRunner = (() => {
         );
       }
       const refreshArgHint = {
+        nintendoMeta: ' --retry-misses',
         hltb: ' --retry-misses',
         steamReviews: ' --retry-misses',
         steamCovers: ' --retry-misses',

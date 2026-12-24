@@ -181,7 +181,7 @@ describe('Clear scope, relist recovery, restore undo, and keyboard activation', 
 
     bindHiddenPanelUI();
     openHiddenPanel();
-    const restoreBtn = document.querySelector(`[data-restore-key="${gameKey(steamTwin)}"]`);
+    const restoreBtn = document.querySelector(`.hidden-restore-one[data-key="${gameKey(steamTwin)}"]`);
     expect(restoreBtn).toBeTruthy();
     restoreBtn.click();
 

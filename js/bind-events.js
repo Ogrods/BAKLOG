@@ -29,6 +29,7 @@ import {
   toggleSelection,
   bulkSetStatus,
   bulkRemove,
+  clearMissingFromSync,
   performUndo,
   canUndo,
   hideUndoToast,
@@ -548,6 +549,10 @@ export function bindEvents() {
       const val = storeChip.dataset.storeFilter || "";
       const next = state.prefs.storeFilter === val ? "" : val;
       applyPrefsChange({ prefs: { storeFilter: next } });
+      return;
+    }
+    if (e.target.closest(".summary-stale-clear")) {
+      clearMissingFromSync();
       return;
     }
     const staleChip = e.target.closest(".summary-stale-chip");

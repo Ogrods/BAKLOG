@@ -181,6 +181,17 @@ Two different mechanisms keep the library clean. Keep the terms distinct:
 
 In short: **library noise** keeps the count honest by treating non-games as clutter; the **hidden list** is your preference for real games you own but do not want in the main view. When adding new filtering, decide which bucket it belongs in first.
 
+### Missing from last sync
+
+A third, separate idea: store APIs sometimes return a partial list (Nintendo only sees about two years of purchases, PlayStation sources vary). So a sync never silently drops a game; rows the store did not return are kept and flagged **missing** (`stale` / `stale_since` in `games_*.json`). This is unrelated to a *store* being due for a refresh (the freshness chips, auto-refresh, Run stale).
+
+| | |
+|---|---|
+| Where | **Missing from last sync** chip on the Library summary bar, and a **missing** badge on the row |
+| Clears by itself | When the store returns the game again |
+| Clear it yourself | **Clear** next to the chip, or **Remove** on the row. The game is hidden now and dropped from the catalog on that store's next sync (Undo and the Hidden games panel restore it until then) |
+| CLI | `--rebuild` / `--no-carry` writes only what the store returned |
+
 ## Dashboard CSS
 
 Tailwind is precompiled into `tailwind.css` (no browser JIT in dev). Rebuild the CSS only if you change the Tailwind build pipeline in the repo.

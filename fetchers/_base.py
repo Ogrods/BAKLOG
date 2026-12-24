@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from shared.json_util import dumps_games_json
-from shared.profile_paths import resolve_catalog_path
+from shared.profile_paths import personal_path, resolve_catalog_path
 from shared.safe_write import safe_write_text
 
 STEAM_CREDENTIALS_HINT = (
@@ -101,8 +101,9 @@ def add_no_carry_arg(parser: argparse.ArgumentParser) -> None:
         dest="no_carry",
         action="store_true",
         help=(
-            "Write only games returned by this fetch (drop stale carried rows). "
-            "Use to prune genuinely removed titles."
+            "Write only games returned by this fetch (drop carried rows that are "
+            "missing from the store). CLI power-user prune; in the app, use Clear "
+            "on the 'Missing from last sync' chip or Remove on a flagged row."
         ),
     )
 
@@ -114,6 +115,36 @@ STALE_SINCE_FIELD = "stale_since"
 LAST_SEEN_FIELD = "last_seen"
 
 RowKeyFn = Callable[[dict[str, Any]], str]
+
+# personal.json -> personal["__dropped_ids_v1"] = {"<store>": ["<id>", ...]}.
+# Written by the dashboard when the user removes a game flagged stale; the next
+# sync of that store stops carrying those rows forward (js/personal-storage.js
+# DROPPED_IDS_KEY). Nintendo also keeps its own legacy key (fetch_nintendo.py).
+DROPPED_IDS_KEY = "__dropped_ids_v1"
+
+
+def load_dropped_ids(path: Path | None = None) -> dict[str, set[str]]:
+    """Per-store ids the user removed from the library; never raises."""
+    try:
+        doc = json.loads((path or personal_path()).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    personal = doc.get("personal") if isinstance(doc, dict) else None
+    raw = personal.get(DROPPED_IDS_KEY) if isinstance(personal, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(store): {str(i) for i in ids if i not in (None, "")}
+        for store, ids in raw.items()
+        if isinstance(ids, list)
+    }
+
+
+def _is_dropped(row: dict[str, Any], dropped: dict[str, set[str]], key: str) -> bool:
+    ids = dropped.get(str(row.get("store") or "steam"))
+    if not ids:
+        return False
+    return bool({key, str(row.get("id")), str(row.get("appid"))} & ids)
 
 
 def carry_forward_missing(
@@ -156,6 +187,24 @@ def apply_carry_forward(
     if no_carry:
         return games_out
     existing_rows = list(existing.values()) if isinstance(existing, dict) else list(existing)
+    dropped = load_dropped_ids()
+    if dropped:
+        fresh_keys = {key_fn(r) for r in games_out}
+        pruned = 0
+        kept: list[dict[str, Any]] = []
+        for row in existing_rows:
+            key = key_fn(row)
+            if _is_dropped(row, dropped, key):
+                if key not in fresh_keys:
+                    pruned += 1
+                continue
+            kept.append(row)
+        existing_rows = kept
+        if pruned:
+            print(
+                f"  Dropped {pruned} game(s) you removed while missing from the store.",
+                flush=True,
+            )
     carried = carry_forward_missing(
         games_out,
         existing_rows,

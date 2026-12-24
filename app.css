@@ -1855,6 +1855,19 @@ button[disabled] {
   border-color: rgba(251, 191, 36, 0.55);
   background: rgba(251, 191, 36, 0.18);
 }
+.summary-stale-clear {
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  background: transparent;
+  color: #fcd34d;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  margin-left: -4px;
+}
+.summary-stale-clear:hover {
+  background: rgba(251, 191, 36, 0.12);
+}
 .summary-noise-chip {
   border: 1px solid rgba(167, 139, 250, 0.35);
   background: rgba(139, 92, 246, 0.12);

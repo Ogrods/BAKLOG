@@ -7,6 +7,8 @@ import {
   unhidePersonalKey,
   flushSavePersonal,
   removeNintendoDroppedId,
+  removeDroppedId,
+  droppedIdForGame,
 } from './personal-storage.js';
 import { storeBadgeHtml, wishlistBadgeHtml } from './game-core.js';
 import { storeLogoHtml } from './store-logos.js';
@@ -155,6 +157,8 @@ function close() {
 function unhideEntry(entry, options) {
   if (entry.game?.store === 'nintendo') {
     removeNintendoDroppedId(entry.game.nintendo_id ?? entry.game.id, { silent: true });
+  } else if (entry.game) {
+    removeDroppedId(entry.game.store, droppedIdForGame(entry.game), { silent: true });
   }
   // Catalog or orphan: always go through unhidePersonalKey so title-norm sets
   // stay in sync (setPersonalByKey alone left sticky norms that re-hid on merge).

@@ -77,7 +77,7 @@ def apply_psn_carry_forward(
     return pruned
 
 
-def prune_stale_psn_duplicates(games: list[dict]) -> list[dict]:
+def prune_stale_psn_duplicates(games: list[dict]) -> tuple[list[dict], int]:
     """One-shot catalog repair: drop stale rows when a fresh same-title row exists."""
     fresh_keys = {_dedupe_key(g.get("name")) for g in games if not g.get(STALE_FIELD)}
     fresh_keys.discard("")

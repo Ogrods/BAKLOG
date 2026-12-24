@@ -37,6 +37,14 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+### Changed
+
+- The "Stale sync" chip, badge, and filter are now called "Missing from last sync", so they are not confused with stores that are due for a refresh
+
+### Added
+
+- Clear button next to "Missing from last sync" removes every game the latest store sync did not return; Remove on a single flagged row does the same. Undo is available, and a game comes back on its own if the store lists it again
+
 ## [0.9.36] - 2026-12-01
 
 ### Changed

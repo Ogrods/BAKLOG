@@ -3,6 +3,7 @@ import { escapeHtml } from './dom-util.js';
 import {
   renderBulkStatusButtons,
   findGameByKey,
+  gameKey,
   getSameTitleKeysInRealm,
   recomputeCrossStoreHidden,
 } from './game-core.js';
@@ -15,8 +16,12 @@ import {
   loadManualGames,
   saveManualGames,
   setGameHidden,
+  filterOutHidden,
   addNintendoDroppedId,
   NINTENDO_DROPPED_KEY,
+  addDroppedId,
+  droppedIdForGame,
+  DROPPED_IDS_KEY,
   HIDDEN_TITLE_NORMS_LIBRARY_KEY,
   HIDDEN_TITLE_NORMS_WISHLIST_KEY,
 } from './personal-storage.js';
@@ -172,6 +177,7 @@ function snapshotRemoveState(keys) {
   expanded.add(HIDDEN_TITLE_NORMS_LIBRARY_KEY);
   expanded.add(HIDDEN_TITLE_NORMS_WISHLIST_KEY);
   expanded.add(NINTENDO_DROPPED_KEY);
+  expanded.add(DROPPED_IDS_KEY);
   const personalSnap = snapshotPersonalForKeys(expanded);
   const manualSnap = [];
   for (const key of keys) {
@@ -194,8 +200,40 @@ function restoreRemoveSnapshot({ personalSnap, manualSnap }) {
   refreshAfterManualChange();
 }
 
+/**
+ * Visible library rows flagged `stale` (missing from the latest store sync).
+ * Same base as the summary chip: cross-store dupes and user-hidden rows are
+ * excluded, so the confirm count matches the chip count.
+ */
+export function listMissingFromSyncKeys() {
+  const visible = filterOutHidden(
+    state.allGames.filter((g) => !state.crossStoreHiddenKeys.has(gameKey(g))),
+  );
+  return visible.filter((g) => g.stale && !g.manual).map((g) => gameKey(g));
+}
+
 export function bulkRemove() {
-  const affectedKeys = [...state.selectedKeys];
+  removeGameKeys([...state.selectedKeys], {
+    note:
+      "Custom entries are deleted. Pulled entries are hidden and can be restored from the kebab menu. " +
+      "Pulled games that are missing from the last sync are dropped from your library on that store's next sync.",
+  });
+}
+
+/** Remove every visible game missing from the latest store sync (summary chip action). */
+export function clearMissingFromSync() {
+  const keys = listMissingFromSyncKeys();
+  if (!keys.length) return;
+  removeGameKeys(keys, {
+    verb: "Clear",
+    note:
+      "These games were not returned by the latest sync of their store. They are hidden now and dropped from " +
+      "your library on that store's next sync. If a store lists a game again, it comes back. " +
+      "Undo or the kebab menu restores them until then.",
+  });
+}
+
+function removeGameKeys(affectedKeys, { verb = "Remove", note = "" } = {}) {
   if (!affectedKeys.length) return;
   let customCount = 0;
   let pulledCount = 0;
@@ -209,8 +247,7 @@ export function bulkRemove() {
   if (pulledCount) parts.push(`${pulledCount} hidden`);
   const detail = parts.length ? ` (${parts.join(", ")})` : "";
   const ok = confirm(
-    `Remove ${affectedKeys.length} game${affectedKeys.length === 1 ? "" : "s"}${detail}?\n\n` +
-    "Custom entries are deleted. Pulled entries are hidden and can be restored from the kebab menu.",
+    `${verb} ${affectedKeys.length} game${affectedKeys.length === 1 ? "" : "s"}${detail}?\n\n${note}`,
   );
   if (!ok) return;
   const snap = snapshotRemoveState(affectedKeys);
@@ -223,6 +260,8 @@ export function bulkRemove() {
     } else {
       if (g.store === 'nintendo') {
         addNintendoDroppedId(g.nintendo_id ?? g.id, { silent: true });
+      } else if (g.stale) {
+        addDroppedId(g.store, droppedIdForGame(g), { silent: true });
       }
       setGameHidden(g, true, { silent: true });
     }
@@ -231,6 +270,11 @@ export function bulkRemove() {
   bumpPersonalMemo();
   state.selectedKeys.clear();
   updateBulkBar();
+  // The summary chip disappears once nothing is missing; drop the filter with it
+  // so the table cannot be left empty behind an invisible toggle.
+  if (state.sessionPrefs.staleOnly && !listMissingFromSyncKeys().length) {
+    state.sessionPrefs.staleOnly = false;
+  }
   invalidateTableCacheInPlace();
   recomputeCrossStoreHidden();
   refreshAfterManualChange();

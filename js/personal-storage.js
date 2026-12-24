@@ -232,6 +232,7 @@ const META_KEYS = new Set([
   "__hidden_title_norms_realm_split_v1",
   "__hidden_title_norms_scrub_unused_v1",
   "__nintendo_dropped_ids_v1",
+  "__dropped_ids_v1",
 ]);
 
 export const HIDDEN_TITLE_NORMS_LIBRARY_KEY = "__hidden_title_norms_v1";
@@ -275,6 +276,61 @@ export function removeNintendoDroppedId(id, options) {
   const key = String(id);
   if (!ids.delete(key)) return false;
   return saveNintendoDroppedIds(ids, options);
+}
+
+/**
+ * Per-store ids the user removed while the row was "missing from last sync".
+ * Shape: { "<store>": ["<id>", ...] }. Fetchers read it (fetchers/_base.py
+ * load_dropped_ids) and stop carrying those rows forward, so the next sync of
+ * that store prunes them from the catalog. Nintendo keeps its own key above.
+ */
+export const DROPPED_IDS_KEY = '__dropped_ids_v1';
+
+/** Catalog id a fetcher uses to carry a row (Steam: appid, others: id). */
+export function droppedIdForGame(g) {
+  const raw = g?.store === 'steam' ? (g.appid ?? g.id) : g?.id;
+  return raw == null || raw === '' ? '' : String(raw);
+}
+
+function droppedIdsDoc() {
+  const raw = state.personal[DROPPED_IDS_KEY];
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+export function isDroppedId(store, id) {
+  const list = droppedIdsDoc()[store];
+  return Array.isArray(list) && list.includes(String(id));
+}
+
+function saveDroppedIds(store, ids, options) {
+  const doc = { ...droppedIdsDoc() };
+  const list = [...ids].sort();
+  const prev = Array.isArray(doc[store]) ? doc[store] : [];
+  if (prev.length === list.length && prev.every((v, i) => v === list[i])) return false;
+  if (list.length) doc[store] = list;
+  else delete doc[store];
+  state.personal[DROPPED_IDS_KEY] = doc;
+  window._dataVersion = (window._dataVersion || 0) + 1;
+  personalMemo.bump();
+  savePersonal();
+  if (!options?.silent) scheduleDownstreamSync();
+  return true;
+}
+
+export function addDroppedId(store, id, options) {
+  if (!store || id == null || id === '') return false;
+  const ids = new Set((droppedIdsDoc()[store] || []).map(String));
+  const key = String(id);
+  if (ids.has(key)) return false;
+  ids.add(key);
+  return saveDroppedIds(store, ids, options);
+}
+
+export function removeDroppedId(store, id, options) {
+  if (!store || id == null || id === '') return false;
+  const ids = new Set((droppedIdsDoc()[store] || []).map(String));
+  if (!ids.delete(String(id))) return false;
+  return saveDroppedIds(store, ids, options);
 }
 
 function isMetaPersonalKey(key) {

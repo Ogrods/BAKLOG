@@ -55,6 +55,16 @@ describe('sync pairs (AGENTS.md rule 6)', () => {
     }
   });
 
+  it('DROPPED_IDS_KEY matches fetchers/_base.py (missing-from-sync clear)', () => {
+    const py = read('fetchers/_base.py');
+    const js = read('js/personal-storage.js');
+    const pyKey = py.match(/^DROPPED_IDS_KEY\s*=\s*"([^"]+)"/m);
+    const jsKey = js.match(/export const DROPPED_IDS_KEY\s*=\s*'([^']+)'/);
+    expect(pyKey).toBeTruthy();
+    expect(jsKey).toBeTruthy();
+    expect(jsKey[1]).toBe(pyKey[1]);
+  });
+
   it('web/marquee-speed.js MARQUEE_PX_PER_SEC matches js/marquee-speed.js', () => {
     const landing = read('web/marquee-speed.js');
     const app = read('js/marquee-speed.js');

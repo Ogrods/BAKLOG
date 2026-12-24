@@ -143,7 +143,7 @@ def test_empty_owned_without_allow_empty_exits_2(monkeypatch) -> None:
     tok = _make_rs256_token(ttl_sec=7200)
     monkeypatch.setattr(fetch_ea, "_ea_connected", lambda: True)
     monkeypatch.setattr(fetch_ea, "extract_ea_desktop_token", lambda: (tok, {}))
-    monkeypatch.setattr(fetch_ea, "mark_connected", lambda *_a, **_k: None)
+    monkeypatch.setattr(fetch_ea, "mark_connected_if_enabled", lambda *_a, **_k: True)
 
     class Client:
         def __init__(self, _token: str) -> None:
@@ -164,7 +164,7 @@ def test_graphql_unauthorized_marks_invalid_exit_auth(monkeypatch) -> None:
     tok = _make_rs256_token(ttl_sec=7200)
     monkeypatch.setattr(fetch_ea, "_ea_connected", lambda: True)
     monkeypatch.setattr(fetch_ea, "extract_ea_desktop_token", lambda: (tok, {}))
-    monkeypatch.setattr(fetch_ea, "mark_connected", lambda *_a, **_k: None)
+    monkeypatch.setattr(fetch_ea, "mark_connected_if_enabled", lambda *_a, **_k: True)
 
     class Client:
         def __init__(self, _token: str) -> None:

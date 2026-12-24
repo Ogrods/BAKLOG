@@ -13,9 +13,9 @@ from urllib.parse import quote
 
 from dotenv import load_dotenv
 
-from auth import mark_connected, mark_invalid, resolve_env
-from auth.manager import is_local_provider_disabled
-from auth.secrets import get_provider_blob, set_provider_blob
+from auth import mark_invalid, resolve_env
+from auth.manager import is_local_provider_disabled, mark_connected_if_enabled
+from auth.secrets import get_provider_blob
 from clients.ea_client import (
     EA_PLAY_OWNERSHIP,
     REAL_OWNERSHIP,
@@ -151,12 +151,11 @@ def _resolve_juno_token(debug: dict[str, Any] | None = None) -> tuple[str, str, 
                 "account in the EA App."
             )
         # Skip credential restore if the user disconnected mid-refresh.
-        if not is_local_provider_disabled("ea"):
-            if live_account:
-                blob = get_provider_blob("ea")
-                blob["EA_JUNO_SUB"] = live_account
-                set_provider_blob("ea", blob)
-            mark_connected("ea", {"EA_BEARER_TOKEN": live_token, "enabled": "1"})
+        mark_connected_if_enabled(
+            "ea",
+            {"EA_BEARER_TOKEN": live_token, "enabled": "1"},
+            extra={"EA_JUNO_SUB": live_account} if live_account else None,
+        )
         return live_token, "ea_desktop_memory", debug
     except EaDesktopNotRunningError as exc:
         # Subclass of EaAuthError - must not use the generic re-raise below.
@@ -531,8 +530,7 @@ def main() -> int:
         return stats.finish("fetch_ea", t0, exit_code=refused)
 
     # Do not restore credentials if the user disconnected while this run was in flight.
-    if not is_local_provider_disabled("ea"):
-        mark_connected("ea", {"EA_BEARER_TOKEN": token, "enabled": "1"})
+    mark_connected_if_enabled("ea", {"EA_BEARER_TOKEN": token, "enabled": "1"})
     print(f"\nWrote {len(games_out)} games to {GAMES_EA_JSON}.", flush=True)
     stats.ok = len(games_out)
     return stats.finish("fetch_ea", t0, exit_code=0, extra=f"{len(games_out)} games")

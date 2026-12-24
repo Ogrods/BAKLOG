@@ -57,6 +57,7 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Nintendo games no longer show the purchase date as the release date
 - Nintendo wishlist genres no longer list storefront labels such as "Nintendo Switch"
 - Nintendo wishlist store links no longer land on a missing page
+- Disconnecting the EA app while an EA refresh is running now removes the saved EA sign-in for good, instead of the refresh saving it again
 
 ## [0.9.36] - 2026-12-01
 

@@ -44,6 +44,14 @@ def test_enable_local_ea_stores_token_and_disconnect_clears(monkeypatch) -> None
         "auth.manager.set_provider_blob",
         lambda _p, b: blob_store.__setitem__("ea", dict(b)),
     )
+
+    def _fake_update(_p, mutate):
+        out = mutate(dict(blob_store.get("ea", {})))
+        if out is not None:
+            blob_store["ea"] = dict(out)
+        return out
+
+    monkeypatch.setattr("auth.manager.update_provider_blob", _fake_update)
     monkeypatch.setattr("auth.manager.clear_browser_session", lambda _p: None)
     monkeypatch.setattr("auth.manager.spec_for", lambda _p: PROVIDERS["ea"])
     monkeypatch.setattr(

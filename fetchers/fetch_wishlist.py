@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from auth import mark_invalid, resolve_env
 from clients.hltb_client import HltbClient
 from clients.steam_client import SteamClient
+from clients.steam_metadata import enrichment_from_appdetails
 from fetchers._base import (
     STEAM_CREDENTIALS_HINT,
     add_allow_empty_arg,
@@ -210,6 +211,8 @@ def main() -> int:
             "steam_review_percent": reviews.get("percent_positive") if reviews else None,
             "steam_review_count": reviews.get("total_reviews") if reviews else None,
             "steam_review_desc": reviews.get("review_score_desc") if reviews else None,
+            "steam_reviews_fetched_at": reviews.get("fetched_at") if reviews else None,
+            "metacritic_score": enrichment_from_appdetails(data)["metacritic_score"],
             "hltb_main_hours": hltb_data.get("hltb_main_hours") if hltb_data else None,
             "hltb_main_extra_hours": hltb_data.get("hltb_main_extra_hours") if hltb_data else None,
             "hltb_completionist_hours": hltb_data.get("hltb_completionist_hours") if hltb_data else None,

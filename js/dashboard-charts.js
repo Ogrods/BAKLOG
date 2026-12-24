@@ -3,7 +3,7 @@
 
 import { STATUS_CHIP_DEFS } from './state.js';
 import { escapeAttr, escapeHtml, formatNum } from './dom-util.js';
-import { gameKey, normalizeGame, hltbMain, ratingValue, libraryCoverFor, sanitizeCoverUrl, chipStatusKey } from './game-core.js';
+import { gameKey, normalizeGame, hltbMain, ratingValue, steamRatingValue, libraryCoverFor, sanitizeCoverUrl, chipStatusKey } from './game-core.js';
 import { gameGenresCanonical } from './genres.js';
 import { getPersonal } from './personal-storage.js';
 import { focusGame } from './table-ui.js';
@@ -525,10 +525,10 @@ export function computeDashboardAggregates(games) {
 
     const d = g.steam_review_desc;
     if (d && reviewBuckets[d] !== undefined) reviewBuckets[d]++;
-    else if (ratingValue(g) > 0) reviewBuckets.Mixed++;
+    else if (steamRatingValue(g) > 0) reviewBuckets.Mixed++;
     else reviewBuckets.Unreviewed++;
 
-    const rating = ratingValue(g);
+    const rating = steamRatingValue(g);
     if (rating > 0) {
       ratedSum += rating;
       ratedCount++;

@@ -463,6 +463,11 @@ export function bindEvents() {
     document.body.classList.toggle("row-hero-on", e.target.checked);
     if (e.target.checked) warmVisibleRowHeroes();
   });
+  document.getElementById("mcScoreFallback")?.addEventListener("change", e => {
+    state.prefs.mcScoreFallback = e.target.checked;
+    savePrefs();
+    renderTable();
+  });
   document.getElementById("quickWinMax").addEventListener("input", e => {
     state.prefs.quickWinMaxHours = +e.target.value;
     document.getElementById("quickWinMaxVal").textContent = state.prefs.quickWinMaxHours;
@@ -816,6 +821,24 @@ export function bindEvents() {
         state.focusedRowIndex = Number(tr.dataset.rowIndex || -1);
         focusRow(tr.dataset.rowKey);
       }
+    }
+    const steamCell = e.target.closest("[data-steam-match]");
+    if (steamCell && (e.shiftKey || e.altKey)) {
+      const g = findGameByKey(steamCell.dataset.steamMatch);
+      if (!g) return;
+      const existing = getPersonal(g).steam_match_override ?? "";
+      const next = prompt("Steam app id for this game (blank to reset, none for no Steam match):", existing);
+      if (next === null) return;
+      const value = String(next).trim().toLowerCase();
+      if (value === "") setPersonal(g, "steam_match_override", null);
+      else if (value === "none" || value === "0") setPersonal(g, "steam_match_override", "none");
+      else {
+        const appid = Number(value);
+        if (!Number.isInteger(appid) || appid <= 0) return;
+        setPersonal(g, "steam_match_override", appid);
+      }
+      renderTable();
+      return;
     }
     const btn = e.target.closest("[data-hltb-edit]");
     if (!btn) return;

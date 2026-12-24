@@ -13,7 +13,12 @@ from dotenv import load_dotenv
 from auth import mark_invalid, resolve_env
 from clients.hltb_client import HltbClient
 from clients.steam_client import SteamClient
-from clients.steam_metadata import coop_flags_from_categories, enrichment_from_appdetails
+from clients.steam_metadata import (
+    FILL_IF_MISSING_FIELDS,
+    apply_enrichment_to_row,
+    coop_flags_from_categories,
+    enrichment_from_appdetails,
+)
 from fetchers._base import (
     STEAM_CREDENTIALS_HINT,
     STEAM_PRIVATE_PROFILE_HINT,
@@ -29,6 +34,7 @@ from fetchers._base import (
     write_catalog_text,
 )
 from fetchers._progress import EXIT_CODE_AUTH, HeartbeatTimer, RunStats, run_with_heartbeat, started
+from shared.review_freshness import FETCHED_AT_FIELD, apply_review_summary, stalest_rows
 
 GAMES_STEAM_JSON = Path("games_steam.json")
 HLTB_DELAY_SEC = 1.0
@@ -111,6 +117,7 @@ def _build_game_row(
         "steam_review_percent": (reviews or {}).get("percent_positive"),
         "steam_review_count": (reviews or {}).get("total_reviews"),
         "steam_review_desc": (reviews or {}).get("review_score_desc"),
+        FETCHED_AT_FIELD: (reviews or {}).get("fetched_at"),
         "hltb_main_hours": None,
         "hltb_main_extra_hours": None,
         "hltb_completionist_hours": None,
@@ -157,15 +164,27 @@ def load_existing() -> dict[int, dict]:
     return {g["appid"]: g for g in data.get("games", [])}
 
 
-def _row_from_cached_catalog(owned: dict, cached_row: dict) -> dict:
-    """Reuse a prior catalog row; refresh playtime from GetOwnedGames only."""
-    return _finalize_steam_row(
-        {
-            **cached_row,
-            "playtime_minutes": owned.get("playtime_forever", cached_row.get("playtime_minutes", 0)),
-            "last_played": owned.get("rtime_last_played", 0) or cached_row.get("last_played"),
-        }
+def backfill_from_cached_details(row: dict, details: dict | None) -> dict:
+    """Fill appdetails-derived fields a cached row predates (e.g. metacritic_score).
+
+    Only empty fields are written, so store and enricher values always win.
+    """
+    if not isinstance(details, dict) or not details:
+        return row
+    enrichment = enrichment_from_appdetails(details)
+    return apply_enrichment_to_row(
+        row, {k: v for k, v in enrichment.items() if k in FILL_IF_MISSING_FIELDS}
     )
+
+
+def _row_from_cached_catalog(owned: dict, cached_row: dict, details: dict | None = None) -> dict:
+    """Reuse a prior catalog row; refresh playtime from GetOwnedGames only."""
+    row = {
+        **cached_row,
+        "playtime_minutes": owned.get("playtime_forever", cached_row.get("playtime_minutes", 0)),
+        "last_played": owned.get("rtime_last_played", 0) or cached_row.get("last_played"),
+    }
+    return _finalize_steam_row(backfill_from_cached_details(row, details))
 
 
 def _fetch_store_data(
@@ -295,13 +314,22 @@ def main() -> int:
             )
             steam.get_app_details(appid, refresh=args.refresh)
 
+    stale_review_appids: set[int] = set()
+    if not args.only_new and not args.refresh and not args.appid:
+        stale_review_appids = {
+            r["appid"] for r in stalest_rows(existing.values(), lambda r: r.get("appid"))
+        }
+
     loop_hb = HeartbeatTimer(interval=25.0)
     for i, owned in enumerate(owned_games, 1):
         appid = owned["appid"]
         name = owned.get("name", str(appid))
 
         if args.only_new and appid in existing and not args.refresh and not args.appid:
-            games_out.append(_finalize_steam_row(dict(existing[appid])))
+            cached_only_row = backfill_from_cached_details(
+                dict(existing[appid]), steam.cached_app_details(appid)
+            )
+            games_out.append(_finalize_steam_row(cached_only_row))
             loop_hb.tick_progress(i, len(owned_games), "Steam library", "cached")
             continue
 
@@ -349,7 +377,12 @@ def main() -> int:
             }
 
         if use_cached_only:
-            row = _row_from_cached_catalog(owned, cached_row)
+            row = _row_from_cached_catalog(owned, cached_row, steam.cached_app_details(appid))
+            if appid in stale_review_appids:
+                try:
+                    apply_review_summary(row, steam.get_review_summary(appid))
+                except (requests.RequestException, ValueError) as exc:
+                    print(f"  Review refresh warning for {appid}: {exc}", flush=True)
             if hltb:
                 row.update(
                     {

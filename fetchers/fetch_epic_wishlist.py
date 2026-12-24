@@ -41,6 +41,7 @@ from clients.hltb_client import HltbClient
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
+    carry_enrichment_from_catalog,
     catalog_file,
     configure_stdout,
     refuse_drift_result,
@@ -545,6 +546,7 @@ def main() -> int:
             continue
         rows.append(row)
 
+    rows = carry_enrichment_from_catalog(rows, GAMES_WISHLIST_EPIC_JSON)
     payload = {
         "fetched_at": datetime.now(UTC).isoformat(),
         "store": "wishlist_epic",

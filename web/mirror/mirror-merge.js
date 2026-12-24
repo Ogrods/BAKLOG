@@ -276,6 +276,7 @@ export function mergeMirrorLibrary(catalogEntries, personalDoc, options = {}) {
       if (hidden && !options.includeHidden) continue;
       const status = String(rec.status || g.status || 'backlog');
       const steamPercent =
+        finiteOrNull(g.steam_review_percent) ??
         finiteOrNull(g.steam_percent) ??
         finiteOrNull(g.review_percent) ??
         finiteOrNull(g.steam_rating) ??
@@ -298,7 +299,15 @@ export function mergeMirrorLibrary(catalogEntries, personalDoc, options = {}) {
         coverUrl,
         coverFallbackUrl: mirrorCoverFallbackUrlFor(g, coverUrl),
         steamPercent,
+        steamReviewCount: finiteOrNull(g.steam_review_count),
         metacritic,
+        scoreSource: steamPercent != null && steamPercent > 0 ? 'steam' : metacritic != null && metacritic > 0 ? 'mc' : null,
+        displayScore:
+          steamPercent != null && steamPercent > 0
+            ? steamPercent
+            : metacritic != null && metacritic > 0
+              ? metacritic
+              : null,
         released: dateLabel(g.release_date ?? g.released ?? g.release),
         lastPlayed: dateLabel(g.last_played ?? g.rtime_last_played ?? g.lastplayed),
         genres: genresFromGame(g.genres ?? g.genre),
@@ -362,8 +371,8 @@ export function sortMirrorRows(rows, sort = {}) {
         vb = b.hltbMain ?? -1;
         break;
       case 'steam':
-        va = a.steamPercent ?? -1;
-        vb = b.steamPercent ?? -1;
+        va = a.displayScore ?? -1;
+        vb = b.displayScore ?? -1;
         break;
       case 'metacritic':
         va = a.metacritic ?? -1;

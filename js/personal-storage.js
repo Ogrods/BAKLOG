@@ -217,8 +217,8 @@ configurePersonalStore({
   setManualGames: (list) => { manualGames = list; },
 });
 
-const PERSONAL_DEFAULT = { status: "backlog", notes: "", priority: 0, hltb_override: null, hidden: false, started_at: null, finished_at: null, exclude_from_count: false };
-const PERSONAL_EMPTY = Object.freeze({ status: "backlog", notes: "", priority: 0, hltb_override: null, hidden: false, started_at: null, finished_at: null, exclude_from_count: false });
+const PERSONAL_DEFAULT = { status: "backlog", notes: "", priority: 0, hltb_override: null, steam_match_override: null, hidden: false, started_at: null, finished_at: null, exclude_from_count: false };
+const PERSONAL_EMPTY = Object.freeze({ status: "backlog", notes: "", priority: 0, hltb_override: null, steam_match_override: null, hidden: false, started_at: null, finished_at: null, exclude_from_count: false });
 
 const META_KEYS = new Set([
   "__migrated_v3",
@@ -383,6 +383,7 @@ function normalizePersonalRecord(found) {
     notes: found.notes ?? "",
     priority: found.priority ?? 0,
     hltb_override: found.hltb_override === undefined ? null : found.hltb_override,
+    steam_match_override: found.steam_match_override === undefined ? null : found.steam_match_override,
     hidden: found.hidden === true,
     started_at: found.started_at ?? null,
     finished_at: found.finished_at ?? null,
@@ -1193,7 +1194,8 @@ export function findOrphanPersonalKeys() {
       rec.hidden === true ||
       (status && status !== "backlog") ||
       notes ||
-      (hltbOverride != null && hltbOverride !== ""),
+      (hltbOverride != null && hltbOverride !== "") ||
+      (rec.steam_match_override != null && rec.steam_match_override !== ""),
     );
     orphans.push({
       key,

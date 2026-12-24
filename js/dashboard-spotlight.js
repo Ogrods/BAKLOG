@@ -318,6 +318,7 @@ function pickStinkerGame(eligible) {
   let worst = null;
   let worstRating = Infinity;
   for (const g of eligible) {
+    if (!hasEnoughReviews(g)) continue;
     const r = ratingValue(g);
     if (r <= 0) continue;
     if (r < worstRating) {
@@ -893,11 +894,12 @@ export function gameSpotlightReason(g, recentKeys) {
   if (
     (status === "playing" || status === "unfinished") &&
     playtime >= 30 &&
-    rating >= 70
+    rating >= 70 &&
+    enough
   ) {
     return { eyebrow: "Return to", score: rating + 6 };
   }
-  if (status === "next" && rating >= 70) {
+  if (status === "next" && rating >= 70 && enough) {
     return { eyebrow: "Up next", score: rating + 10 };
   }
   if (isItadDealsAvailable() && isLeveragePick(g)) {
@@ -1010,7 +1012,7 @@ export function pickSpotlightGames(games, snapIn) {
   const wishlistOnSale = isItadDealsAvailable()
     ? wishlistGamesBase()
         .filter(hasArt)
-        .filter((g) => isOnSale(g) && ratingValue(g) >= 70)
+        .filter((g) => isOnSale(g) && hasEnoughReviews(g) && ratingValue(g) >= 70)
         .map((g) => {
           const deal = getDealInfo(g);
           const cut = deal?.cut || 0;

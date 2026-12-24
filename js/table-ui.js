@@ -31,6 +31,8 @@ import {
   earlyAccessRibbonHtml,
   earlyAccessPillHtml,
   priorityScore,
+  reviewScoreCellHtml,
+  reviewScoreTitle,
   formatHours,
   formatDate,
   formatReleaseDate,
@@ -1517,12 +1519,12 @@ function tableRowHtml(g, idx, { isWish }) {
         </div>
       </td>
       ${isWish ? `<td class="col-status p-2">${wishlistStatusSelectHtml(g, p)}</td>` : `<td class="col-status p-2">${buildStatusSelect(key, p.status)}</td>`}
-      <td class="col-score p-2 text-right" title="Priority score = Steam review % ÷ log₂(HLTB main hours + 2), so well-rated, shorter games rank highest. Games with no HLTB time assume 20 hours.">${priorityScore(g).toFixed(1)}</td>
+      <td class="col-score p-2 text-right" title="Priority score = review score ÷ log₂(HLTB main hours + 2), so well-rated, shorter games rank highest. Games with no HLTB time assume 20 hours.">${priorityScore(g)?.toFixed(1) ?? " - "}</td>
       <td class="col-played p-2 text-right text-slate-300"${combinedPlaytimeTooltip(g) ? ` title="${escapeAttr(combinedPlaytimeTooltip(g))}"` : ""}>${formatHours(combinedPlaytime(g))}</td>
       <td class="col-hltb p-2 text-right">
         <button data-hltb-edit="${escapeAttr(key)}" class="px-2 py-1 rounded text-xs${hltbEmpty ? " hltb-empty" : ""}" style="cursor: pointer" title="Open HowLongToBeat (Shift+click to override main hours)">${hltbTxt}</button>
       </td>
-      <td class="col-steam p-2 text-right" title="${g.steam_review_percent != null ? `Steam review: ${g.steam_review_percent}%` : 'No Steam review data'}">${g.steam_review_percent != null ? `${g.steam_review_percent}%` : " - "}</td>
+      <td class="col-steam p-2 text-right" data-steam-match="${escapeAttr(key)}" title="${escapeAttr(reviewScoreTitle(g))} Shift+click to set a Steam app id, or none.">${reviewScoreCellHtml(g)}</td>
       <td class="col-mc p-2 text-right text-slate-300" title="${g.metacritic_score != null ? `Metacritic: ${g.metacritic_score}` : 'No Metacritic score'}">${g.metacritic_score != null ? g.metacritic_score : " - "}</td>
       <td class="col-price p-2 text-right">${priceOccupied ? `<span class="row-hero-pill">${priceHtml}</span>` : priceHtml}</td>
       <td class="col-released p-2 text-slate-300 whitespace-nowrap">${formatReleaseDate(g.release_date)}</td>

@@ -45,7 +45,7 @@ Tabbed picks on the dashboard and library views:
 Customize which columns appear in the library, wishlist, and itch tables:
 
 1. Click the three-bar **Columns** button in the toolbar.
-2. Toggle any data column (Cover, Score, Played, HLTB, Steam %, MC, Price, Released, Last played, Genres, Notes).
+2. Toggle any data column (Cover, Score, Played, HLTB, Steam %, MC, Price, Released, Last played, Genres, Notes). Steam % is the Steam review score. If a game has no Steam score, Metacritic can stand in and the cell shows an MC marker. Turn that fallback off under Display. Shift+click the Steam % cell to set a Steam app id, or none, if the automatic match is wrong.
 3. **Game** and **Status** columns are always visible.
 
 Visibility persists per view in your personal prefs.

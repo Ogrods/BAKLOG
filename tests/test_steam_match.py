@@ -12,8 +12,41 @@ from shared.steam_match import (
     close_enough_title,
     normalize_title,
     pick_appid,
+    search_title_variants,
     strip_giveaway_decorations,
 )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Detroit: Become Human Digital Deluxe Edition", ["Detroit: Become Human"]),
+        ("Dishonored - Definitive Edition", ["Dishonored"]),
+        ("THIEF: Definitive Edition", ["THIEF"]),
+        ("Gone Home: Console Edition", ["Gone Home"]),
+        ("Moonscars Trophies", ["Moonscars"]),
+        ("THE KING OF FIGHTERS XV Standard Edition", ["THE KING OF FIGHTERS XV"]),
+        ("Warhammer: Chaosbane Slayer Edition", ["Warhammer: Chaosbane"]),
+        ("Batman: Arkham Knight Game of the Year Edition", ["Batman: Arkham Knight"]),
+        ("Hades (PS5)", ["Hades"]),
+        ("Celeste Nintendo Switch Edition", ["Celeste"]),
+        ("Cyberpunk 2077 PS5", ["Cyberpunk 2077"]),
+        ("STAR WARS\u2122 Jedi Knight: Dark Forces II", ["STAR WARS Jedi Knight: Dark Forces II"]),
+        ("Hollow Knight", []),
+        ("Dark Souls Remastered", []),
+        ("Faraway: Director's Cut", []),
+        ("", []),
+    ],
+)
+def test_search_title_variants(raw: str, expected: list[str]) -> None:
+    assert search_title_variants(raw) == expected
+
+
+def test_cleaned_variant_still_rejects_sequels() -> None:
+    items = [{"id": 2, "name": "Death Stranding 2: On the Beach"}]
+    (term,) = search_title_variants("Death Stranding Digital Deluxe Edition")
+    assert term == "Death Stranding"
+    assert pick_appid(items, term) is None
 
 _STRIP_VECTORS = json.loads(
     (Path(__file__).parent / "fixtures" / "giveaway_title_strip.json").read_text(

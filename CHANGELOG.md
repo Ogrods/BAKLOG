@@ -40,12 +40,18 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 ### Changed
 
 - The "Stale sync" chip, badge, and filter are now called "Missing from last sync", so they are not confused with stores that are due for a refresh
+- Steal deals and cleanup suggestions ignore Steam scores from fewer than 50 reviews
+- Unscored games sort to the end of the Steam % and Score columns instead of ranking as 0
 
 ### Added
 
 - Clear button next to "Missing from last sync" removes every game the latest store sync did not return; Remove on a single flagged row does the same. Undo is available, and a game comes back on its own if the store lists it again
 - Switch info: Nintendo games and wishlist items get genres, release dates, publisher and box art from the US Nintendo eShop, including Switch exclusives with no Steam match
 - Nintendo store links open the game's eShop page
+- Non-Steam wishlists get Steam review scores the same way library rows do
+- Steam review scores refresh when they are more than 30 days old
+- When a game has no Steam score, Metacritic can stand in for sorting, filters, picks, and deals (shown with an MC marker; toggle in Display)
+- Shift+click the Steam % cell to set a Steam app id, or none, when the automatic match is wrong
 
 ### Fixed
 
@@ -58,6 +64,9 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Nintendo wishlist genres no longer list storefront labels such as "Nintendo Switch"
 - Nintendo wishlist store links no longer land on a missing page
 - Disconnecting the EA app while an EA refresh is running now removes the saved EA sign-in for good, instead of the refresh saving it again
+- The Pro cloud viewer now shows Steam review scores from synced catalogs
+- Cached Steam library rows pick up Metacritic and developer fields from stored store pages
+- Hidden gems use combined playtime across stores, so a game played elsewhere is not marked unplayed
 
 ## [0.9.36] - 2026-12-01
 

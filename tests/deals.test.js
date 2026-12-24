@@ -33,6 +33,7 @@ const baseGame = {
   id: 'wl-1',
   name: 'Deal Game',
   steam_review_percent: 85,
+  steam_review_count: 200,
 };
 
 function resetState() {

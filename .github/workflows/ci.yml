@@ -29,6 +29,23 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Reject automated tool attribution trailers on PR commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          bad="$(git log "origin/${BASE_REF}..HEAD^2" --format='%h %s%n%b' | grep -i -E \
+            -e '^[[:space:]]*co-authored-by:.*(cursor|g[r]ok|@x\.ai|cursoragent@)' \
+            -e '^[[:space:]]*(made|generated|created)[ -]+(with|by)[: ].*(cursor|g[r]ok|x\.ai)' \
+            -e '^[[:space:]]*made-with:.*(cursor|g[r]ok|x\.ai)' || true)"
+          if [ -n "$bad" ]; then
+            echo "::error::PR commits contain automated tool attribution trailers:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7

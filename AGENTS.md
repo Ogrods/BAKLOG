@@ -79,7 +79,7 @@ Refresh bundle budget after intentional growth: `npm run build && node scripts/c
 - **Sync pairs** - AGENTS rule 6; Vitest/pytest parity (`tests/sync-pairs.test.js`, wishlist/claims/mirror/registry drift tests).
 - **Budgets** - module/bundle/server line caps; `perf-budget.json` micro-benchmarks.
 - **Fetcher contract** - exit codes 0-4 in `fetchers/_progress.py`.
-- **Hooks** - `scripts/hooks/` pre-push leak scan + related tests (ruff/pytest/`vitest related` on pushed files; `BAKLOG_SKIP_PRE_PUSH_TESTS=1` skips) + internal sync; `commit-msg` strips any `Co-authored-by` / "Made with" attribution naming Grok or Cursor (agents must never add it either); Cursor stop hooks for stray servers / tracker reminder.
+- **Hooks** - `scripts/hooks/` pre-push leak scan + attribution trailer gate + related tests (ruff/pytest/`vitest related` on pushed files; `BAKLOG_SKIP_PRE_PUSH_TESTS=1` skips) + internal sync; `commit-msg` strips automated editor/CLI `Co-authored-by` / `Made-with` trailers (agents must never add them either); Cursor stop hooks for stray servers / tracker reminder.
 - **Release gates** - `.cursor/rules/release.mdc` + `scripts/release_preflight.ps1`.
 - **Public ADRs** - [`docs/adr/`](docs/adr/README.md).
 

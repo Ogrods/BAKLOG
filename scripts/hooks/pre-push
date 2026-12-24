@@ -7,8 +7,39 @@ LEAK_PS1="$REPO_ROOT/scripts/hooks/pre-push-leakcheck.ps1"
 SYNC_PS1="$REPO_ROOT/scripts/hooks/pre-push-internal.ps1"
 TESTS_PY="$REPO_ROOT/scripts/hooks/pre_push_related_tests.py"
 
-# git passes the pushed refs on stdin; keep them for the related-tests step.
+# git passes the pushed refs on stdin; keep them for trailer check + related-tests.
 PUSH_REFS="$(cat)"
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+check_outgoing_trailers() {
+  [ -n "$PUSH_REFS" ] || return 0
+  printf '%s\n' "$PUSH_REFS" | while read -r _local_ref local_sha _remote_ref remote_sha; do
+    [ -n "$local_sha" ] || continue
+    [ "$local_sha" = "$ZERO_SHA" ] && continue
+    if [ "$remote_sha" = "$ZERO_SHA" ] || [ -z "$remote_sha" ]; then
+      if git rev-parse --verify --quiet origin/main >/dev/null; then
+        range="origin/main..$local_sha"
+      else
+        range="$local_sha -n 20"
+      fi
+    else
+      range="$remote_sha..$local_sha"
+    fi
+    # shellcheck disable=SC2086
+    bad="$(git log $range --format='%h %s%n%b' 2>/dev/null | grep -i -E \
+      -e '^[[:space:]]*co-authored-by:.*(cursor|g[r]ok|@x\.ai|cursoragent@)' \
+      -e '^[[:space:]]*(made|generated|created)[ -]+(with|by)[: ].*(cursor|g[r]ok|x\.ai)' \
+      -e '^[[:space:]]*made-with:.*(cursor|g[r]ok|x\.ai)' || true)"
+    if [ -n "$bad" ]; then
+      echo "[pre-push] BLOCKED: outgoing commit carries automated tool attribution trailer:" >&2
+      printf '%s\n' "$bad" >&2
+      echo "[pre-push] Amend or filter the commit message before pushing." >&2
+      return 1
+    fi
+  done
+}
+
+check_outgoing_trailers || exit $?
 
 run_ps1() {
   if command -v pwsh >/dev/null 2>&1; then

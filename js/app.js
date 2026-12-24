@@ -277,6 +277,9 @@ async function bootstrap() {
   const rowHeroBackdropEl = document.getElementById("rowHeroBackdrop");
   if (rowHeroBackdropEl)
     rowHeroBackdropEl.checked = !!state.prefs.rowHeroBackdrop;
+  const mcScoreFallbackEl = document.getElementById("mcScoreFallback");
+  if (mcScoreFallbackEl)
+    mcScoreFallbackEl.checked = state.prefs.mcScoreFallback !== false;
   document.body.classList.toggle("row-hero-on", !!state.prefs.rowHeroBackdrop);
   syncCheckboxLabelTitles();
   applyColumnVisibility(state.activeView);

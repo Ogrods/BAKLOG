@@ -208,6 +208,7 @@ describe('sabermetrics', () => {
   it('criticPlayerGap is Steam % minus Metacritic', () => {
     expect(criticPlayerGap(game({ steam_review_percent: 92, metacritic_score: 80 }))).toBe(12);
     expect(criticPlayerGap(game({ steam_review_percent: 70 }))).toBeNull();
+    expect(criticPlayerGap(game({ steam_review_percent: 0, metacritic_score: 80 }))).toBeNull();
   });
 
   it('peoplesChamp picks largest positive critic gap', () => {

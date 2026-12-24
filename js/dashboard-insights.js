@@ -8,6 +8,7 @@ import {
   normalizeGame,
   hltbMain,
   ratingValue,
+  steamRatingValue,
   hasEnoughReviews,
   itchIsGame,
   combinedPlaytime,
@@ -279,7 +280,7 @@ export function buildMegaLibraryContext(games) {
   for (const g of games) {
     const st = getPersonal(g).status || "backlog";
     const playMin = combinedPlaytime(g);
-    const rating = ratingValue(g);
+    const rating = steamRatingValue(g);
     const hltb = hltbMain(g);
     const row = { g, st, playMin, rating, hltb };
 
@@ -444,14 +445,14 @@ export function buildInsightPool(games, snapIn, ctxIn) {
 
   const rated = ctxIn
     ? gamesFromMegaCtx(ctxIn, "rated")
-    : games.filter((g) => ratingValue(g) > 0);
+    : games.filter((g) => steamRatingValue(g) > 0);
   if (rated.length) {
     const avg = ctxIn
       ? Math.round(
           ctxIn.rated.reduce((s, r) => s + r.rating, 0) / ctxIn.rated.length,
         )
       : Math.round(
-          rated.reduce((s, g) => s + ratingValue(g), 0) / rated.length,
+          rated.reduce((s, g) => s + steamRatingValue(g), 0) / rated.length,
         );
     add(`Average review: <strong>${avg}%</strong>`);
   }
@@ -479,7 +480,7 @@ export function buildInsightPool(games, snapIn, ctxIn) {
     add(`Quick wins ready: <strong>${formatNum(quickWins)}</strong>`);
 
   const hiddenGems = backlog.filter(
-    (g) => ratingValue(g) >= 90 && hasEnoughReviews(g) && !combinedPlaytime(g),
+    (g) => steamRatingValue(g) >= 90 && hasEnoughReviews(g) && !combinedPlaytime(g),
   ).length;
   if (hiddenGems) add(`Hidden gems: <strong>${formatNum(hiddenGems)}</strong>`);
 
@@ -930,7 +931,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
       weight: W.friendly,
     });
   const hiddenGems = backlog.filter(
-    (g) => rating(g) >= 90 && hasEnoughReviews(g) && !playMin(g),
+    (g) => steamRatingValue(g) >= 90 && hasEnoughReviews(g) && !playMin(g),
   ).length;
   if (hiddenGems)
     push("*", "is-amber", formatNum(hiddenGems), "hidden gems", null, {

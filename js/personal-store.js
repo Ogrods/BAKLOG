@@ -152,6 +152,7 @@ export const personalStore = (() => {
     if (st !== 'backlog') return true;
     if (String(rec.notes || '').trim()) return true;
     if (rec.hltb_override != null && rec.hltb_override !== '') return true;
+    if (rec.steam_match_override != null && rec.steam_match_override !== '') return true;
     if (rec.hidden === true) return true;
     if (rec.priority) return true;
     if (rec.exclude_from_count === true) return true;
@@ -213,6 +214,9 @@ export const personalStore = (() => {
       if (incomingNotes.length > existingNotes.length) merged.notes = incomingNotes;
       if (rec.hltb_override != null && rec.hltb_override !== '' && merged.hltb_override == null) {
         merged.hltb_override = rec.hltb_override;
+      }
+      if (rec.steam_match_override != null && rec.steam_match_override !== '' && merged.steam_match_override == null) {
+        merged.steam_match_override = rec.steam_match_override;
       }
       if (rec.hidden === true) merged.hidden = true;
       if (rec.exclude_from_count === true) merged.exclude_from_count = true;

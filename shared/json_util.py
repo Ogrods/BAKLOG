@@ -15,6 +15,8 @@ NULL_STRIP_KEYS: frozenset[str] = frozenset(
         "hltb_id",
         "steam_review_percent",
         "steam_review_count",
+        "steam_reviews_fetched_at",
+        "metacritic_score",
         "library_image",
         "header_image",
         "store_url",

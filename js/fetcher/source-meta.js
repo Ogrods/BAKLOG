@@ -69,7 +69,7 @@ const CLICK_HINTS = {
   itad: 'Refresh wishlist price quotes from IsThereAnyDeal',
   claims: 'Download free claimable games (aggregated via Epic, GamerPower, IsThereAnyDeal)',
   hltb: "Look up HowLongToBeat hours for games we haven't checked yet",
-  steamReviews: 'Pull missing Steam review scores for non-Steam games',
+  steamReviews: 'Pull missing Steam review scores for non-Steam games and wishlists, and refresh old ones',
   steamCovers: 'Generate covers for non-Steam games missing artwork',
   steamTags: 'Backfill co-op tags + missing genres on non-Steam games using Steam category data',
   protondb: 'Pull ProtonDB Linux / Steam Deck compatibility tiers for Steam-matched games',
@@ -123,17 +123,22 @@ export function pendingForEnrich(key) {
   if (key === 'steamReviews') {
     const cache = state.libraryMeta.steamReviews || {};
     const rows = reviewableRows();
+    const now = Date.now();
     let unchecked = 0;
     let retry = 0;
     let noMatch = 0;
+    let stale = 0;
     for (const g of rows) {
-      if (g.steam_review_percent != null) continue;
+      if (g.steam_review_percent != null) {
+        if (g.steam_appid && isReviewStale(g, now)) stale++;
+        continue;
+      }
       const v = cache[`${g.store || 'steam'}:${g.id}`];
       if (v === 0) noMatch++;
       else if (v == null) unchecked++;
       else retry++;
     }
-    return { unchecked, retry, noMatch };
+    return { unchecked, retry, noMatch, stale };
   }
   if (key === 'steamCovers') {
     const meta = state.libraryMeta.steamCovers || {};
@@ -247,8 +252,22 @@ function nonSteamRows() {
   return (state.allGames || []).filter(g => (g.store || 'steam') !== 'steam');
 }
 
+function nonSteamWishlistRows() {
+  return (state.wishlistGames || []).filter(
+    g => g.wishlist_store && g.wishlist_store !== 'steam' && !g.manual,
+  );
+}
+
 function reviewableRows() {
-  return [...nonSteamRows(), ...(state.itchGames || []).filter(itchIsGame)];
+  return [...nonSteamRows(), ...nonSteamWishlistRows(), ...(state.itchGames || []).filter(itchIsGame)];
+}
+
+/** Mirrors shared/review_freshness.py REVIEW_CACHE_TTL_SEC (30 days). */
+export const REVIEW_STALE_MS = 30 * 86400000;
+
+export function isReviewStale(g, now = Date.now()) {
+  const t = Date.parse(String(g?.steam_reviews_fetched_at || ''));
+  return !Number.isFinite(t) || now - t > REVIEW_STALE_MS;
 }
 
 function protonAppIdForRow(g, reviewCache) {
@@ -358,6 +377,9 @@ export function coverageTooltipLine(key) {
     line += ` Remaining ${formatNum(pending.noMatch)} have no match on ${src} - clicking won't add more.`;
   } else {
     line += ' Nothing pending.';
+  }
+  if (pending.stale > 0) {
+    line += ` ${formatNum(pending.stale)} scores are over 30 days old - each run refreshes up to 150, oldest first.`;
   }
   return line;
 }

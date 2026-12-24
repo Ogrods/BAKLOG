@@ -47,6 +47,54 @@ def test_fetch_store_data_falls_back_to_cached_reviews() -> None:
     assert reviews["total_reviews"] == 1000
 
 
+def test_cached_row_backfills_metacritic_from_cached_appdetails() -> None:
+    cached_row = {
+        "appid": 620,
+        "name": "Portal 2",
+        "genres": ["Action"],
+        "playtime_minutes": 10,
+        "steam_review_percent": 98.0,
+    }
+    details = {
+        "type": "game",
+        "metacritic": {"score": 95, "url": "https://www.metacritic.com/game/pc/portal-2"},
+        "developers": ["Valve"],
+        "genres": [{"description": "Adventure"}],
+        "controller_support": "full",
+    }
+    row = fetch_games._row_from_cached_catalog(
+        {"appid": 620, "playtime_forever": 30}, cached_row, details
+    )
+    assert row["metacritic_score"] == 95
+    assert row["developers"] == ["Valve"]
+    assert row["controller_support"] == "full"
+    # Existing values win over cached appdetails.
+    assert row["genres"] == ["Action"]
+    assert row["steam_review_percent"] == 98.0
+    assert row["playtime_minutes"] == 30
+
+
+def test_cached_row_backfill_keeps_existing_metacritic() -> None:
+    row = fetch_games.backfill_from_cached_details(
+        {"appid": 1, "metacritic_score": 70}, {"metacritic": {"score": 90}}
+    )
+    assert row["metacritic_score"] == 70
+    assert fetch_games.backfill_from_cached_details({"appid": 1}, None) == {"appid": 1}
+
+
+def test_steam_client_cached_app_details_is_offline(tmp_path: Path) -> None:
+    from clients.steam_client import SteamClient
+
+    client = SteamClient("k", "s", cache_dir=tmp_path)
+    assert client.cached_app_details(620) is None
+    client._write_cache("appdetails", "620", {"success": True, "data": {"name": "Portal 2"}})
+    client._write_cache("appdetails", "621", {"success": False, "data": None})
+    with patch("clients.steam_client.requests.get") as get:
+        assert client.cached_app_details(620) == {"name": "Portal 2"}
+        assert client.cached_app_details(621) is None
+    get.assert_not_called()
+
+
 def test_main_survives_store_error_with_cached_catalog(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

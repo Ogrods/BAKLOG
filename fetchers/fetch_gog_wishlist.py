@@ -27,6 +27,7 @@ from clients.hltb_client import HltbClient
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
+    carry_enrichment_from_catalog,
     configure_stdout,
     load_existing_games,
     refuse_drift_result,
@@ -317,6 +318,7 @@ def main() -> int:
         rows.append(_build_row(gog_id, product, price_doc, hltb_data))
         stats.ok += 1
 
+    rows = carry_enrichment_from_catalog(rows, GAMES_WISHLIST_GOG_JSON)
     payload = {
         "fetched_at": datetime.now(UTC).isoformat(),
         "store": "wishlist_gog",

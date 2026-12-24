@@ -9628,6 +9628,13 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
 .table-hide-steam col.col-steam {
   width: 0;
 }
+.col-steam .score-src-mc {
+  font-size: 0.65em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgb(148 163 184);
+  vertical-align: super;
+}
 .table-hide-mc .col-mc {
   display: none;
 }

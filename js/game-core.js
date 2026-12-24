@@ -12,13 +12,14 @@ import { COOP_NAME_OVERRIDES } from './coop-overrides.js';
 import { formatMoney, displayCurrency } from './currency.js';
 import { storeLogoHtml, storeLetter } from './store-logos.js';
 import { affiliateUrl } from './affiliate.js';
+import { MIN_REVIEW_COUNT, mcOffsetFor, scoreInfo, scoreValue, steamScore } from './score.js';
 export { isJunkEntry, shouldAutoHideByTitle, JUNK_NAMES } from './library-noise.js';
 export { storeLetter };
 
 // === Constants & config ===
 export const STORE_PRIORITY = ["steam", "psn", "gog", "epic", "amazon", "nintendo", "itch", "xbox", "battlenet", "ubisoft", "humble", "ea", "other", "manual"];
 
-const MIN_REVIEW_COUNT = 50;
+export { MIN_REVIEW_COUNT };
 
 const RELEASE_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -237,7 +238,9 @@ export function isCleanupCandidate(g) {
   const explicitBacklog = hasPersonalEntry(g) && p.status === "backlog";
   const norm = normalizeNameForDedup(g.name);
   const played = combinedPlaytime(g) > 0 || !!(norm && state.playedTitleNorms?.has(norm));
-  const rating = ratingValue(g);
+  // A low score from a handful of reviews is not enough to suggest dropping a game.
+  const score = scoreInfoFor(g);
+  const rating = score.credible ? score.value : 0;
   const releaseMs = parseReleaseForSort(g.release_date);
   return isCleanupCandidateFromParts({ explicitBacklog, played, rating, releaseMs });
 }
@@ -603,26 +606,77 @@ export function hltbClearByYearsTitle(years, backlogHrs, games) {
   return 'Backlog HLTB main hours ÷ (2 hours × 365 days)';
 }
 
+/** Score options for the active library: Metacritic fallback pref + calibration offset. */
+export function scoreOptions() {
+  return {
+    mcFallback: state.prefs?.mcScoreFallback !== false,
+    mcOffset: mcOffsetFor(state.allGames),
+  };
+}
+
+/** Full score record (value, source, credibility) using the active options. */
+export function scoreInfoFor(g) {
+  return scoreInfo(g, scoreOptions());
+}
+
+/** Review score used for ranking and thresholds; 0 when unknown. Includes the Metacritic fallback. */
 export function ratingValue(g) {
-  return g.steam_review_percent ?? 0;
+  return scoreValue(g, scoreOptions());
 }
 
+/** Steam review % only (no fallback); 0 when unknown. For Steam-vs-critic comparisons. */
+export function steamRatingValue(g) {
+  return steamScore(g) ?? 0;
+}
+
+/** True when the score is trustworthy: Steam with enough reviews, or a Metacritic fallback. */
 export function hasEnoughReviews(g) {
-  const pct = g.steam_review_percent;
-  if (pct != null && pct > 0) return (g.steam_review_count || 0) >= MIN_REVIEW_COUNT;
-  return false;
+  return scoreInfoFor(g).credible;
 }
 
+/** Review score ÷ log2(HLTB hours + 2); null when the game has no score. */
 export function priorityScore(g) {
-  const review = ratingValue(g);
+  const review = scoreInfoFor(g).value;
+  if (review == null) return null;
   const h = hltbMain(g) || 20;
   return review / Math.log2(h + 2);
 }
 
+/** Tooltip for the Steam % cell, naming the score source and review count. */
+export function reviewScoreTitle(g) {
+  const s = scoreInfoFor(g);
+  if (s.source === 'steam') {
+    const n = s.count ? ` (${s.count.toLocaleString()} reviews)` : '';
+    const thin = s.credible ? '' : ` - fewer than ${MIN_REVIEW_COUNT} reviews, so deals and cleanup ignore it`;
+    return `Steam review: ${s.raw}%${n}${thin}`;
+  }
+  if (s.source === 'mc') {
+    const off = s.value - s.raw;
+    const adj = off ? `. Ranked as ${s.value}% (this library's average Steam vs Metacritic gap is ${off > 0 ? '+' : ''}${off})` : '';
+    return `Metacritic ${s.raw} (no Steam score)${adj}`;
+  }
+  return 'No review score';
+}
+
+/** Plain-text score label for titles and chips. */
+export function reviewScoreLabel(g) {
+  const s = scoreInfoFor(g);
+  if (s.source === 'steam') return `${s.raw}%`;
+  if (s.source === 'mc') return `${s.raw} MC`;
+  return ' - ';
+}
+
+/** Steam % cell body: Steam %, raw Metacritic with an MC marker, or " - ". */
+export function reviewScoreCellHtml(g) {
+  const s = scoreInfoFor(g);
+  if (s.source === 'steam') return `${s.raw}%`;
+  if (s.source === 'mc') return `${s.raw} <span class="score-src-mc">MC</span>`;
+  return ' - ';
+}
+
 export function isHiddenGem(g) {
   const p = getPersonal(g);
-  const rating = g.steam_review_percent ?? 0;
-  return rating >= 90 && (g.playtime_minutes || 0) === 0 && p.status === "backlog";
+  return steamRatingValue(g) >= 90 && combinedPlaytime(g) === 0 && p.status === "backlog";
 }
 
 export function earlyAccessRibbonHtml(g, { label = "EARLY ACCESS" } = {}) {

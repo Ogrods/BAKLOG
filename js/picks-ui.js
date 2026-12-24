@@ -4,6 +4,8 @@ import {
   gameKey,
   normalizeGame,
   ratingValue,
+  reviewScoreCellHtml,
+  reviewScoreLabel,
   hltbMain,
   hasEnoughReviews,
   isHiddenGem,
@@ -38,7 +40,7 @@ export function pickCardHtml(g, opts = {}) {
   const key = gameKey(g);
   const headerFallback = coverFallbackFor(g);
   const cover = libraryCoverFor(g);
-  const rating = g.steam_review_percent != null ? `${g.steam_review_percent}%` : " - ";
+  const rating = reviewScoreLabel(g);
   const h = hltbMain(g);
   const store = normalizeGame(g).store;
   const dragHandle = opts.reorderable
@@ -74,7 +76,7 @@ export function dealCardHtml(g) {
     ? `<span class="deal-flag-low" title="${d.lowKind === "year" ? "1-year low" : "All-time low"}">★ ${d.lowKind === "year" ? "1yr" : "low"}</span>`
     : "";
   const dropFlag = dealDroppedBadgeHtml(g);
-  const rating = g.steam_review_percent != null ? `${g.steam_review_percent}%` : "";
+  const rating = g.steam_review_percent != null || g.metacritic_score != null ? reviewScoreCellHtml(g) : "";
   const ownedTxt = isOwnedByTitle(g.name) ? '<span class="text-amber-400/80 shrink-0">own</span>' : "";
   const shop = d && d.shop ? d.shop : "";
   const wishlistTarget = g.wishlist_store || g.store_target || (g.manual ? "manual" : "steam");

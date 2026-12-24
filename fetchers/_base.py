@@ -538,6 +538,8 @@ ENRICHMENT_FIELDS = (
     "controller_support",
     "early_access",
     "acquired_at",
+    "steam_appid",
+    "steam_reviews_fetched_at",
 )
 
 # Pricing legitimately drops to 0/empty (free game, sale ends) — allow overwrite.
@@ -575,6 +577,24 @@ def carry_enrichment(winner: dict, loser: dict | None) -> dict:
         ):
             out[key] = lose_val
     return out
+
+
+def carry_enrichment_from_catalog(
+    rows: list[dict[str, Any]],
+    path: Path,
+    *,
+    key_fn: RowKeyFn = row_key_by_id,
+) -> list[dict[str, Any]]:
+    """Keep enricher-written fields across a fetcher that rebuilds rows from scratch."""
+    try:
+        prior = json.loads(catalog_file(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return rows
+    prior_rows = prior.get("games") if isinstance(prior, dict) else None
+    if not isinstance(prior_rows, list):
+        return rows
+    by_key = {key_fn(r): r for r in prior_rows if isinstance(r, dict)}
+    return [carry_enrichment(r, by_key.get(key_fn(r))) for r in rows]
 
 
 def merge_cached_row(

@@ -65,7 +65,7 @@ crontab -e
 
 | Script | Purpose |
 |--------|---------|
-| `enrich_steam_reviews.py` | Backfill Steam review % on non-Steam rows via Steam store search |
+| `enrich_steam_reviews.py` | Backfill Steam review % on non-Steam library and wishlist rows via Steam store search. Each run also refreshes up to 150 scores older than 30 days |
 | `enrich_cross_store_images.py` | Backfill `header_image` / `library_image` from the Steam CDN for non-Steam rows |
 | `enrich_hltb.py` | Backfill HLTB hours on any `games_*.json` row missing them |
 | `enrich_protondb.py` | Backfill ProtonDB Linux / Steam Deck compatibility tiers on Steam-matched rows; no API key |

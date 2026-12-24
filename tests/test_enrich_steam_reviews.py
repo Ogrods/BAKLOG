@@ -21,3 +21,26 @@ from shared.steam_match import close_enough_title, normalize_title
 )
 def test_close_enough_title_sequel_guard(target: str, candidate: str, expected: bool) -> None:
     assert close_enough_title(normalize_title(target), normalize_title(candidate)) is expected
+
+
+def test_search_appid_retries_cleaned_title(monkeypatch: pytest.MonkeyPatch) -> None:
+    from enrichers import enrich_steam_reviews as esr
+
+    calls: list[str] = []
+
+    def fake_search(term: str) -> int | None:
+        calls.append(term)
+        return 205100 if term == "Dishonored" else None
+
+    monkeypatch.setattr(esr, "steam_search", fake_search)
+    assert esr.search_appid("Dishonored - Definitive Edition") == (205100, 2)
+    assert calls == ["Dishonored - Definitive Edition", "Dishonored"]
+
+
+def test_search_appid_skips_retry_for_plain_titles(monkeypatch: pytest.MonkeyPatch) -> None:
+    from enrichers import enrich_steam_reviews as esr
+
+    calls: list[str] = []
+    monkeypatch.setattr(esr, "steam_search", lambda term: calls.append(term))
+    assert esr.search_appid("Hollow Knight") == (None, 1)
+    assert calls == ["Hollow Knight"]

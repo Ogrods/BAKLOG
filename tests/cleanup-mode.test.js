@@ -18,6 +18,7 @@ const baseGame = {
   name: 'Test Game',
   playtime_minutes: 0,
   steam_review_percent: 50,
+  steam_review_count: 100,
   release_date: OLD_RELEASE,
   hltb_main_hours: 10,
 };

@@ -73,7 +73,7 @@ export function syncCoopFilterSegmented() {
 export function loadPrefs() {
   const fallback = {
     picksTab: "topRated", libraryPicksTab: "topRated", itchPicksTab: "topRated", picksCollapsed: false,
-    columns: {}, rowHeroBackdrop: true, genreFilters: [], genreFilterMode: "OR", quickWinMaxHours: 15,
+    columns: {}, rowHeroBackdrop: true, mcScoreFallback: true, genreFilters: [], genreFilterMode: "OR", quickWinMaxHours: 15,
     metricsDisabled: [],
     storeFilter: "", wishlistStoreFilter: "", releaseYearFilter: "",
     viewPicksLimits: normalizeViewPicksLimits({}),

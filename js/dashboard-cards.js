@@ -260,6 +260,7 @@ export function renderDashboardPicksVersus(games) {
     .filter(g => getPersonal(g).status === "backlog"
       && (hltbMain(g) || 999) <= fastMax
       && ratingValue(g) >= 80
+      && hasEnoughReviews(g)
       && hasCover(g))
     .sort((a, b) => {
       const ha = hltbMain(a) || 999;

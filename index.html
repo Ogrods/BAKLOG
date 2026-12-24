@@ -2056,7 +2056,7 @@
                   <th
                     data-sort="steam_review_percent"
                     class="col-steam p-2 text-right"
-                    title="Click to sort; click again to reverse"
+                    title="Steam review %. When a game has no Steam score, Metacritic can stand in (shown with an MC marker). Click to sort; click again to reverse"
                   >
                     Steam %
                   </th>
@@ -2659,6 +2659,14 @@
                 title="Show landscape art on the focused row, fading in from the right"
               />
               Active-row art
+            </label>
+            <label class="flex items-center gap-2 text-xs text-slate-300">
+              <input
+                id="mcScoreFallback"
+                type="checkbox"
+                title="When a game has no Steam score, use its Metacritic score for sorting, filters, picks, and deals. The cell shows the raw Metacritic number with an MC marker."
+              />
+              Metacritic fallback
             </label>
           </div>
         </details>

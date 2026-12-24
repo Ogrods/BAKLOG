@@ -26,6 +26,7 @@ import {
   gameKey,
   normalizeGame,
   ratingValue,
+  steamRatingValue,
   hltbMain,
   chipStatusKey,
   priorityScore,
@@ -874,8 +875,8 @@ export function renderSummary() {
     const backlog = itchGames.filter(g => getPersonal(g).status === "backlog" && (!hideNonGames || itchIsGame(g)));
     const totalHltb = backlog.reduce((s, g) => s + (hltbMain(g) || 0), 0);
     const backlogHltbTitle = hltbBacklogHoursTitle(totalHltb, backlog, 'Sum of HLTB main hours on itch backlog');
-    const rated = itchGames.filter(g => ratingValue(g) > 0 && (!hideNonGames || itchIsGame(g)));
-    const avg = rated.length ? (rated.reduce((s, g) => s + ratingValue(g), 0) / rated.length).toFixed(0) : " - ";
+    const rated = itchGames.filter(g => steamRatingValue(g) > 0 && (!hideNonGames || itchIsGame(g)));
+    const avg = rated.length ? (rated.reduce((s, g) => s + steamRatingValue(g), 0) / rated.length).toFixed(0) : " - ";
     const fetched = state.libraryMeta.itch?.fetched_at ? new Date(state.libraryMeta.itch.fetched_at).toLocaleString() : "";
     const countLabel = hideNonGames && gamesOnly !== total
       ? `${gamesOnly} of ${total}`

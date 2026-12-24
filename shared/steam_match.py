@@ -92,6 +92,60 @@ def close_enough_title(target: str, candidate: str) -> bool:
     return len(suffix.split()) <= 2
 
 
+# Non-Steam wishlist catalogs that Steam review/tag enrichers also cover.
+# games_wishlist.json (Steam) gets reviews from fetch_wishlist directly.
+WISHLIST_STORE_FILES: tuple[tuple[str, str, None], ...] = tuple(
+    (f"games_wishlist_{s}.json", f"wishlist_{s}", None)
+    for s in ("epic", "gog", "humble", "nintendo", "psn", "ubisoft", "xbox")
+)
+
+
+def steam_map_key(store: str, row: dict) -> str:
+    """Key into steam_review_map.json; wishlist rows use the dashboard's wishlist:<id> key."""
+    if store.startswith("wishlist_"):
+        return f"wishlist:{row.get('id')}"
+    return f"{store}:{row.get('id')}"
+
+
+# Store-listing decorations that make Steam storesearch return nothing for a
+# title Steam does sell. Remastered / Director's Cut are left alone: Steam
+# usually lists those as separate apps with their own reviews.
+_SEARCH_SUFFIXES = (
+    re.compile(r"\s+trophies$", re.IGNORECASE),
+    re.compile(r"\s*[\(\[][^\)\]]*[\)\]]$"),
+    re.compile(
+        r"\s*[-:]?\s*(?:for\s+)?(?:nintendo\s+switch(?:\s+2)?|ps[45]|playstation\s*[45]"
+        r"|xbox(?:\s+one|\s+series\s+x\|s|\s+series)?)(?:\s+(?:edition|version))?$",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\s*[-:]?\s*(?:goty|game\s+of\s+the\s+year)(?:\s+edition)?$", re.IGNORECASE),
+    re.compile(r"\s*[-:]?\s*digital\s+deluxe(?:\s+edition)?$", re.IGNORECASE),
+    # One word only: "Chaosbane Slayer Edition" must keep "Chaosbane".
+    re.compile(r"\s*[-:]?\s*(?:[\w'\u2019]+\s+)?edition$", re.IGNORECASE),
+)
+
+
+def search_title_variants(name: str) -> list[str]:
+    """Cleaner Steam search terms to try when the raw store title finds nothing.
+
+    Returns [] when cleaning would not change the title, so callers only spend
+    an extra store search on titles that carry edition/platform decorations.
+    """
+    raw = re.sub(r"\s+", " ", str(name or "")).strip()
+    s = re.sub(r"[\u2122\u00ae\u00a9]", "", raw).strip()
+    changed = True
+    while changed and s:
+        changed = False
+        for pat in _SEARCH_SUFFIXES:
+            nxt = pat.sub("", s).strip(" -:")
+            if nxt != s and nxt:
+                s = nxt
+                changed = True
+    if not s or s.casefold() == raw.casefold():
+        return []
+    return [s]
+
+
 def pick_appid(items: list[dict], name: str) -> int | None:
     """Pick the most likely Steam appid from storesearch items (no network)."""
     if not items:

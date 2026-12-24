@@ -27,6 +27,7 @@ from clients.psn_client import PsnAuthError, PsnClient, PsnWishlistEntry
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
+    carry_enrichment_from_catalog,
     catalog_file,
     configure_stdout,
     refuse_drift_result,
@@ -186,6 +187,7 @@ def main() -> int:
                     print(f"  HLTB warning: {exc}")
         rows.append(_build_row(entry, hltb))
 
+    rows = carry_enrichment_from_catalog(rows, GAMES_WISHLIST_PSN_JSON)
     payload = {
         "fetched_at": datetime.now(UTC).isoformat(),
         "store": "wishlist_psn",

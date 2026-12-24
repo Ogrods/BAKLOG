@@ -73,6 +73,27 @@ const GAMES = [
     store: 'wishlist', id: 10, name: 'Year Low Deal',
     steam_review_percent: 91,
   },
+  // Score-model branches: Metacritic-only fallback, thin vs credible low scores.
+  {
+    store: 'gog', id: 11, name: 'Console Port',
+    metacritic_score: 85, hltb_main_hours: 10, release_date: '2010-03-01', playtime_minutes: 0,
+  },
+  {
+    store: 'steam', id: 12, name: 'Thin Reviews',
+    steam_review_percent: 40, steam_review_count: 12, release_date: '2012-01-01', playtime_minutes: 0,
+  },
+  {
+    store: 'steam', id: 13, name: 'Panned',
+    steam_review_percent: 45, steam_review_count: 500, release_date: '2012-01-01', playtime_minutes: 0,
+  },
+  {
+    store: 'wishlist', id: 14, name: 'MC Deal',
+    metacritic_score: 84,
+  },
+  {
+    store: 'wishlist', id: 15, name: 'Credible Steal',
+    steam_review_percent: 90, steam_review_count: 2000,
+  },
 ];
 
 const ITAD = {
@@ -81,12 +102,17 @@ const ITAD = {
   'wishlist:3': { price: 9.99, cut: 50, is_historical_low_year: true },
   'wishlist:10': { price: 5.0, cut: 75, is_historical_low: false, is_historical_low_year: true },
   'steam:9': { price: 14.0, cut: 10 },
+  'wishlist:14': { price: 7.0, cut: 60, is_historical_low: true },
+  'wishlist:15': { price: 6.0, cut: 70, is_historical_low: true },
 };
 
 const PERSONAL = {
   'steam:1': { status: 'backlog' },
   'steam:2': { status: 'finished' },
   'wishlist:3': { status: 'backlog', hltb_override: 8 },
+  'gog:11': { status: 'backlog' },
+  'steam:12': { status: 'backlog' },
+  'steam:13': { status: 'backlog' },
 };
 
 function setupState() {
@@ -100,6 +126,7 @@ function setupState() {
   state.playedTitleNorms = new Set();
   state.ownedNormNames = new Set([coreCanon.normalizeNameForDedup('Wishlisted Gem')]);
   state.libraryMeta = { itad: { currency: 'USD' } };
+  state.allGames = GAMES;
   state.prefs = {
     dealOnSaleOnly: false,
     dealHistoricalLowOnly: false,
@@ -119,8 +146,11 @@ function tqCtx() {
     prefs: state.prefs,
     combinedPlaytime: new Map(),
     playedTitleNorms: state.playedTitleNorms,
+    scoreOpts: tq.scoreOptionsFromState(state),
   };
 }
+
+const MC_PREF_CASES = [undefined, true, false];
 
 beforeEach(setupState);
 
@@ -131,9 +161,13 @@ describe('game-core primitive parity', () => {
     }
   });
 
-  it('ratingValue matches', () => {
-    for (const g of GAMES) {
-      expect(tq.ratingValue(g)).toBe(coreCanon.ratingValue(g));
+  it('ratingValue matches with and without the Metacritic fallback', () => {
+    for (const mcScoreFallback of MC_PREF_CASES) {
+      state.prefs = { ...state.prefs, mcScoreFallback };
+      const ctx = tqCtx();
+      for (const g of GAMES) {
+        expect(tq.ratingValue(g, ctx.scoreOpts)).toBe(coreCanon.ratingValue(g));
+      }
     }
   });
 
@@ -149,11 +183,15 @@ describe('game-core primitive parity', () => {
     }
   });
 
-  it('priorityScore matches', () => {
-    const ctx = tqCtx();
-    for (const g of GAMES) {
-      expect(tq.priorityScore(ctx, g)).toBe(coreCanon.priorityScore(g));
+  it('priorityScore matches (null when unscored)', () => {
+    for (const mcScoreFallback of MC_PREF_CASES) {
+      state.prefs = { ...state.prefs, mcScoreFallback };
+      const ctx = tqCtx();
+      for (const g of GAMES) {
+        expect(tq.priorityScore(ctx, g)).toBe(coreCanon.priorityScore(g));
+      }
     }
+    expect(coreCanon.priorityScore(GAMES.find(g => g.id === 4))).toBeNull();
   });
 
   it('itchIsGame matches', () => {
@@ -167,6 +205,61 @@ describe('game-core primitive parity', () => {
     for (const g of GAMES) {
       expect(tq.isCleanupCandidate(ctx, g)).toBe(coreCanon.isCleanupCandidate(g));
     }
+  });
+
+  it('cleanup ignores low scores from too few reviews', () => {
+    const ctx = tqCtx();
+    expect(tq.isCleanupCandidate(ctx, GAMES.find(g => g.id === 12))).toBe(false);
+    expect(tq.isCleanupCandidate(ctx, GAMES.find(g => g.id === 13))).toBe(true);
+  });
+});
+
+describe('score sort parity', () => {
+  function sortedIds(sortKey, sortDir = -1) {
+    const ctx = {
+      ...tqCtx(),
+      view: 'library',
+      prefs: { ...state.prefs, coopFilterMode: 'off' },
+      params: { q: '', status: '', unplayed: false, earlyAccess: false, minRating: 0, maxHours: 9999 },
+      hiddenKeys: new Set(),
+      cleanupModeActive: false,
+      sortKey,
+      sortDir,
+    };
+    const lib = GAMES.filter(g => g.store === 'gog' || g.store === 'steam');
+    return tq.queryGames({ source: lib, ctx }).map(g => g.id);
+  }
+
+  it('Steam % sort ranks the Metacritic fallback and puts unscored rows last', () => {
+    const ids = sortedIds('steam_review_percent');
+    expect(ids.indexOf(11)).toBeLessThan(ids.indexOf(9));
+    expect(ids.indexOf(11)).toBeGreaterThan(ids.indexOf(1));
+    expect(ids[ids.length - 1]).toBe(4);
+    expect(sortedIds('steam_review_percent', 1).at(-1)).toBe(4);
+  });
+
+  it('pref off leaves Metacritic-only rows unscored', () => {
+    state.prefs = { ...state.prefs, mcScoreFallback: false };
+    const ids = sortedIds('steam_review_percent');
+    expect(ids.slice(-2).sort()).toEqual([11, 4].sort());
+  });
+
+  it('priority sort puts unscored rows last in both directions', () => {
+    expect(sortedIds('priority_score').at(-1)).toBe(4);
+    expect(sortedIds('priority_score', 1).at(-1)).toBe(4);
+  });
+});
+
+describe('steal-deal credibility parity', () => {
+  it('isStealDeal agrees and needs a credible score', () => {
+    const ctx = tqCtx();
+    for (const g of GAMES) {
+      expect(tq.isStealDealCtx(ctx, g)).toBe(dealsCanon.isStealDeal(g));
+    }
+    // 91% with no review count is not enough; a Metacritic fallback or 2000 reviews is.
+    expect(dealsCanon.isStealDeal(GAMES.find(g => g.id === 10))).toBe(false);
+    expect(dealsCanon.isStealDeal(GAMES.find(g => g.id === 14))).toBe(true);
+    expect(dealsCanon.isStealDeal(GAMES.find(g => g.id === 15))).toBe(true);
   });
 });
 

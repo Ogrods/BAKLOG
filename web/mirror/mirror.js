@@ -165,6 +165,11 @@ function formatPercent(value) {
   return `${Math.round(Number(value))}%`;
 }
 
+function mirrorScoreLabel(row) {
+  if (row?.scoreSource === 'mc' && row.metacritic != null) return `${row.metacritic} MC`;
+  return formatPercent(row?.steamPercent);
+}
+
 function formatScore(value) {
   if (value == null || !Number.isFinite(Number(value))) return ' - ';
   return String(Math.round(Number(value)));
@@ -216,7 +221,7 @@ function statsCellHtml(row) {
     statsChipHtml('Status', `<span class="${statusClass(row.status)}">${escapeHtml(row.statusLabel)}</span>`),
     statsChipHtml('Played', escapeHtml(formatHours(row.playtimeHours))),
     statsChipHtml('HLTB', escapeHtml(formatHltb(row))),
-    statsChipHtml('Steam %', escapeHtml(formatPercent(row.steamPercent))),
+    statsChipHtml('Steam %', escapeHtml(mirrorScoreLabel(row))),
     statsChipHtml('MC', escapeHtml(formatScore(row.metacritic))),
     statsChipHtml('Price', escapeHtml(row.priceLabel || ' - ')),
     statsChipHtml('Released', escapeHtml(row.released || ' - ')),
@@ -232,7 +237,7 @@ function rowHtml(row, index) {
         <td data-label="Status"><span class="${statusClass(row.status)}">${escapeHtml(row.statusLabel)}</span></td>
         <td class="col-num" data-label="Played">${formatHours(row.playtimeHours)}</td>
         <td class="col-num" data-label="HLTB">${formatHltb(row)}</td>
-        <td class="col-num col-steam" data-label="Steam %">${formatPercent(row.steamPercent)}</td>
+        <td class="col-num col-steam" data-label="Steam %">${escapeHtml(mirrorScoreLabel(row))}</td>
         <td class="col-num col-mc" data-label="MC">${formatScore(row.metacritic)}</td>
         <td class="col-num col-price" data-label="Price">${escapeHtml(row.priceLabel || ' - ')}</td>
         <td class="col-date col-released" data-label="Released">${escapeHtml(row.released || ' - ')}</td>

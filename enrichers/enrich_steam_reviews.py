@@ -5,7 +5,8 @@ search Steam's store for a matching title, then pull the review summary. Saves
 a small mapping file so repeat runs are fast. Pass --retry-misses to re-attempt
 rows previously cached as having no Steam app match (appid 0).
 
-Covered stores: gog, epic, psn, amazon, xbox, battlenet, ubisoft, nintendo, humble, itch.
+Covered stores: gog, epic, psn, amazon, xbox, battlenet, ubisoft, nintendo, humble, itch,
+ea, plus the non-Steam wishlists (games_wishlist_<store>.json).
 
 itch.io: only videogame rows per itch_game.itch_is_videogame (skips tools, assets, etc.).
 """
@@ -24,9 +25,15 @@ from clients.itch_game import itch_is_videogame as _itch_is_videogame
 from clients.steam_client import SteamClient
 from fetchers._base import catalog_file, configure_stdout, write_catalog_text
 from fetchers._progress import HeartbeatTimer, RunStats, started
-from shared.profile_paths import cache_json_path
+from shared.profile_paths import cache_json_path, personal_path
+from shared.review_freshness import REFRESH_BATCH, apply_review_summary, stalest_rows
 from shared.safe_write import safe_write_text
-from shared.steam_match import pick_appid
+from shared.steam_match import (
+    WISHLIST_STORE_FILES,
+    pick_appid,
+    search_title_variants,
+    steam_map_key,
+)
 
 
 def mapping_file() -> Path:
@@ -47,16 +54,48 @@ STORE_FILES: list[tuple[str, str, Callable[[dict], bool] | None]] = [
     ("games_humble.json", "humble", None),
     ("games_itch.json", "itch", _itch_is_videogame),
     ("games_ea.json", "ea", None),
+    *WISHLIST_STORE_FILES,
 ]
 
 
-def _humble_steam_appid(g: dict) -> int | None:
-    """Steam app id embedded by fetch_humble (skips store search when present)."""
-    raw = g.get("humble_steam_app_id") or g.get("steam_app_id")
+def load_steam_match_overrides() -> dict[str, int | str]:
+    """Per-game Steam match overrides from data/personal.json."""
+    path = personal_path()
+    if not path.exists():
+        return {}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    personal = doc.get("personal") if isinstance(doc, dict) else None
+    if not isinstance(personal, dict):
+        return {}
+    out: dict[str, int | str] = {}
+    for key, rec in personal.items():
+        if not isinstance(rec, dict):
+            continue
+        raw = rec.get("steam_match_override")
+        if raw in (None, ""):
+            continue
+        if raw == "none" or raw == 0 or raw == "0":
+            out[str(key)] = "none"
+            continue
+        try:
+            appid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if appid > 0:
+            out[str(key)] = appid
+    return out
+
+
+def _row_steam_appid(g: dict) -> int | None:
+    """Steam app id a store fetcher already embedded (skips store search when present)."""
+    raw = g.get("humble_steam_app_id") or g.get("steam_app_id") or g.get("steam_appid")
     if raw is None or raw == "":
         return None
     try:
-        return int(raw)
+        return int(raw) or None
     except (TypeError, ValueError):
         return None
 
@@ -104,6 +143,20 @@ def steam_search(name: str) -> int | None:
     return pick_appid(items, name)
 
 
+def search_appid(name: str) -> tuple[int | None, int]:
+    """Search the raw title, then cleaned variants. Returns (appid, searches made)."""
+    appid = steam_search(name)
+    searches = 1
+    if appid:
+        return appid, searches
+    for term in search_title_variants(name):
+        appid = steam_search(term)
+        searches += 1
+        if appid:
+            return appid, searches
+    return None, searches
+
+
 def steam_appids_by_id() -> set[int]:
     try:
         data = json.loads(catalog_file(Path("games_steam.json")).read_text(encoding="utf-8"))
@@ -119,9 +172,9 @@ def main() -> int:
     parser.add_argument(
         "--stores",
         nargs="+",
-        choices=["gog", "epic", "psn", "amazon", "xbox", "battlenet", "ubisoft", "nintendo", "humble", "itch"],
+        choices=[row[1] for row in STORE_FILES],
         metavar="STORE",
-        help="Only process these stores (default: all). Example: --stores nintendo",
+        help="Only process these stores (default: all). Example: --stores nintendo wishlist_psn",
     )
     parser.add_argument(
         "--retry-misses",
@@ -136,9 +189,20 @@ def main() -> int:
             "but steam_review_percent is still null (skips store search)."
         ),
     )
+    parser.add_argument(
+        "--refresh-stale",
+        type=int,
+        default=REFRESH_BATCH,
+        metavar="N",
+        help=(
+            "Also re-fetch up to N scored rows whose review data is older than 30 days, "
+            f"oldest first (default {REFRESH_BATCH}; 0 disables)."
+        ),
+    )
     args = parser.parse_args()
     configure_stdout()
     t0 = started("enrich_steam_reviews")
+    stale_budget = max(0, args.refresh_stale)
     stats = RunStats()
 
     store_files = STORE_FILES
@@ -156,6 +220,7 @@ def main() -> int:
         )
     steam = SteamClient(api_key=api_key, steam_id=steam_id)
     mapping = load_mapping()
+    overrides = load_steam_match_overrides()
     owned_ids = steam_appids_by_id()
     hb = HeartbeatTimer(45.0)
 
@@ -175,7 +240,22 @@ def main() -> int:
             hb.tick_progress(i, len(games), f"reviews {filename}", f"{updated} updated")
             if row_filter is not None and not row_filter(g):
                 continue
-            key = f"{store}:{g['id']}"
+            key = steam_map_key(store, g)
+            override = overrides.get(key)
+            if override == "none":
+                if g.get("steam_review_percent") is not None or g.get("steam_appid"):
+                    g["steam_review_percent"] = None
+                    g["steam_review_count"] = None
+                    g["steam_review_desc"] = None
+                    g["steam_appid"] = None
+                    updated += 1
+                    stats.ok += 1
+                mapping[key] = 0
+                continue
+            if isinstance(override, int):
+                mapping[key] = override
+                if g.get("steam_appid") != override:
+                    g["steam_review_percent"] = None
             # Rows that already have reviews still need steam_appid for Steam capsules.
             if g.get("steam_review_percent") is not None:
                 if not g.get("steam_appid"):
@@ -197,17 +277,18 @@ def main() -> int:
                 cached_appid = None
             appid: int | None = cached_appid
 
+            if isinstance(override, int):
+                appid = override
             if appid is None:
                 if args.refresh_empty:
                     continue
-                if store == "humble":
-                    direct = _humble_steam_appid(g)
-                    if direct:
-                        appid = direct
-                        mapping[key] = direct
+                direct = _row_steam_appid(g)
+                if direct:
+                    appid = direct
+                    mapping[key] = direct
                 if appid is None:
-                    appid = steam_search(g["name"])
-                    searched += 1
+                    appid, n_searches = search_appid(g["name"])
+                    searched += n_searches
                     mapping[key] = appid if appid else 0
                 if searched % 10 == 0:
                     save_mapping(mapping)
@@ -226,12 +307,9 @@ def main() -> int:
             except Exception as e:
                 stats.warn(f"reviews error for {g['name']} ({appid}): {e}")
                 continue
-            if not reviews or reviews.get("percent_positive") is None:
+            if not apply_review_summary(g, reviews):
                 continue
             g["steam_appid"] = int(appid)
-            g["steam_review_percent"] = reviews["percent_positive"]
-            g["steam_review_count"] = reviews.get("total_reviews")
-            g["steam_review_desc"] = reviews.get("review_score_desc")
             updated += 1
             stats.ok += 1
             if updated % 25 == 0:
@@ -243,6 +321,21 @@ def main() -> int:
                 data["game_count"] = len(games)
                 write_catalog_text(rel, json.dumps(data, indent=2, ensure_ascii=False))
                 save_mapping(mapping)
+
+        refreshed = 0
+        if stale_budget > 0:
+            for g in stalest_rows(eligible, _row_steam_appid, limit=stale_budget):
+                stale_budget -= 1
+                hb.tick_progress(refreshed, len(eligible), f"refresh {filename}", g.get("name", "")[:40])
+                try:
+                    reviews = steam.get_review_summary(int(_row_steam_appid(g)))
+                except Exception as e:
+                    stats.warn(f"review refresh error for {g.get('name')}: {type(e).__name__}")
+                    continue
+                if apply_review_summary(g, reviews):
+                    refreshed += 1
+            if refreshed:
+                print(f"  refreshed {refreshed} stale review scores", flush=True)
 
         data["game_count"] = len(games)
         write_catalog_text(rel, json.dumps(data, indent=2, ensure_ascii=False))

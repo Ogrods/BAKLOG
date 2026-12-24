@@ -95,6 +95,52 @@ describe('mirror-merge', () => {
     expect(rows[0].lastPlayed).toBeTruthy();
   });
 
+  it('reads steam_review_percent and metacritic_score from real catalog rows', () => {
+    const rows = mergeMirrorLibrary(
+      [
+        {
+          path: 'games_steam.json',
+          doc: {
+            games: [
+              {
+                appid: 620,
+                id: 620,
+                name: 'Portal 2',
+                store: 'steam',
+                steam_review_percent: 98,
+                steam_review_count: 460011,
+                metacritic_score: 95,
+              },
+            ],
+          },
+        },
+      ],
+      {},
+    );
+    expect(rows[0].steamPercent).toBe(98);
+    expect(rows[0].steamReviewCount).toBe(460011);
+    expect(rows[0].metacritic).toBe(95);
+    expect(rows[0].scoreSource).toBe('steam');
+    expect(rows[0].displayScore).toBe(98);
+  });
+
+  it('uses Metacritic as the display score when Steam is missing', () => {
+    const rows = mergeMirrorLibrary(
+      [
+        {
+          path: 'games_gog.json',
+          doc: {
+            games: [{ id: 'x', name: 'Console Port', store: 'gog', metacritic_score: 85 }],
+          },
+        },
+      ],
+      {},
+    );
+    expect(rows[0].steamPercent).toBeNull();
+    expect(rows[0].scoreSource).toBe('mc');
+    expect(rows[0].displayScore).toBe(85);
+  });
+
   it('falls back to Steam header CDN for cover', () => {
     expect(mirrorCoverUrlFor({ store: 'steam', id: '570' })).toBe(
       'https://cdn.akamai.steamstatic.com/steam/apps/570/header.jpg',

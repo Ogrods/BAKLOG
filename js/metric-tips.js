@@ -242,7 +242,7 @@ export const METRIC_TIPS = {
   'Avg HLTB main': 'Average main-story HLTB hours across backlog games.',
   'Longest unplayed': 'Longest HLTB backlog game you have never played.',
   'Top deal': 'Wishlist item with the best deal score right now.',
-  'Average review': 'Mean review % across all rated library games.',
+  'Average review': 'Mean Steam review % across library games that have a Steam score.',
   'Newest add': 'Most recently added game by date.',
   'Hours per game': 'Total hours played ÷ number of games in library.',
   'Quick wins ready': 'Backlog games ≥75% rated with HLTB ≤ quick-win max hours.',

@@ -8,6 +8,8 @@ import {
   normalizeGame,
   normalizeNameForDedup,
   ratingValue,
+  scoreInfoFor,
+  reviewScoreCellHtml,
   hltbMain,
   coverFallbackFor,
   libraryCoverFor,
@@ -46,8 +48,8 @@ export function isStealDeal(g) {
   if (!d) return false;
   const cut = d.cut || 0;
   if (cut <= 0) return false;
-  const rating = ratingValue(g);
-  if (rating < 80) return false;
+  const score = scoreInfoFor(g);
+  if (!score.credible || score.value < 80) return false;
   return cut >= 50 || d.isHistoricalLow;
 }
 
@@ -60,7 +62,7 @@ export function wishlistGamesWithDeals(wl) {
 
 /** Tooltip on the Today's top deal label (deal score, not lowest price). */
 export const TOP_DEAL_LABEL_TOOLTIP =
-  'Picks the on-sale wishlist title with the highest deal score: discount %, plus bonuses for historical lows and strong Steam ratings, with a small penalty for prices above $30. Not always the cheapest price.';
+  'Picks the on-sale wishlist title with the highest deal score: discount %, plus bonuses for historical lows and strong review scores, with a small penalty for prices above $30. Not always the cheapest price.';
 
 export function syncDealFilterControls() {
   const onSaleEl = document.getElementById("dealOnSaleOnly");
@@ -114,7 +116,7 @@ export function dealHeroCardHtml(g) {
   const priceHtml = price != null
     ? `<span class="deal-hero-price">${formatDollar(price)}</span>${regular != null && regular > price ? `<span class="deal-hero-regular">${formatDollar(regular)}</span>` : ""}`
     : `<span class="deal-hero-price">${cut > 0 ? `${cut}% off` : "On sale"}</span>`;
-  const reviewPct = g.steam_review_percent != null ? `${g.steam_review_percent}%` : null;
+  const reviewPct = scoreInfoFor(g).source ? reviewScoreCellHtml(g) : null;
   const hltb = hltbMain(g);
   const hltbLabel = hltb != null && hltb > 0 ? `${hltb}h` : null;
   const genres = (g.genres || []).filter(x => !isPlatformToken(x) && !/^early access$/i.test(x)).slice(0, 2);

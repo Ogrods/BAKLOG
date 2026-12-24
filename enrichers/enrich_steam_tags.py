@@ -47,6 +47,7 @@ from fetchers._base import STEAM_CREDENTIALS_HINT, catalog_file, configure_stdou
 from fetchers._progress import HeartbeatTimer, RunStats, started
 from shared.profile_paths import cache_json_path
 from shared.safe_write import safe_write_text
+from shared.steam_match import WISHLIST_STORE_FILES, steam_map_key
 
 HEARTBEAT_EVERY = 25  # Steam API lookups between progress lines (avoids server stall-kill)
 
@@ -69,6 +70,7 @@ STORE_FILES: list[tuple[str, str, Callable[[dict], bool] | None]] = [
     ("games_ea.json", "ea", None),
     ("games_nintendo.json", "nintendo", None),
     ("games_itch.json", "itch", _itch_is_videogame),
+    *WISHLIST_STORE_FILES,
 ]
 
 
@@ -168,8 +170,7 @@ def main(argv: list[str] | None = None) -> int:
             hb.tick_progress(i, len(games), f"tags {filename}", f"{rows_updated} updated")
             if row_filter is not None and not row_filter(g):
                 continue
-            key = f"{store}:{g.get('id')}"
-            appid = mapping.get(key)
+            appid = mapping.get(steam_map_key(store, g))
             if not appid:  # None or 0 → no Steam match recorded
                 continue
             rows_with_appid += 1

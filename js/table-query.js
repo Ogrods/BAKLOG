@@ -11,6 +11,7 @@ import {
 // filter chips / dashboard genre breakdown. See tests/table-query-parity.test.js.
 import { gameMatchesGenreFilters } from './genres.js';
 import { visibleItchGames } from './connections-status.js';
+import { mcOffsetFor, scoreInfo, scoreValue } from './score.js';
 
 const HLTB_BUCKETS_QUERY = [
   { minExclusive: null, maxInclusive: 2 },
@@ -133,8 +134,17 @@ export function hltbMain(personal, g) {
   return g.hltb_main_hours;
 }
 
-export function ratingValue(g) {
-  return g.steam_review_percent ?? 0;
+/** Same contract as game-core ratingValue; `opts` comes from ctx.scoreOpts. */
+export function ratingValue(g, opts = {}) {
+  return scoreValue(g, opts);
+}
+
+/** Score options snapshot for a query (serializable for the worker). */
+export function scoreOptionsFromState(state) {
+  return {
+    mcFallback: state.prefs?.mcScoreFallback !== false,
+    mcOffset: mcOffsetFor(state.allGames),
+  };
 }
 
 export function parseReleaseForSort(d) {
@@ -228,7 +238,8 @@ export function isStealDealCtx(ctx, g) {
   if (!d) return false;
   const cut = d.cut || 0;
   if (cut <= 0) return false;
-  if (ratingValue(g) < 80) return false;
+  const score = scoreInfo(g, ctx.scoreOpts);
+  if (!score.credible || score.value < 80) return false;
   return cut >= 50 || d.isHistoricalLow;
 }
 
@@ -272,7 +283,8 @@ export function isCleanupCandidate(ctx, g) {
   const explicitBacklog = hasPersonalEntry(ctx.personal, g) && p.status === 'backlog';
   const norm = normalizeNameForDedup(g.name);
   const played = rowPlaytime(ctx, g) > 0 || !!(norm && ctx.playedTitleNorms?.has(norm));
-  const rating = ratingValue(g);
+  const score = scoreInfo(g, ctx.scoreOpts);
+  const rating = score.credible ? score.value : 0;
   const releaseMs = parseReleaseForSort(g.release_date);
   return isCleanupCandidateFromParts({ explicitBacklog, played, rating, releaseMs });
 }
@@ -284,7 +296,8 @@ export function itchIsGame(g) {
 }
 
 export function priorityScore(ctx, g) {
-  const review = ratingValue(g);
+  const review = scoreInfo(g, ctx.scoreOpts).value;
+  if (review == null) return null;
   const h = hltbMain(ctx.personal, g) || 20;
   return review / Math.log2(h + 2);
 }
@@ -352,7 +365,8 @@ function passesFilter(ctx, g) {
   if (params.earlyAccess && !isEarlyAccess(g)) return false;
   if (params.staleOnly && !g.stale) return false;
   if (!passesCoopFilter(g, resolveCoopFilterMode(prefs))) return false;
-  const rating = ratingValue(g);
+  // Not gated on review count: the filter compares against the score the row shows.
+  const rating = ratingValue(g, ctx.scoreOpts);
   if (params.minRating > 0 && rating < params.minRating) return false;
   const h = hltbMain(personal, g);
   if (params.maxHours < 200 && h != null && h > params.maxHours) return false;
@@ -376,6 +390,8 @@ function sortCompare(ctx, a, b) {
   switch (sortKey) {
     case 'status': va = pa.status; vb = pb.status; break;
     case 'priority_score': va = priorityScore(ctx, a); vb = priorityScore(ctx, b); break;
+    case 'steam_review_percent': va = scoreInfo(a, ctx.scoreOpts).value; vb = scoreInfo(b, ctx.scoreOpts).value; break;
+    case 'metacritic_score': va = a.metacritic_score || null; vb = b.metacritic_score || null; break;
     case 'last_played': va = a.last_played || 0; vb = b.last_played || 0; break;
     case 'release_date': va = parseReleaseForSort(a.release_date); vb = parseReleaseForSort(b.release_date); break;
     case 'hltb_main_hours': va = hltbMain(personal, a); vb = hltbMain(personal, b); break;
@@ -435,6 +451,7 @@ export function buildQueryContext(state, params) {
     combinedPlaytime: combinedPlaytimeLookup(state),
     playedTitleNorms: state.playedTitleNorms,
     customListFilterKeys: customListFilterKeysFromPrefs(state.prefs),
+    scoreOpts: scoreOptionsFromState(state),
   };
 }
 

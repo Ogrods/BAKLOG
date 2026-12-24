@@ -2,7 +2,7 @@
 // Pure functions; snapshot built once per dashboard render and reused.
 
 import { state } from './state.js';
-import { gameKey, hltbMain, ratingValue, combinedPlaytime, normalizeGame, firstPlayedAt, playSessionCount, parseLastPlayedMs } from './game-core.js';
+import { gameKey, hltbMain, ratingValue, steamRatingValue, scoreInfoFor, combinedPlaytime, normalizeGame, firstPlayedAt, playSessionCount, parseLastPlayedMs, MIN_REVIEW_COUNT } from './game-core.js';
 import { getPersonal } from './personal-storage.js';
 import { getDealInfo, computeWishlistWoba, isCleanupCandidate, parsePriceLike } from './deals.js';
 
@@ -11,7 +11,7 @@ const LIFE_EXPECTANCY_YRS = 80;
 const PLAYFUL_BASE_AGE = 30;
 import { gameGenresCanonical } from './genres.js';
 
-export const MIN_REVIEW_COUNT = 50;
+export { MIN_REVIEW_COUNT };
 
 /** @typedef {'quick'|'short'|'long'|'epic'|'unknown'} LengthTier */
 
@@ -51,6 +51,8 @@ export function lengthBases(tier) {
 }
 
 export function regressionWeight(g) {
+  // Metacritic only publishes after enough critics have reviewed the game.
+  if (scoreInfoFor(g).source === 'mc') return 1;
   const n = g.steam_review_count || 0;
   if (n <= 0) return 0;
   return Math.min(1, n / MIN_REVIEW_COUNT);
@@ -486,7 +488,7 @@ export function metacriticScore(g) {
 /** Player % minus Metacritic; positive = crowd rates higher than critics. */
 export function criticPlayerGap(g) {
   const mc = metacriticScore(g);
-  const steam = ratingValue(g);
+  const steam = steamRatingValue(g);
   if (mc == null || steam <= 0) return null;
   return steam - mc;
 }

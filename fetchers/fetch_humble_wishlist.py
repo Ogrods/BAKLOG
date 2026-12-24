@@ -33,6 +33,7 @@ from clients.hltb_client import HltbClient
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
+    carry_enrichment_from_catalog,
     catalog_file,
     configure_stdout,
     refuse_drift_result,
@@ -950,6 +951,7 @@ def main() -> int:
                     print(f"  HLTB warning: {exc}", flush=True)
         rows.append(_build_row(item, hltb))
 
+    rows = carry_enrichment_from_catalog(rows, GAMES_HUMBLE_WISHLIST_JSON)
     payload = {
         "fetched_at": datetime.now(UTC).isoformat(),
         "store": "wishlist_humble",

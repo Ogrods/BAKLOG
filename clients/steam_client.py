@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ import requests
 STORE_DELAY_SEC = 1.5
 # Lighter throttle for review summary fetches (storesearch uses SEARCH_DELAY_SEC).
 REVIEW_DELAY_SEC = 0.75
+# Review % and counts drift (patches, Early Access); re-fetch summaries older than this.
+REVIEW_CACHE_TTL_SEC = 30 * 24 * 3600
 _STORE_RETRY_BACKOFF = (2, 5, 10)
 _RETRYABLE_HTTP = frozenset({429, 500, 502, 503, 504})
 
@@ -23,6 +26,21 @@ _GET_APP_REVIEWS_URL = (
 _REVIEW_FILTER_HELPFUL = 0
 _REVIEW_TYPE_ALL = 0
 _PURCHASE_TYPE_ALL = 1
+
+
+def _is_older_than(iso: str | None, max_age_sec: float | None) -> bool:
+    """True when ``iso`` is missing/unparseable or older than ``max_age_sec`` (None = never)."""
+    if max_age_sec is None:
+        return False
+    if not iso:
+        return True
+    try:
+        ts = datetime.fromisoformat(str(iso))
+    except ValueError:
+        return True
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - ts).total_seconds() > max_age_sec
 
 
 def _get_with_retry(
@@ -215,6 +233,14 @@ class SteamClient:
         self._write_cache("appdetails", cache_key, result)
         return result
 
+    def cached_app_details(self, appid: int) -> dict | None:
+        """Return the cached appdetails ``data`` blob without any network call."""
+        cached = self._read_cache("appdetails", str(appid))
+        if not isinstance(cached, dict) or not cached.get("success"):
+            return None
+        data = cached.get("data")
+        return data if isinstance(data, dict) else None
+
     def get_app_details_batch(
         self, appids: list[int], refresh: bool = False
     ) -> dict[int, dict | None]:
@@ -235,17 +261,47 @@ class SteamClient:
             results[appid] = self.get_app_details(appid, refresh=refresh)
         return results
 
-    def get_review_summary(self, appid: int, refresh: bool = False) -> dict | None:
-        cache_key = str(appid)
-        if not refresh:
-            cached = self._read_cache("reviews", cache_key)
-            if cached is not None:
+    def _cached_review_summary(self, appid: int) -> dict | None:
+        """Cached summary with ``fetched_at`` (file mtime for pre-TTL cache files)."""
+        path = self._cache_path("reviews", str(appid))
+        cached = self._read_cache("reviews", str(appid))
+        if not isinstance(cached, dict):
+            return None
+        if not cached.get("fetched_at"):
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
                 return cached
+            cached["fetched_at"] = datetime.fromtimestamp(mtime, UTC).isoformat()
+        return cached
+
+    def get_review_summary(
+        self,
+        appid: int,
+        refresh: bool = False,
+        max_age_sec: float | None = REVIEW_CACHE_TTL_SEC,
+    ) -> dict | None:
+        """Review totals for ``appid``; cache entries older than ``max_age_sec`` are re-fetched.
+
+        A stale entry is still returned when the re-fetch fails, so a network
+        blip never blanks a score that was known before.
+        """
+        cached = None if refresh else self._cached_review_summary(appid)
+        if cached is not None and not _is_older_than(cached.get("fetched_at"), max_age_sec):
+            return cached
 
         self._throttle_store(REVIEW_DELAY_SEC)
-        raw = fetch_review_summary_payload(appid, api_key=self.api_key or "")
+        try:
+            raw = fetch_review_summary_payload(appid, api_key=self.api_key or "")
+        except (requests.RequestException, ValueError):
+            if cached is not None:
+                return cached
+            raise
         result = review_summary_from_payload(raw)
         # Only persist confirmed summaries. Empty envelopes must not poison cache.
         if query_summary_present(raw):
-            self._write_cache("reviews", cache_key, result)
+            result["fetched_at"] = datetime.now(UTC).isoformat()
+            self._write_cache("reviews", str(appid), result)
+        elif cached is not None:
+            return cached
         return result

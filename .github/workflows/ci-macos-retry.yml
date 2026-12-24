@@ -1,0 +1,41 @@
+name: CI macOS retry
+
+# GitHub's hosted macOS runners are capacity-constrained (actions/runner-images#15291):
+# the macOS smoke job can sit queued for 15 minutes and be cancelled before any step
+# runs, failing an otherwise green required check. Re-run it, up to three times, only
+# when it never got a runner and every other job passed, so real failures never retry.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    name: Re-run unstarted macOS smoke
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Re-run if macOS never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --paginate --jq '.jobs[]' | jq -s '.')
+          unstarted=$(jq '[.[] | select(.name == "Python (macOS smoke)" and .conclusion == "cancelled" and .runner_id == 0 and ((.steps // []) | length) == 0)] | length' <<<"$jobs")
+          other_failures=$(jq '[.[] | select(.name != "Python (macOS smoke)" and (.conclusion == "failure" or .conclusion == "timed_out"))] | length' <<<"$jobs")
+          echo "unstarted macOS jobs: $unstarted, other failures: $other_failures"
+          if [ "$unstarted" -eq 1 ] && [ "$other_failures" -eq 0 ]; then
+            gh run rerun "$RUN_ID" --failed -R "$REPO"
+            echo "Re-ran attempt $((ATTEMPT + 1)) of run $RUN_ID."
+          else
+            echo "Nothing to retry."
+          fi

@@ -8,8 +8,10 @@ per line), diffs each pushed range, then runs:
   for each changed Python module
 - ``vitest related`` on changed JS (source files and test files)
 
-Branch deletions and pushes with no code changes are skipped. The full suites
-still run in CI; this only stops a broken test from reaching it.
+Branch deletions and pushes with no code changes are skipped. Refs not checked
+out at ``HEAD`` (for example ``git push origin other-branch``) and refs with no
+resolvable base log a skip note rather than testing the wrong checkout.
+The full suites still run in CI; this only stops a broken test from reaching it.
 Set BAKLOG_SKIP_PRE_PUSH_TESTS=1 to skip.
 """
 
@@ -22,14 +24,27 @@ import sys
 from pathlib import Path
 
 ZERO_SHA = "0" * 40
+PYTEST_NO_TESTS_COLLECTED = 5
 JS_SUFFIXES = (".js", ".mjs")
 JS_ROOTS = ("js/", "web/", "tests/", "scripts/")
 
 
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
+        ["git", *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
     ).stdout
+
+
+def _head_sha(repo: Path) -> str | None:
+    try:
+        return _git(repo, "rev-parse", "--verify", "HEAD").strip()
+    except subprocess.CalledProcessError:
+        return None
 
 
 def _base_for(repo: Path, local_sha: str, remote_sha: str) -> str | None:
@@ -47,20 +62,35 @@ def _base_for(repo: Path, local_sha: str, remote_sha: str) -> str | None:
     return None
 
 
-def changed_files(repo: Path, push_lines: list[str]) -> list[str]:
+def changed_files(
+    repo: Path, push_lines: list[str], *, skip_notes: list[str] | None = None
+) -> list[str]:
     files: set[str] = set()
+    head = _head_sha(repo)
     for line in push_lines:
         parts = line.split()
         if len(parts) != 4:
             continue
-        _local_ref, local_sha, _remote_ref, remote_sha = parts
+        local_ref, local_sha, _remote_ref, remote_sha = parts
         if local_sha == ZERO_SHA:
+            continue
+        if head and local_sha != head:
+            if skip_notes is not None:
+                skip_notes.append(
+                    f"{local_ref} ({local_sha[:7]}) is not checked out at HEAD "
+                    "- skipping working-tree checks (CI runs full suite)."
+                )
             continue
         base = _base_for(repo, local_sha, remote_sha)
         if not base:
+            if skip_notes is not None:
+                skip_notes.append(
+                    f"Could not resolve base commit for {local_ref} ({local_sha[:7]}) "
+                    "- skipping related tests (CI runs full suite)."
+                )
             continue
-        out = _git(repo, "diff", "--name-only", "--diff-filter=ACMR", base, local_sha)
-        files.update(p.strip() for p in out.splitlines() if p.strip())
+        out = _git(repo, "diff", "-z", "--name-only", "--diff-filter=ACMR", base, local_sha)
+        files.update(p for p in out.split("\0") if p)
     return sorted(files)
 
 
@@ -98,9 +128,14 @@ def scrubbed_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
 
 
-def _run(label: str, cmd: list[str], repo: Path) -> bool:
+def _run(
+    label: str, cmd: list[str], repo: Path, *, ok_codes: tuple[int, ...] = (0,)
+) -> bool:
     print(f"[pre-push] {label}", flush=True)
-    return subprocess.run(cmd, cwd=repo, env=scrubbed_env()).returncode == 0
+    rc = subprocess.run(cmd, cwd=repo, env=scrubbed_env()).returncode
+    if rc == PYTEST_NO_TESTS_COLLECTED and rc in ok_codes:
+        print("[pre-push] pytest deselected all tests in target file(s) - ok.", flush=True)
+    return rc in ok_codes
 
 
 def main() -> int:
@@ -108,10 +143,14 @@ def main() -> int:
         print("[pre-push] BAKLOG_SKIP_PRE_PUSH_TESTS=1 - skipping related tests.")
         return 0
     repo = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
-    files = changed_files(repo, sys.stdin.read().splitlines())
+    skip_notes: list[str] = []
+    files = changed_files(repo, sys.stdin.read().splitlines(), skip_notes=skip_notes)
+    for note in skip_notes:
+        print(f"[pre-push] {note}")
     ruff, pytest_targets, vitest = plan(files, repo)
     if not (ruff or pytest_targets or vitest):
-        print("[pre-push] No code changes to test.")
+        if not skip_notes:
+            print("[pre-push] No code changes to test.")
         return 0
 
     ok = True
@@ -123,6 +162,7 @@ def main() -> int:
             f"pytest on {len(pytest_targets)} file(s)",
             [py, "-m", "pytest", "-q", *pytest_targets],
             repo,
+            ok_codes=(0, PYTEST_NO_TESTS_COLLECTED),
         )
     if vitest:
         node = shutil.which("node")

@@ -21,6 +21,7 @@ from fetchers._base import (
     apply_carry_forward,
     catalog_file,
     configure_stdout,
+    filter_user_dropped_rows,
     merge_cached_row,
     refuse_drift_result,
     refuse_empty_result,
@@ -77,7 +78,7 @@ def apply_psn_carry_forward(
     return pruned
 
 
-def prune_stale_psn_duplicates(games: list[dict]) -> list[dict]:
+def prune_stale_psn_duplicates(games: list[dict]) -> tuple[list[dict], int]:
     """One-shot catalog repair: drop stale rows when a fresh same-title row exists."""
     fresh_keys = {_dedupe_key(g.get("name")) for g in games if not g.get(STALE_FIELD)}
     fresh_keys.discard("")
@@ -274,7 +275,13 @@ def main() -> int:
         refresh=args.refresh,
         has_existing=bool(existing),
     ):
-        games_out = sorted(existing.values(), key=lambda g: g["name"].lower())
+        kept_rows, pruned = filter_user_dropped_rows(existing.values(), key_fn=row_key_by_id)
+        if pruned:
+            print(
+                f"  Dropped {pruned} game(s) you removed while missing from the store.",
+                flush=True,
+            )
+        games_out = sorted(kept_rows, key=lambda g: g["name"].lower())
         payload = {
             "fetched_at": datetime.now(UTC).isoformat(),
             "store": "psn",

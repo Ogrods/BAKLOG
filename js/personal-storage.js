@@ -232,6 +232,7 @@ const META_KEYS = new Set([
   "__hidden_title_norms_realm_split_v1",
   "__hidden_title_norms_scrub_unused_v1",
   "__nintendo_dropped_ids_v1",
+  "__dropped_ids_v1",
 ]);
 
 export const HIDDEN_TITLE_NORMS_LIBRARY_KEY = "__hidden_title_norms_v1";
@@ -275,6 +276,101 @@ export function removeNintendoDroppedId(id, options) {
   const key = String(id);
   if (!ids.delete(key)) return false;
   return saveNintendoDroppedIds(ids, options);
+}
+
+/**
+ * Per-store ids the user removed while the row was "missing from last sync".
+ * Shape: { "<store>": ["<id>", ...] }. Fetchers read it (fetchers/_base.py
+ * load_dropped_ids) and stop carrying those rows forward, so the next sync of
+ * that store prunes them from the catalog. Nintendo keeps its own key above.
+ */
+export const DROPPED_IDS_KEY = '__dropped_ids_v1';
+
+/** Catalog id a fetcher uses to carry a row (Steam: appid, others: id). */
+export function droppedIdForGame(g) {
+  const raw = g?.store === 'steam' ? (g.appid ?? g.id) : g?.id;
+  return raw == null || raw === '' ? '' : String(raw);
+}
+
+function droppedIdsDoc() {
+  const raw = state.personal[DROPPED_IDS_KEY];
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+export function isDroppedId(store, id) {
+  const list = droppedIdsDoc()[store];
+  return Array.isArray(list) && list.includes(String(id));
+}
+
+function saveDroppedIds(store, ids, options) {
+  const doc = { ...droppedIdsDoc() };
+  const list = [...ids].sort();
+  const prev = Array.isArray(doc[store]) ? doc[store] : [];
+  if (prev.length === list.length && prev.every((v, i) => v === list[i])) return false;
+  if (list.length) doc[store] = list;
+  else delete doc[store];
+  state.personal[DROPPED_IDS_KEY] = doc;
+  window._dataVersion = (window._dataVersion || 0) + 1;
+  personalMemo.bump();
+  savePersonal();
+  if (!options?.silent) scheduleDownstreamSync();
+  return true;
+}
+
+export function addDroppedId(store, id, options) {
+  if (!store || id == null || id === '') return false;
+  const ids = new Set((droppedIdsDoc()[store] || []).map(String));
+  const key = String(id);
+  if (ids.has(key)) return false;
+  ids.add(key);
+  return saveDroppedIds(store, ids, options);
+}
+
+export function removeDroppedId(store, id, options) {
+  if (!store || id == null || id === '') return false;
+  const ids = new Set((droppedIdsDoc()[store] || []).map(String));
+  if (!ids.delete(String(id))) return false;
+  return saveDroppedIds(store, ids, options);
+}
+
+/** Hide a single missing-from-sync row via Clear without adding a title-wide norm. */
+export function markGameClearedMissing(g, options) {
+  if (!g) return;
+  const key = gameKey(g);
+  if (!key || isMetaPersonalKey(key)) return;
+  if (!state.personal[key]) state.personal[key] = { ...PERSONAL_DEFAULT };
+  state.personal[key].hidden = true;
+  state.personal[key].cleared_missing = true;
+  window._dataVersion = (window._dataVersion || 0) + 1;
+  personalMemo.bump();
+  savePersonal();
+  if (!options?.silent) scheduleDownstreamSync();
+}
+
+/** When a store returns a game again (!stale), end any prior Clear/drop state. */
+export function reconcileReturnedMissingGames(games, options) {
+  let changed = false;
+  for (const g of games || []) {
+    if (!g || g.manual || g.stale || g.store === 'nintendo') continue;
+    const id = droppedIdForGame(g);
+    if (id && isDroppedId(g.store, id)) {
+      if (removeDroppedId(g.store, id, { silent: true })) changed = true;
+    }
+    const key = gameKey(g);
+    const rec = state.personal[key];
+    if (rec?.cleared_missing === true) {
+      rec.hidden = false;
+      delete rec.cleared_missing;
+      changed = true;
+    }
+  }
+  if (changed) {
+    window._dataVersion = (window._dataVersion || 0) + 1;
+    personalMemo.bump();
+    savePersonal();
+    if (!options?.silent) scheduleDownstreamSync();
+  }
+  return changed;
 }
 
 function isMetaPersonalKey(key) {
@@ -725,7 +821,7 @@ export function migrateHiddenTitleNorms() {
   // Any catalog-backed hidden entry implies the title norm is hidden (per realm).
   for (const [key, rec] of Object.entries(state.personal)) {
     if (isMetaPersonalKey(key)) continue;
-    if (!rec || rec.hidden !== true) continue;
+    if (!rec || rec.hidden !== true || rec.cleared_missing === true) continue;
     const g = findGameByKey(key);
     if (!g) continue;
     const norm = normalizeNameForDedup(g.name);

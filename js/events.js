@@ -98,7 +98,11 @@ export function createGlobalKeydownHandler(deps) {
       scrollToRowIndex(next);
       return;
     }
+    const interactiveTarget = Boolean(
+      e.target?.closest?.("button, a[href], summary, [role='button']"),
+    );
     if (e.key === "Enter") {
+      if (interactiveTarget) return;
       e.preventDefault();
       openStoreForFocused();
       return;
@@ -112,6 +116,7 @@ export function createGlobalKeydownHandler(deps) {
       return;
     }
     if (e.key === " ") {
+      if (interactiveTarget) return;
       e.preventDefault();
       const g = list[state.focusedRowIndex];
       if (!g) return;

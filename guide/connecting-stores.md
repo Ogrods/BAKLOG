@@ -22,6 +22,7 @@ BAKLOG supports **19 store connections** across **12 libraries** and **8 wishlis
 | `--retry-misses` | Re-attempt enricher rows cached as no match (Shift+click on HLTB, Reviews, Covers) |
 | `--only-new` | Only fetch games not already in the store JSON file |
 | `--skip-hltb` | Skip HowLongToBeat lookups (faster) |
+| `--rebuild` (alias `--no-carry`) | Library scripts only: skip carry-forward for this run instead of keeping omitted rows as **Missing from last sync** (multi-source stores still keep rows from their other source). In the app, use **Clear** on that chip instead |
 | `--allow-empty` | Allow writing a zero-item result (default: refuse and exit 2 so stale data is preserved) |
 
 Store-specific flags: `--appid`, `--id`, `--source`, etc.

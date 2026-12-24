@@ -31,6 +31,7 @@ import {
   bumpPersonalMemo,
   canonicalizeNotesAcrossTitles,
   applyHiddenTitleNorms,
+  reconcileReturnedMissingGames,
   filterCounted,
   libraryGamesBase,
   wishlistGamesBase,
@@ -487,10 +488,13 @@ async function applyMergedLibraryUnlocked(mergeKey = null) {
   // keepDom: clearing #tbody here collapses height and clamps scroll to top
   // before the async renderTable rebuild (fetch completion while scanning).
   invalidateTableCache({ keepDom: true });
-  recomputeCrossStoreHidden();
   // Refresh the gameKey lookup before any findGameByKey consumers run — the
   // length-based fingerprint can't see same-size content swaps after a merge.
   rebuildGameKeyIndex();
+  reconcileReturnedMissingGames([...state.allGames, ...(state.itchGames || [])], {
+    silent: true,
+  });
+  recomputeCrossStoreHidden();
   state._lastNewlyAddedCount = recordLibraryFirstSeen();
   canonicalizeNotesAcrossTitles();
   applyHiddenTitleNorms({ silent: true });

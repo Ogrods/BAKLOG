@@ -669,12 +669,15 @@ export function platinumBadgeHtml(g) {
   return '<span class="plat-badge" title="Platinum trophy earned">PLAT</span>';
 }
 
-/** Shown when a catalog row was carried forward (missing from the latest store fetch). */
+/**
+ * Shown when a catalog row was carried forward (missing from the latest store fetch).
+ * On-disk marker stays `stale` / `stale_since`; user copy says "missing".
+ */
 export function staleBadgeHtml(g) {
   if (!g?.stale) return "";
   const since = g.stale_since ? ` since ${String(g.stale_since).slice(0, 10)}` : "";
-  const tip = `Not seen in the latest store sync${since}. Re-run with --rebuild to drop.`;
-  return `<span class="stale-badge" title="${escapeAttr(tip)}">stale</span>`;
+  const tip = `Not returned by the latest store sync${since}. Remove it to drop it from your library, or it clears itself if the store lists it again.`;
+  return `<span class="stale-badge" title="${escapeAttr(tip)}">missing</span>`;
 }
 
 export function singleStoreBadgeHtml(s, title) {

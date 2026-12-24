@@ -2,16 +2,107 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import pytest
+
+from fetchers import _base
 from fetchers._base import (
+    DROPPED_IDS_KEY,
     LAST_SEEN_FIELD,
     STALE_FIELD,
     STALE_SINCE_FIELD,
     apply_carry_forward,
     carry_forward_missing,
+    filter_user_dropped_rows,
+    load_dropped_ids,
     refuse_drift_result,
     row_key_by_appid,
     row_key_by_id,
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_real_personal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Keep carry-forward tests off the developer's real profile personal.json."""
+    path = tmp_path / "personal.json"
+    monkeypatch.setattr(_base, "personal_path", lambda: path)
+    return path
+
+
+def _write_dropped(path: Path, dropped: dict) -> None:
+    path.write_text(json.dumps({"personal": {DROPPED_IDS_KEY: dropped}}), encoding="utf-8")
+
+
+def test_load_dropped_ids_missing_or_malformed(tmp_path: Path) -> None:
+    assert load_dropped_ids(tmp_path / "nope.json") == {}
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    assert load_dropped_ids(bad) == {}
+    bad.write_bytes(b"\xff\xfe{bad utf8")
+    assert load_dropped_ids(bad) == {}
+    bad.write_text(json.dumps({"personal": {DROPPED_IDS_KEY: ["x"]}}), encoding="utf-8")
+    assert load_dropped_ids(bad) == {}
+
+
+def test_apply_carry_forward_skips_user_dropped_stale_rows(_no_real_personal: Path) -> None:
+    _write_dropped(_no_real_personal, {"gog": ["2"]})
+    fresh = [{"id": "1", "store": "gog", "name": "Alpha"}]
+    existing = {
+        "2": {"id": "2", "store": "gog", "name": "Removed", STALE_FIELD: True},
+        "3": {"id": "3", "store": "gog", "name": "Kept", STALE_FIELD: True},
+        "4": {"id": "4", "store": "psn", "name": "Other store id collision"},
+    }
+    out = apply_carry_forward(fresh, existing, key_fn=row_key_by_id)
+    ids = {r["id"] for r in out}
+    assert ids == {"1", "3", "4"}
+
+
+def test_apply_carry_forward_dropped_steam_matches_appid(_no_real_personal: Path) -> None:
+    _write_dropped(_no_real_personal, {"steam": ["10"]})
+    existing = [
+        {"id": "steam-10", "appid": 10, "name": "Gone"},
+        {"id": "steam-11", "appid": 11, "name": "Also gone but not dropped"},
+    ]
+    out = apply_carry_forward([], existing, key_fn=row_key_by_appid)
+    assert [r["appid"] for r in out] == [11]
+
+
+def test_dropped_id_does_not_block_a_row_the_store_returns_again(_no_real_personal: Path) -> None:
+    _write_dropped(_no_real_personal, {"gog": ["2"], "psn": ["99"]})
+    fresh = [{"id": "2", "store": "gog", "name": "Back"}]
+    existing = {"2": {"id": "2", "store": "gog", "name": "Back", STALE_FIELD: True}}
+    out = apply_carry_forward(fresh, existing, key_fn=row_key_by_id)
+    assert len(out) == 1
+    assert STALE_FIELD not in out[0]
+    # Returning fresh ends the prior drop decision so a later omission flags instead of deleting.
+    assert load_dropped_ids(_no_real_personal) == {"psn": {"99"}}
+    later = apply_carry_forward([], out, key_fn=row_key_by_id)
+    assert len(later) == 1
+    assert later[0][STALE_FIELD] is True
+
+
+def test_filter_user_dropped_rows_prunes_shortcut_and_other_source_slices(
+    _no_real_personal: Path,
+) -> None:
+    _write_dropped(_no_real_personal, {"psn": ["drop-me"], "gog": ["g-drop"]})
+    psn_existing = [
+        {"id": "keep-me", "store": "psn", "name": "Kept"},
+        {"id": "drop-me", "store": "psn", "name": "Cleared", STALE_FIELD: True},
+    ]
+    kept, pruned = filter_user_dropped_rows(psn_existing, key_fn=row_key_by_id)
+    assert pruned == 1
+    assert [r["id"] for r in kept] == ["keep-me"]
+    assert STALE_FIELD not in kept[0]
+
+    other_source = [
+        {"id": "g-keep", "store": "gog", "gog_source": "local", "name": "Local Kept"},
+        {"id": "g-drop", "store": "gog", "gog_source": "local", "name": "Local Cleared", STALE_FIELD: True},
+    ]
+    gog_kept, gog_pruned = filter_user_dropped_rows(other_source, key_fn=row_key_by_id)
+    assert gog_pruned == 1
+    assert [r["id"] for r in gog_kept] == ["g-keep"]
 
 
 def test_carry_forward_missing_adds_stale_row() -> None:

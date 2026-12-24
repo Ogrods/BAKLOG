@@ -934,7 +934,8 @@ export function renderSummary() {
     .join("");
   const statusChips = renderStatusChipsHtml(visible);
   const staleChip = staleCount
-    ? `<button type="button" class="summary-stale-chip${staleActive ? " active" : ""}" data-stale-filter="1" title="${staleActive ? "Clear: show all library games" : "Show only games not seen in the latest store sync"}">Stale sync <span class="text-amber-200 font-semibold ml-1">${staleCount}</span></button>`
+    ? `<button type="button" class="summary-stale-chip${staleActive ? " active" : ""}" data-stale-filter="1" title="${staleActive ? "Show all library games again" : "Show only games the latest store sync did not return"}">Missing from last sync <span class="text-amber-200 font-semibold ml-1">${staleCount}</span></button>` +
+      `<button type="button" class="summary-stale-clear" title="Remove these ${staleCount} game${staleCount === 1 ? "" : "s"} from your library. Undo is available.">Clear</button>`
     : "";
   const noiseCount = countHiddenLibraryNoiseGames(state.allGames);
   const noiseChip = noiseCount

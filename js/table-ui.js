@@ -71,6 +71,7 @@ import {
   hideUndoToast,
   bulkSetStatus,
   bulkRemove,
+  clearMissingFromSync,
   flashGameRow,
   hasPendingFlash,
   applyPendingFlash,
@@ -85,6 +86,7 @@ export {
   hideUndoToast,
   bulkSetStatus,
   bulkRemove,
+  clearMissingFromSync,
   flashGameRow,
 };
 import {

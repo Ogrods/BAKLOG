@@ -13,6 +13,13 @@ alwaysApply: false
 - Write output atomically via `shared/profile_paths.resolve_catalog_path()`.
 - Resolve credentials with `auth.resolve_env()`; call `auth.mark_invalid()` on auth failure (exit 4).
 
+## Library carry-forward (never silently drop games)
+
+- Every library script unions prior catalog rows the fresh fetch did not return via `fetchers/_base.py` `apply_carry_forward()` and tags them `stale` / `stale_since` (+ `last_seen`). Drift/empty guards run on the fresh slice first. Nintendo uses `carry_forward_nintendo_legacy` (`nintendo_legacy`, not `stale`); PSN also prunes id-churn duplicates.
+- **Naming:** the row marker keeps its `stale` schema name, but user copy says **Missing from last sync** (chip, badge, pill). Do not reuse "stale" for that in UI. A *store* being old is "stale" only in the freshness sense (fetcher chips, Run stale, auto-refresh).
+- **User clear path (not CLI-only):** Clear on the chip or Remove on a flagged row hides it and writes `personal["__dropped_ids_v1"][store]`; `apply_carry_forward` skips those ids so the next sync prunes them (`DROPPED_IDS_KEY` sync pair: `js/personal-storage.js` ↔ `fetchers/_base.py`). Nintendo keeps `__nintendo_dropped_ids_v1`. `--rebuild` / `--no-carry` is the CLI equivalent.
+- New library fetchers must call `apply_carry_forward` and `add_no_carry_arg`; never ship a UI string that tells users to run a CLI flag.
+
 ## Server API groups
 
 - `/api/run/<key>`, `/api/stream/<run_id>` — fetcher jobs (RunManager, queue cap 1 active)

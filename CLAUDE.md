@@ -11,6 +11,7 @@
 5. Keep AGENTS.md rule-6 sync pairs aligned; extend registries instead of growing monoliths.
 6. No em dashes (U+2014) or LLM-flavored marketing in user-facing copy.
 7. Do **not** claim BAKLOG has in-app AI game recommendations.
+8. Row-level `stale` (game missing from the last store sync) is shown as **Missing from last sync** and must stay clearable in-app (chip Clear / row Remove → `__dropped_ids_v1`). Never tell users to run a CLI flag. See AGENTS.md "Library carry-forward".
 
 ## Architecture boundaries
 

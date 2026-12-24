@@ -140,8 +140,42 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/verify_inno_script.ps1
 
+  # GitHub's hosted macOS runners are capacity-constrained (actions/runner-images#15291):
+  # jobs often wait 15 min and are cancelled without a runner. PRs that touch no Python
+  # or packaging skip the macOS smoke (a skipped job satisfies the required check), and
+  # ci-macos-retry.yml re-runs it when it never got a runner.
+  changes:
+    name: Detect Python changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      python: ${{ steps.diff.outputs.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Diff PR merge commit against its base
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "python=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          echo "$changed"
+          if echo "$changed" | grep -Eq '\.py$|^pyproject\.toml$|^requirements[^/]*\.txt$|^(auth|clients|fetchers|packaging|shared)/|^\.github/workflows/ci\.yml$'; then
+            echo "python=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "python=false" >> "$GITHUB_OUTPUT"
+          fi
+
   python-macos:
     name: Python (macOS smoke)
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:

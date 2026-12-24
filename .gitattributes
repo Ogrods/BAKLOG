@@ -17,6 +17,8 @@
 *.yaml text eol=lf
 *.toml text eol=lf
 *.sh text eol=lf
+scripts/hooks/commit-msg text eol=lf
+scripts/hooks/pre-push text eol=lf
 *.svg text eol=lf
 
 # Windows-only scripts keep CRLF

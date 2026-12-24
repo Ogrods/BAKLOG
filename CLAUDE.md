@@ -13,7 +13,7 @@
 7. Do **not** claim BAKLOG has in-app AI game recommendations.
 8. Row-level `stale` (game missing from the last store sync) is shown as **Missing from last sync** and must stay clearable in-app (chip Clear / row Remove → `__dropped_ids_v1`). Never tell users to run a CLI flag. See AGENTS.md "Library carry-forward".
 
-9. Never add `Co-authored-by`, "Generated with", or "Made with" attribution naming Grok or Cursor to commits, PRs, or release notes. `scripts/hooks/commit-msg` strips it (needs `git config core.hooksPath scripts/hooks`).
+9. Never add automated editor/CLI `Co-authored-by`, `Made-with`, or "Generated with" attribution trailers to commits, PRs, or release notes. `scripts/hooks/commit-msg` strips them and `pre-push` / CI reject them (`git config core.hooksPath scripts/hooks`).
 
 ## Architecture boundaries
 

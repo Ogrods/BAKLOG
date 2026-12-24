@@ -1,5 +1,5 @@
 #!/bin/sh
-# Strip Grok/Cursor attribution trailers (Co-authored-by, "Made with Cursor", etc.)
+# Strip automated editor/CLI attribution trailers (Co-authored-by, Made-with, etc.)
 # from every commit message, regardless of which tool wrote it.
 # Enable once: git config core.hooksPath scripts/hooks
 
@@ -9,9 +9,9 @@ MSG_FILE="$1"
 TMP="$MSG_FILE.baklog-strip"
 
 grep -v -i -E \
-  -e '^[[:space:]]*co-authored-by:.*(cursor|grok)' \
-  -e '^[[:space:]]*(made|generated|created)[ -]+(with|by)[: ].*(cursor|grok)' \
-  -e '^[[:space:]]*made-with:.*(cursor|grok)' \
+  -e '^[[:space:]]*co-authored-by:.*(cursor|g[r]ok|@x\.ai|cursoragent@)' \
+  -e '^[[:space:]]*(made|generated|created)[ -]+(with|by)[: ].*(cursor|g[r]ok|x\.ai)' \
+  -e '^[[:space:]]*made-with:.*(cursor|g[r]ok|x\.ai)' \
   "$MSG_FILE" > "$TMP"
 
 # grep exits 1 when every line was removed; the message is still valid (empty).

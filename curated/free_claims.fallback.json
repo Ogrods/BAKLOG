@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-24T18:32:01.253254+00:00",
+  "generated_at": "2026-12-24T20:47:23.910553+00:00",
   "items": [
     {
       "id": "epic-sea-of-stars-sunset-edition-c9cf97",
       "store": "epic",
       "title": "Sea of Stars: Sunset Edition",
       "claim_url": "https://store.epicgames.com/en-US/p/sea-of-stars-sunset-edition-c9cf97",
-      "header_image": "https://cdn1.epicgames.com/spt-assets/97b217e3fcfc497b8b465e415e100e91/sea-of-stars-sunset-edition-e1dt5.jpg",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1244090/2e96ccd2714fafb5a8df7ddd97ff01fef2096b29/header.jpg?t=1796951944",
       "genres": [],
       "blurb": null,
       "ends_at": "2026-12-25T16:00:00Z",
       "steam_appid": 1244090,
       "review_percent": 88,
       "source": "epic",
-      "first_seen": "2026-12-24T18:16:02Z"
+      "first_seen": "2026-12-24T20:46:33Z"
     },
     {
       "id": "gamerpower-3887",
@@ -207,6 +207,76 @@
       "review_percent": 86,
       "source": "gamerpower",
       "first_seen": "2026-06-11T22:48:59Z"
+    },
+    {
+      "id": "itad-7a07ae8c61de",
+      "store": "steam",
+      "title": "Avatar Legends: The Fighting Game - Tagah Character Pack on Steam",
+      "claim_url": "https://isthereanydeal.com/giveaways/17001/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5557680/347e3ee36dd381a82a52a7e00eadc27d3462d88e/header.jpg?t=1797908661",
+      "genres": [
+        "Action"
+      ],
+      "blurb": "Avatar Legends: The Fighting Game - Tagah Character Pack",
+      "ends_at": "2027-01-07T20:46:33Z",
+      "steam_appid": 5557680,
+      "review_percent": 79,
+      "source": "itad",
+      "first_seen": "2026-12-24T20:46:33Z",
+      "premium_only": true
+    },
+    {
+      "id": "itad-395dfbfbe723",
+      "store": "steam",
+      "title": "Train Sim World 7 - Metrolink Holiday Train Pack on Steam",
+      "claim_url": "https://isthereanydeal.com/giveaways/16977/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4680240/e932b5f635618128a67cc28aeb85d054eadf0ed4/header.jpg?t=1797532564",
+      "genres": [
+        "Simulation"
+      ],
+      "blurb": "Train Sim World® 7: Metrolink Holiday Train Pack",
+      "ends_at": "2027-01-07T20:46:33Z",
+      "steam_appid": 4680240,
+      "review_percent": 85,
+      "source": "itad",
+      "first_seen": "2026-12-24T20:46:33Z",
+      "premium_only": true
+    },
+    {
+      "id": "itad-b7f0e94811f0",
+      "store": "steam",
+      "title": "Train Simulator Classic - The Holiday Express on Steam",
+      "claim_url": "https://isthereanydeal.com/giveaways/16976/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/222621/header.jpg?t=1796406978",
+      "genres": [
+        "Simulation"
+      ],
+      "blurb": "Train Simulator: The Holiday Express",
+      "ends_at": "2027-01-07T20:46:33Z",
+      "steam_appid": 222621,
+      "review_percent": 72,
+      "source": "itad",
+      "first_seen": "2026-12-24T20:46:33Z"
+    },
+    {
+      "id": "itad-f417fb4fd9b0",
+      "store": "steam",
+      "title": "World of Warships: Starter Pack Ishizucki - FREE on Steam on Steam",
+      "claim_url": "https://isthereanydeal.com/giveaways/14992/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/844890/c6b82804ac904eced60c18bbc650774f0839b6a8/header.jpg?t=1794565828",
+      "genres": [
+        "Action",
+        "Massively Multiplayer",
+        "Simulation",
+        "Free To Play"
+      ],
+      "blurb": "World of Warships — Starter Pack: Ishizuchi",
+      "ends_at": "2027-01-07T20:46:25Z",
+      "steam_appid": 844890,
+      "review_percent": 80,
+      "source": "itad",
+      "first_seen": "2026-12-03T18:42:41Z",
+      "premium_only": true
     },
     {
       "id": "itad-1b0433806065",

@@ -4,7 +4,9 @@ import {
   editionTitleJoinKey,
   isNintendoNoiseRow,
   shouldAutoHideByTitle,
+  shouldAutoHideEpicTitle,
   shouldAutoHideLibraryRow,
+  shouldAutoHidePsnTitle,
 } from '../js/library-noise.js';
 
 describe('shouldAutoHideByTitle', () => {
@@ -62,5 +64,32 @@ describe('shouldAutoHideLibraryRow', () => {
         { itchIsGameFn: () => false },
       ),
     ).toBe(true);
+  });
+});
+
+describe('new app and store-specific noise titles', () => {
+  it('hides streaming and promo titles globally', () => {
+    expect(shouldAutoHideByTitle('PeacockTV')).toBe(true);
+    expect(shouldAutoHideByTitle('Media Player')).toBe(true);
+    expect(shouldAutoHideByTitle('4 YoRHa')).toBe(true);
+  });
+
+  it('hides PSN companion apps and store skins without hiding sports games', () => {
+    expect(shouldAutoHideByTitle('NFL')).toBe(false);
+    expect(shouldAutoHideByTitle('NBA')).toBe(false);
+    expect(shouldAutoHidePsnTitle('NFL')).toBe(true);
+    expect(shouldAutoHidePsnTitle('NBA')).toBe(true);
+    expect(shouldAutoHidePsnTitle('NBA 2K25')).toBe(false);
+    expect(shouldAutoHideByTitle('PAC-MAN WORLD Re-PAC Chrome Noir Chogokin skin')).toBe(false);
+    expect(shouldAutoHidePsnTitle('PAC-MAN WORLD Re-PAC Chrome Noir Chogokin skin')).toBe(true);
+    expect(shouldAutoHideByTitle('Godfall Deluxe Upgrade')).toBe(false);
+    expect(shouldAutoHidePsnTitle('Godfall Deluxe Upgrade')).toBe(true);
+  });
+
+  it('hides Epic Map Pack only on Epic', () => {
+    expect(shouldAutoHideByTitle('Map Pack')).toBe(false);
+    expect(shouldAutoHideEpicTitle('Map Pack')).toBe(true);
+    expect(shouldAutoHideLibraryRow({ store: 'epic', name: 'Map Pack' })).toBe(true);
+    expect(shouldAutoHideLibraryRow({ store: 'steam', name: 'Map Pack' })).toBe(false);
   });
 });

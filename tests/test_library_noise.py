@@ -9,6 +9,8 @@ from shared.library_noise import (
     is_nintendo_noise_row,
     maybe_tag_library_noise_row,
     should_auto_hide_by_title,
+    should_auto_hide_epic_title,
+    should_auto_hide_psn_title,
 )
 
 
@@ -63,3 +65,26 @@ def test_catalog_game_count_excludes_noise() -> None:
         {"name": "YouTube", "tags": ["noise"]},
     ]
     assert catalog_game_count(games) == 1
+
+
+def test_new_app_and_store_specific_noise_titles() -> None:
+    assert should_auto_hide_by_title("PeacockTV")
+    assert should_auto_hide_by_title("Media Player")
+    assert should_auto_hide_by_title("4 YoRHa")
+    assert not should_auto_hide_by_title("NFL")
+    assert not should_auto_hide_by_title("NBA")
+    assert should_auto_hide_psn_title("NFL")
+    assert should_auto_hide_psn_title("NBA")
+    assert not should_auto_hide_psn_title("NBA 2K25")
+    assert not should_auto_hide_by_title("PAC-MAN WORLD Re-PAC Chrome Noir Chogokin skin")
+    assert should_auto_hide_psn_title("PAC-MAN WORLD Re-PAC Chrome Noir Chogokin skin")
+    assert not should_auto_hide_by_title("Godfall Deluxe Upgrade")
+    assert should_auto_hide_psn_title("Godfall Deluxe Upgrade")
+    assert not should_auto_hide_by_title("Map Pack")
+    assert should_auto_hide_epic_title("Map Pack")
+
+
+def test_maybe_tag_epic_map_pack() -> None:
+    row = {"store": "epic", "name": "Map Pack", "tags": []}
+    assert maybe_tag_library_noise_row(row, "epic")
+    assert row["tags"] == ["noise"]

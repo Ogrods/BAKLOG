@@ -35,8 +35,17 @@ NOISE_EXACT_TITLES = frozenset(
         "project catch",
         "directv nfl sunday ticket",
         "freedom to buy games",
+        "peacocktv",
+        "media player",
+        "4 yorha",
     }
 )
+
+# PSN companion apps whose catalog titles are too short for the global list.
+PSN_EXACT_TITLES = frozenset({"nfl", "nba"})
+
+# Epic catalog titles that are DLC on this store only.
+EPIC_EXACT_TITLES = frozenset({"map pack"})
 
 # Conservative title patterns — avoid bare \\bdlc\\b, \\bskin\\b, \\bbeta\\b.
 NOISE_TITLE_RE = re.compile(
@@ -99,7 +108,9 @@ _PSN_EXTRA_TITLE_RE = re.compile(
     r"\btrophies$|"
     r"\btheme$|"
     r"\bdynamic theme$|"
-    r"\bavatar pack\b"
+    r"\bavatar pack\b|"
+    r"\bskin$|"
+    r"\bdeluxe upgrade$"
     r")"
 )
 
@@ -179,7 +190,16 @@ def should_auto_hide_psn_title(name: str | None) -> bool:
     if should_auto_hide_by_title(raw):
         return True
     norm = normalize_noise_title(raw)
+    if norm in PSN_EXACT_TITLES:
+        return True
     return bool(_PSN_EXTRA_TITLE_RE.search(raw) or _PSN_EXTRA_TITLE_RE.search(norm))
+
+
+def should_auto_hide_epic_title(name: str | None) -> bool:
+    raw = str(name or "").strip()
+    if should_auto_hide_by_title(raw):
+        return True
+    return normalize_noise_title(raw) in EPIC_EXACT_TITLES
 
 
 def should_auto_hide_gog_title(name: str | None) -> bool:
@@ -248,6 +268,8 @@ def is_library_noise_row(row: dict[str, Any], store: str | None = None) -> bool:
         return should_auto_hide_psn_title(name)
     if store_key == "gog":
         return should_auto_hide_gog_title(name)
+    if store_key == "epic":
+        return should_auto_hide_epic_title(name)
     return should_auto_hide_by_title(name)
 
 

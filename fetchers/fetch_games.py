@@ -204,7 +204,17 @@ def _fetch_store_data(
         if app_result and app_result.get("success"):
             details_data = app_result["data"]
         if not skip_reviews:
-            reviews = steam.get_review_summary(appid, refresh=refresh)
+            try:
+                reviews = steam.get_review_summary(appid, refresh=refresh)
+            except (requests.RequestException, ValueError):
+                # Fixed text only: request errors can echo the URL, which carries the API key.
+                print("  Review fetch warning: left the score unset", flush=True)
+                if cached_row:
+                    reviews = {
+                        "percent_positive": cached_row.get("steam_review_percent"),
+                        "total_reviews": cached_row.get("steam_review_count"),
+                        "review_score_desc": cached_row.get("steam_review_desc"),
+                    }
         elif cached_row:
             reviews = {
                 "percent_positive": cached_row.get("steam_review_percent"),
@@ -320,9 +330,14 @@ def main() -> int:
     # re-fetched before.
     stale_review_appids: set[int] = set()
     if not args.refresh and not args.appid:
+        owned_appids = {o["appid"] for o in owned_games}
         stale_review_appids = {
             r["appid"]
-            for r in stalest_rows(existing.values(), lambda r: r.get("appid"), include_unscored=True)
+            for r in stalest_rows(
+                (r for r in existing.values() if r.get("appid") in owned_appids),
+                lambda r: r.get("appid"),
+                include_unscored=True,
+            )
         }
 
     loop_hb = HeartbeatTimer(interval=25.0)

@@ -184,7 +184,9 @@ def mapped_steam_appid(store: str, g: dict, review_map: dict) -> int | None:
             pass
     key = f"{store}:{g.get('id')}"
     cached = review_map.get(key)
-    if cached and cached != 0:
+    if cached == 0:
+        return 0
+    if cached:
         try:
             return int(cached)
         except (TypeError, ValueError):
@@ -308,6 +310,9 @@ def main() -> int:
             return cleared
 
         appid = mapped_steam_appid(store, g, review_map)
+        if appid == 0:
+            # Reviews recorded an explicit "no Steam match". Do not search again.
+            return None
         if not appid:
             appid = steam_search_appid(g.get("name", ""))
         if not appid:

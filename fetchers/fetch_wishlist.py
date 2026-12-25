@@ -139,10 +139,11 @@ def main() -> int:
 
     stale_review_ids: set[str] = set()
     if args.only_new:
+        wanted_ids = {str(item.get("appid") or item.get("app_id") or "") for item in items}
         stale_review_ids = {
             str(r.get("appid") or r.get("id"))
             for r in stalest_rows(
-                existing.values(),
+                (r for r in existing.values() if str(r.get("appid") or r.get("id")) in wanted_ids),
                 lambda r: r.get("appid") or r.get("id"),
                 include_unscored=True,
             )

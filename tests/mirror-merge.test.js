@@ -173,6 +173,32 @@ describe('mirror-merge', () => {
     expect(rows.find((r) => r.title === 'Calibrated 0').sortScore).toBe(90);
   });
 
+  it('keeps a backed 0% Steam score instead of Metacritic', () => {
+    const rows = mergeMirrorLibrary(
+      [
+        {
+          path: 'games_steam.json',
+          doc: {
+            games: [
+              {
+                id: 'zero',
+                name: 'Zero',
+                steam_review_percent: 0,
+                steam_review_count: 50,
+                metacritic_score: 80,
+              },
+              { id: 'empty', name: 'Empty', steam_review_percent: 0, metacritic_score: 80 },
+            ],
+          },
+        },
+      ],
+      {},
+    );
+    expect(rows.find((r) => r.title === 'Zero').scoreSource).toBe('steam');
+    expect(rows.find((r) => r.title === 'Zero').displayScore).toBe(0);
+    expect(rows.find((r) => r.title === 'Empty').scoreSource).toBe('mc');
+  });
+
   it('falls back to Steam header CDN for cover', () => {
     expect(mirrorCoverUrlFor({ store: 'steam', id: '570' })).toBe(
       'https://cdn.akamai.steamstatic.com/steam/apps/570/header.jpg',

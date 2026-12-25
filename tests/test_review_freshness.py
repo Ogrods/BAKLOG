@@ -75,6 +75,9 @@ def test_apply_review_summary_never_blanks_a_known_score() -> None:
     assert apply_review_summary(row, {"percent_positive": None, "fetched_at": _iso(0)}) is False
     assert row["steam_review_percent"] == 88.0
     assert row[FETCHED_AT_FIELD] == _iso(0)
+    row[FETCHED_AT_FIELD] = _iso(40)
+    assert apply_review_summary(row, {"percent_positive": None}) is False
+    assert row[FETCHED_AT_FIELD] == _iso(40)
     assert apply_review_summary(row, None) is False
     assert apply_review_summary(
         row, {"percent_positive": 91.5, "total_reviews": 200, "review_score_desc": "Very Positive"}

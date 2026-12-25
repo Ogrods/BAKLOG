@@ -284,7 +284,8 @@ export function mergeMirrorLibrary(catalogEntries, personalDoc, options = {}) {
       const metacritic = finiteOrNull(g.metacritic) ?? finiteOrNull(g.metacritic_score);
       const coverUrl = mirrorCoverUrlFor(g);
       const steamReviewCount = finiteOrNull(g.steam_review_count);
-      const hasSteam = steamPercent != null && steamPercent > 0;
+      const hasSteam =
+        steamPercent != null && (steamPercent > 0 || (steamPercent === 0 && (steamReviewCount ?? 0) > 0));
       const hasMc = metacritic != null && metacritic > 0;
       // Same rule as js/score.js: a thin Steam sample (known count under the minimum)
       // yields to Metacritic when there is one.

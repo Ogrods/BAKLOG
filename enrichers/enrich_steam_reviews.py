@@ -381,6 +381,10 @@ def main() -> int:
                     mapping[key] = appid if appid else 0
                 if searches_since_save >= 10:
                     searches_since_save = 0
+                    # Catalog first: a crash must not drop an override marker while
+                    # the row still carries the withdrawn match.
+                    data["game_count"] = len(games)
+                    write_catalog_text(rel, json.dumps(data, indent=2, ensure_ascii=False))
                     save_mapping(mapping)
                     print(
                         f"  [{i}/{len(games)}] searched {searched}, {updated} updated so far",

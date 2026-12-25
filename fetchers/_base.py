@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from clients.steam_metadata import FILL_IF_MISSING_FIELDS, STEAM_FILLED_FIELDS_FIELD
 from shared.json_util import dumps_games_json
 from shared.profile_paths import personal_path, resolve_catalog_path
 from shared.safe_write import safe_write_text
@@ -579,6 +580,14 @@ def carry_enrichment(winner: dict, loser: dict | None) -> dict:
             False,
         ):
             out[key] = lose_val
+    filled = out.get(STEAM_FILLED_FIELDS_FIELD)
+    if filled:
+        # A store refresh that supplied the field itself is no longer a Steam fill.
+        kept = [key for key in filled if key not in FILL_IF_MISSING_FIELDS or _is_empty(winner.get(key))]
+        if kept:
+            out[STEAM_FILLED_FIELDS_FIELD] = kept
+        else:
+            out.pop(STEAM_FILLED_FIELDS_FIELD, None)
     return out
 
 

@@ -88,11 +88,15 @@ def apply_review_summary(row: dict, reviews: dict | None) -> bool:
     """Write review fields onto ``row``. A summary without a percent only refreshes the stamp."""
     if not reviews:
         return False
-    fetched_at = reviews.get("fetched_at") or datetime.now(UTC).isoformat()
+    confirmed_at = reviews.get("fetched_at")
     mark_review_checked(row)
     if reviews.get("percent_positive") is None:
-        row[FETCHED_AT_FIELD] = fetched_at
+        # An unconfirmed empty envelope has no fetched_at. Keep the old stamp so
+        # the row is retried after the short retry window, not treated as fresh.
+        if confirmed_at:
+            row[FETCHED_AT_FIELD] = confirmed_at
         return False
+    fetched_at = confirmed_at or datetime.now(UTC).isoformat()
     row["steam_review_percent"] = reviews["percent_positive"]
     row["steam_review_count"] = reviews.get("total_reviews")
     row["steam_review_desc"] = reviews.get("review_score_desc")

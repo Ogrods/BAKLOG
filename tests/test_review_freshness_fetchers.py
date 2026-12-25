@@ -36,6 +36,7 @@ def _run_games(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, catalog: Path, s
         fetch_games, "catalog_file", lambda p: catalog if p == fetch_games.GAMES_STEAM_JSON else tmp_path / p
     )
     monkeypatch.setattr(fetch_games, "write_catalog_text", lambda _p, text: catalog.write_text(text, encoding="utf-8"))
+    monkeypatch.setattr("fetchers._base.personal_path", lambda *_a, **_k: tmp_path / "personal.json")
     with patch.object(fetch_games, "load_dotenv"), patch.object(fetch_games, "SteamClient", return_value=steam):
         with patch.object(fetch_games, "HltbClient"):
             with patch.object(

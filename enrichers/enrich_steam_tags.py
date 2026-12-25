@@ -51,7 +51,7 @@ from fetchers._base import STEAM_CREDENTIALS_HINT, catalog_file, configure_stdou
 from fetchers._progress import HeartbeatTimer, RunStats, started
 from shared.profile_paths import cache_json_path
 from shared.safe_write import safe_write_text
-from shared.steam_match import WISHLIST_STORE_FILES, steam_map_key
+from shared.steam_match import WISHLIST_STORE_FILES, migrate_legacy_wishlist_keys, steam_map_key
 
 HEARTBEAT_EVERY = 25  # Steam API lookups between progress lines (avoids server stall-kill)
 
@@ -168,6 +168,12 @@ def main(argv: list[str] | None = None) -> int:
             f"\n=== {filename} ({len(eligible)} eligible / {len(games)} rows) ===",
             flush=True,
         )
+        moved = migrate_legacy_wishlist_keys(mapping, store, eligible)
+        if moved:
+            print(f"  moved {moved} legacy wishlist map keys", flush=True)
+            path_map = mapping_file()
+            path_map.parent.mkdir(parents=True, exist_ok=True)
+            safe_write_text(path_map, json.dumps(mapping, indent=2, ensure_ascii=False))
 
         rows_updated = 0
         rows_with_appid = 0

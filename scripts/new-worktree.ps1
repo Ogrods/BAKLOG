@@ -55,8 +55,14 @@ Write-Host ""
 Write-Host "--- Fetching origin ---" -ForegroundColor Cyan
 git fetch origin --prune 2>$null
 
-Write-Host "--- Creating worktree ---" -ForegroundColor Cyan
-git worktree add -b $Branch $WorktreePath $From
+# Local branches like main go stale when nobody checks them out; base on the
+# just-fetched remote ref instead, without tracking it (push -u sets upstream).
+$base = $From
+git rev-parse --verify --quiet "refs/remotes/origin/$From" *> $null
+if ($LASTEXITCODE -eq 0) { $base = "origin/$From" }
+
+Write-Host "--- Creating worktree (base $base) ---" -ForegroundColor Cyan
+git worktree add --no-track -b $Branch $WorktreePath $base
 if ($LASTEXITCODE -ne 0) {
     Write-Host "git worktree add failed." -ForegroundColor Red
     exit 1

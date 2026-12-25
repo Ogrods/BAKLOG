@@ -35,10 +35,12 @@ def _script_flags(script: str) -> set[str]:
     flags: set[str] = set()
     for m in re.finditer(r'add_argument\(\s*["\'](--[\w-]+)', text):
         flags.add(m.group(1))
-    if "add_hltb_args" in text or "add_only_new_arg" in text:
+    if "add_hltb_args" in text or "add_only_new_arg" in text or "add_refresh_arg" in text:
         base = (ROOT / "fetchers/_base.py").read_text(encoding="utf-8")
         for m in re.finditer(r'add_argument\(\s*["\'](--[\w-]+)', base):
             flags.add(m.group(1))
+    if "add_refresh_arg" in text:
+        flags.add("--refresh")
     return flags
 
 

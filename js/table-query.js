@@ -207,6 +207,33 @@ export function comparableStorePrice(g, displayCcy) {
   return parsePriceLike(g.price);
 }
 
+function isWishlistRow(g) {
+  return !!(g && (g.store === 'wishlist' || g.wishlist_store || g.manual));
+}
+
+export function nativeDiscountPercent(g) {
+  return Number(g?.discount_percent) || 0;
+}
+
+export function itadDiscountPercent(itadByKey, g) {
+  const itad = getItadForGame(itadByKey, g);
+  if (!itad || itad.price == null) return 0;
+  return Number(itad.cut) || 0;
+}
+
+export function getNativeDealInfo(g, displayCcy) {
+  if (!g) return null;
+  const price = comparableStorePrice(g, displayCcy);
+  const cut = nativeDiscountPercent(g);
+  const hasPrice = g.price != null && String(g.price).trim() !== '';
+  if (price == null && !cut && !hasPrice && g.discount_percent == null) return null;
+  return { price, cut, isHistoricalLow: false };
+}
+
+export function isWishlistOnSale(itadByKey, g) {
+  return nativeDiscountPercent(g) > 0 || itadDiscountPercent(itadByKey, g) > 0;
+}
+
 export function getDealInfo(itadByKey, g, displayCcy) {
   const itad = getItadForGame(itadByKey, g);
   if (itad && itad.price != null) {
@@ -219,12 +246,20 @@ export function getDealInfo(itadByKey, g, displayCcy) {
       isHistoricalLow: !!itad.is_historical_low || !!itad.is_historical_low_year,
     };
   }
-  const steamPrice = comparableStorePrice(g, displayCcy);
-  const cut = g.discount_percent || 0;
-  if (steamPrice != null || cut) {
-    return { price: steamPrice, cut, isHistoricalLow: false };
+  const native = getNativeDealInfo(g, displayCcy);
+  if (!native) return null;
+  if (native.price == null && !native.cut) return null;
+  return native;
+}
+
+export function wishlistFilterPrice(itadByKey, g, displayCcy) {
+  if (isWishlistRow(g)) {
+    const native = comparableStorePrice(g, displayCcy);
+    if (native != null) return native;
   }
-  return null;
+  const d = getDealInfo(itadByKey, g, displayCcy);
+  if (d && d.price != null) return d.price;
+  return comparableStorePrice(g, displayCcy);
 }
 
 export function isOwnedByTitle(ownedNormNames, name) {
@@ -253,16 +288,17 @@ export function passesDealFilters(ctx, g) {
   const lowOnly = prefs.dealHistoricalLowOnly;
   const minCut = +(prefs.dealMinDiscount || 0);
   const maxPrice = +(prefs.dealMaxPrice ?? 100);
-  if (onSale && (!d || (d.cut || 0) <= 0)) return false;
+  const cut = effectiveDiscountPercent(ctx, g);
+  if (onSale && cut <= 0) return false;
   if (lowOnly && !(d && d.isHistoricalLow)) return false;
-  if (minCut > 0 && (!d || (d.cut || 0) < minCut)) return false;
+  if (minCut > 0 && cut < minCut) return false;
   if (maxPrice < 100) {
-    if (!d) return false;
-    if (d.price == null) {
-      if (g.manual && (d.cut || 0) > 0) return true;
+    const price = wishlistFilterPrice(itadByKey, g, displayCcy);
+    if (price == null) {
+      if (g.manual && cut > 0) return true;
       return false;
     }
-    if (d.price > maxPrice) return false;
+    if (price > maxPrice) return false;
   }
   return true;
 }
@@ -304,15 +340,15 @@ export function priorityScore(ctx, g) {
 }
 
 export function effectiveDiscountPercent(ctx, g) {
-  const d = getDealInfo(ctx.itadByKey, g, ctx.displayCurrency);
-  if (d) return d.cut || 0;
-  return g.discount_percent || 0;
+  return Math.max(
+    nativeDiscountPercent(g),
+    itadDiscountPercent(ctx.itadByKey, g),
+    getDealInfo(ctx.itadByKey, g, ctx.displayCurrency)?.cut || 0,
+  );
 }
 
 export function effectiveSortPrice(ctx, g) {
-  const d = getDealInfo(ctx.itadByKey, g, ctx.displayCurrency);
-  if (d && d.price != null) return d.price;
-  return comparableStorePrice(g, ctx.displayCurrency);
+  return wishlistFilterPrice(ctx.itadByKey, g, ctx.displayCurrency);
 }
 
 function passesSearchQuery(g, p, q) {

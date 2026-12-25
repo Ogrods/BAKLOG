@@ -153,6 +153,8 @@ def _script_flags(script: str) -> set[str]:
     flags: set[str] = set()
     for m in re.finditer(r'add_argument\(\s*["\'](--[\w-]+)', text):
         flags.add(m.group(1))
+    if "add_refresh_arg" in text:
+        flags.add("--refresh")
     return flags
 
 

@@ -61,4 +61,23 @@ describe('gameSpotlightReason', () => {
     }));
     expect(reason?.eyebrow).toBe('Unplayed');
   });
+
+  it('does not tag Critically acclaimed from a calibrated Metacritic stand-in', async () => {
+    const { state } = await import('../js/state.js');
+    state.allGames = Array.from({ length: 20 }, (_, i) => ({
+      store: 'steam',
+      id: String(i),
+      steam_review_percent: 90,
+      steam_review_count: 100,
+      metacritic_score: 82,
+    }));
+    if (typeof window !== 'undefined') window._dataVersion = (window._dataVersion || 0) + 1;
+    const reason = gameSpotlightReason(game({
+      steam_review_percent: null,
+      steam_review_count: 0,
+      metacritic_score: 85,
+      hltb_main_hours: 12,
+    }));
+    expect(reason?.eyebrow).not.toBe('Critically acclaimed');
+  });
 });

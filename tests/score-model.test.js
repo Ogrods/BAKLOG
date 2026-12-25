@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isHiddenGem, MIN_REVIEW_COUNT, ratingValue, reviewScoreCellHtml, reviewScoreTitle, steamRatingValue } from '../js/game-core.js';
+import { isHiddenGem, MIN_REVIEW_COUNT, ratingValue, reviewScoreCellHtml, reviewScoreTitle, shownRatingValue, steamRatingValue } from '../js/game-core.js';
 import {
   computeMcOffset,
   mcOffsetFor,
@@ -98,6 +98,7 @@ describe('scoreInfo Metacritic fallback', () => {
   it('sorts and labels the fallback without treating it as a Steam score', () => {
     const g = { store: 'gog', id: 'mc-1', metacritic_score: 85 };
     expect(ratingValue(g)).toBe(93);
+    expect(shownRatingValue(g)).toBe(85);
     expect(steamRatingValue(g)).toBe(0);
     expect(reviewScoreCellHtml(g)).toContain('MC');
     expect(reviewScoreTitle(g)).toContain('Metacritic 85 (no Steam score)');

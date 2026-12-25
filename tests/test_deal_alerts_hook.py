@@ -42,7 +42,7 @@ def _finish(mgr, runs_dir: Path, key: str, exit_code: int) -> server.Run:
     return run
 
 
-@pytest.mark.parametrize("key", ["itad", "claims"])
+@pytest.mark.parametrize("key", ["itad", "claims", "wishlistPsn", "wishlistXbox", "wishlistNintendo"])
 def test_clean_price_runs_trigger_scan(mgr_and_scans, key):
     mgr, runs_dir, scans = mgr_and_scans
     run = _finish(mgr, runs_dir, key, 0)

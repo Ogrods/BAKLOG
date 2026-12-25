@@ -3,12 +3,12 @@
 
 import { state } from './state.js';
 import { escapeAttr, escapeHtml, formatNum } from './dom-util.js';
-import { gameKey, hltbMain, ratingValue, hasEnoughReviews, coverFallbackFor, libraryCoverFor, itchIsGame, combinedPlaytime, storeBadgeHtml, formatDollar } from './game-core.js';
+import { gameKey, hltbMain, ratingValue, shownRatingValue, hasEnoughReviews, reviewScoreLabel, reviewScoreTitle, coverFallbackFor, libraryCoverFor, itchIsGame, combinedPlaytime, storeBadgeHtml, formatDollar } from './game-core.js';
 import { affiliateUrl, hasLiveAffiliates } from './affiliate.js';
 import { freeItchCount, paidItchCount, itchSpendTotal } from './sabermetrics.js';
 import { gameGenresCanonical } from './genres.js';
 import { getPersonal, wishlistGamesBase } from './personal-storage.js';
-import { wishlistGamesWithDeals, dealHeroCardHtml, dealHeroEmptyHtml, dealSaleScoreboardCardHtml, dealStealsCardHtml, getDealInfo, dealScore, effectiveDiscountPercent, isStealDeal } from './deals.js';
+import { wishlistGamesWithDeals, dealHeroCardHtml, dealHeroEmptyHtml, dealSaleScoreboardCardHtml, dealStealsCardHtml, getDealInfo, dealScore, effectiveDiscountPercent, isStealDeal, isWishlistOnSale } from './deals.js';
 import { isItadDealsAvailable } from './itad-deal-gate.js';
 import {
   sponsoredDealCardHtml,
@@ -91,7 +91,7 @@ function coopPickRowHtml(g) {
   return `<button type="button" class="coop-pick-row" data-action="coop-pick-jump" data-key="${escapeAttr(key)}" title="Jump to ${escapeAttr(g.name)} in Library">
             <img class="coop-pick-cover" src="${escapeAttr(cover)}" alt="" loading="lazy" onerror="window.coverFallback(this)" />
             <span class="coop-pick-name-wrap"><span class="coop-pick-name">${escapeHtml(g.name)}</span>${storeBadgeHtml(g)}</span>
-            <span class="coop-pick-rating">${ratingValue(g)}%</span>
+            <span class="coop-pick-rating" title="${escapeAttr(reviewScoreTitle(g))}">${escapeHtml(reviewScoreLabel(g))}</span>
           </button>`;
 }
 
@@ -259,7 +259,7 @@ export function renderDashboardPicksVersus(games) {
   const fastAll = games
     .filter(g => getPersonal(g).status === "backlog"
       && (hltbMain(g) || 999) <= fastMax
-      && ratingValue(g) >= 80
+      && shownRatingValue(g) >= 80
       && hasEnoughReviews(g)
       && hasCover(g))
     .sort((a, b) => {
@@ -295,7 +295,7 @@ export function renderDashboardPicksVersus(games) {
   const fastEl = document.getElementById("dashVersusFast");
   if (ratedEl) {
     let html = rated.length
-      ? rated.map(g => row(g, gg => `${ratingValue(gg)}%`, "dash-versus-row--rated")).join("")
+      ? rated.map(g => row(g, gg => reviewScoreLabel(gg), "dash-versus-row--rated")).join("")
       : empty;
     if (ratedAd) html += sponsoredVersusRowHtml(ratedAd, { metric: 'rating', locationKey: 'dash-versus-rated' });
     ratedEl.innerHTML = html;
@@ -406,7 +406,7 @@ export function buildWishlistStatsHtml(slot = 'wishlist') {
     return cards.join('');
   }
 
-  const onSale = wl.filter(g => { const d = getDealInfo(g); return d && (d.cut || 0) > 0; });
+  const onSale = wl.filter(g => isWishlistOnSale(g));
   const withDeals = wishlistGamesWithDeals(wl);
   const topDeal = withDeals.length
     ? [...withDeals].sort((a, b) => dealScore(b) - dealScore(a))[0]
@@ -418,6 +418,7 @@ export function buildWishlistStatsHtml(slot = 'wishlist') {
   const cuts = [];
   for (const g of wl) {
     const d = getDealInfo(g);
+    if (g.price || g.discount_percent) hasPricing = true;
     if (!d) continue;
     if (d.price != null || d.regular != null || d.cut) hasPricing = true;
     const cut = effectiveDiscountPercent(g);
@@ -563,7 +564,7 @@ function renderItchHeroHtml(candidates) {
   const cover = libraryCoverFor(g);
   const fb = coverFallbackFor(g);
   const key = gameKey(g);
-  const rating = ratingValue(g);
+  const rating = reviewScoreLabel(g);
   const hltb = hltbMain(g);
   const metaParts = [];
   if (g.publisher) metaParts.push(`by ${escapeHtml(g.publisher)}`);
@@ -587,7 +588,7 @@ function renderItchHeroHtml(candidates) {
       <div class="itch-hero-body">
         <div class="itch-hero-head">
           <span class="itch-hero-name">${escapeHtml(g.name)}</span>
-          <span class="itch-hero-rating" title="itch.io community review %">${rating}%</span>
+          <span class="itch-hero-rating" title="${escapeAttr(reviewScoreTitle(g))}">${escapeHtml(rating)}</span>
         </div>
         ${metaHtml}
         ${desc}
@@ -673,7 +674,7 @@ export function renderDashboardItchRecap() {
   const failedItch = (typeof window !== 'undefined' && window.__dashFailedCovers) || new Set();
   const heroPool = gamesOnly
     .filter(g => getPersonal(g).status !== "finished" && combinedPlaytime(g) === 0)
-    .filter(g => ratingValue(g) >= ITCH_HERO_MIN_RATING && hasEnoughReviews(g))
+    .filter(g => shownRatingValue(g) >= ITCH_HERO_MIN_RATING && hasEnoughReviews(g))
     .filter(g => !!(g.library_image || g.header_image) && !failedItch.has(gameKey(g)))
     .slice(0, ITCH_HERO_MAX);
   const heroCandidates = resolveItchHeroOrder(heroPool);

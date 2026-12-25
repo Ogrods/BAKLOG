@@ -1636,6 +1636,56 @@ button[disabled] {
   justify-content: flex-end;
   align-items: flex-start;
 }
+.deal-price-native {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.deal-price-stack {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+.deal-price-line {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deal-price-shop {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+.deal-price-native-link {
+  max-width: 100%;
+  min-width: 0;
+}
+.deal-price-itad-compact {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.games-table td.col-price {
+  overflow: hidden;
+}
+.deal-badge-drop-compact {
+  padding: 0 0.2rem;
+  font-size: 0.62rem;
+}
+.games-table td.col-price .row-hero-pill {
+  max-width: 100%;
+  overflow: hidden;
+}
 .deal-price-link,
 .deal-price-row > div {
   line-height: 1.15;
@@ -9176,6 +9226,13 @@ button.coop-connector-stat:focus-visible {
   color: #fbbf24;
   font-size: 0.7rem;
   line-height: 1;
+}
+.steal-row-score {
+  color: #94a3b8;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .steal-row-cut {
   color: #34d399;

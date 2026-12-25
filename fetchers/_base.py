@@ -64,6 +64,73 @@ def add_only_new_arg(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_refresh_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Rebuild every wishlist row, including cached titles",
+    )
+
+
+WISHLIST_PRICE_FIELDS = ("price", "price_initial", "discount_percent", "currency")
+WISHLIST_FX_FIELDS = (
+    "price_amount",
+    "price_amount_initial",
+    "currency_native",
+    "price_native",
+    "price_initial_native",
+    "fx_converted",
+)
+
+
+def live_wishlist_price_usable(live: dict[str, Any] | None) -> bool:
+    if not isinstance(live, dict):
+        return False
+    price = live.get("price")
+    if price is None:
+        return False
+    if isinstance(price, str) and not price.strip():
+        return False
+    return True
+
+
+def overlay_wishlist_prices(cached: dict[str, Any], live: dict[str, Any] | None) -> dict[str, Any]:
+    """Copy live store prices onto a cached wishlist row when the live price is usable.
+
+    Missing live prices keep the cached sale. A later successful overlay may clear
+    ``discount_percent`` when the sale ended. FX snapshot fields are dropped so the
+    next conversion uses the new native price.
+    """
+    row = dict(cached)
+    if not live_wishlist_price_usable(live):
+        return row
+    changed = any(row.get(k) != live.get(k) for k in WISHLIST_PRICE_FIELDS)
+    if not changed:
+        return row
+    for key in WISHLIST_PRICE_FIELDS:
+        row[key] = live.get(key)
+    for key in WISHLIST_FX_FIELDS:
+        row.pop(key, None)
+    return row
+
+
+def apply_fx_before_wishlist_write(payload: dict[str, Any]) -> dict[str, Any]:
+    """Best-effort FX on a wishlist payload before it is written."""
+    try:
+        from shared.fx import ensure_fx_rates, load_fx_rates
+        from shared.wishlist_fx import apply_fx_to_catalog_payload, display_currency_for_profile
+
+        try:
+            rates = ensure_fx_rates()
+        except Exception:
+            rates = load_fx_rates()
+        if rates:
+            apply_fx_to_catalog_payload(payload, display_currency_for_profile(), rates)
+    except Exception:
+        pass
+    return payload
+
+
 def add_hltb_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--skip-hltb", action="store_true", help="Skip HowLongToBeat lookups")
     add_only_new_arg(parser)

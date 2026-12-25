@@ -125,6 +125,7 @@ def test_wishlist_only_new_refreshes_stale_and_unscored_rows(
 
     steam = MagicMock()
     steam.cached_app_details.return_value = {"metacritic": {"score": 84}}
+    steam.get_app_details.return_value = {"success": True, "data": {"type": "game"}}
     steam.get_review_summary.side_effect = lambda appid, **_: _summary({10: 91.0, 11: 66.0, 12: 1.0}[appid])
 
     monkeypatch.setattr(fetch_wishlist, "resolve_env", lambda key, **_: "x")
@@ -145,3 +146,58 @@ def test_wishlist_only_new_refreshes_stale_and_unscored_rows(
     assert out[11]["steam_review_percent"] == 66.0
     assert out[12]["steam_review_percent"] == 70.0
     assert out[10]["metacritic_score"] == 84
+
+
+def test_wishlist_only_new_overlays_steam_prices_with_refresh(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    catalog = tmp_path / "games_wishlist.json"
+    rows = [
+        {
+            "store": "wishlist",
+            "id": 20,
+            "appid": 20,
+            "name": "Cached Sale",
+            "price": "$19.99",
+            "price_initial": "$19.99",
+            "discount_percent": 0,
+            "currency": "USD",
+            "steam_review_percent": 80.0,
+            FETCHED_AT_FIELD: datetime.now(UTC).isoformat(),
+        },
+    ]
+    catalog.write_text(json.dumps({"games": rows}), encoding="utf-8")
+
+    steam = MagicMock()
+    steam.cached_app_details.return_value = None
+    steam.get_app_details.return_value = {
+        "success": True,
+        "data": {
+            "type": "game",
+            "price_overview": {
+                "currency": "USD",
+                "final": 999,
+                "initial": 1999,
+                "discount_percent": 50,
+            },
+        },
+    }
+    steam.get_review_summary.side_effect = lambda appid, **_: _summary(80.0)
+
+    monkeypatch.setattr(fetch_wishlist, "resolve_env", lambda key, **_: "x")
+    monkeypatch.setattr(fetch_wishlist, "fetch_wishlist_items", lambda *_a: [{"appid": 20}])
+    monkeypatch.setattr(fetch_wishlist, "load_existing_games", lambda _p: {str(r["id"]): r for r in rows})
+    monkeypatch.setattr(
+        fetch_wishlist, "write_catalog_text", lambda _p, text: catalog.write_text(text, encoding="utf-8")
+    )
+    monkeypatch.setattr(fetch_wishlist, "refuse_drift_result", lambda *a, **k: None)
+    with patch.object(fetch_wishlist, "load_dotenv"), patch.object(fetch_wishlist, "SteamClient", return_value=steam):
+        with patch.object(fetch_wishlist, "HltbClient"):
+            with patch.object(
+                fetch_wishlist.sys, "argv", ["fetch_wishlist.py", "--skip-hltb", "--only-new", "--allow-empty"]
+            ):
+                assert fetch_wishlist.main() == 0
+    steam.get_app_details.assert_called_with(20, refresh=True)
+    out = json.loads(catalog.read_text(encoding="utf-8"))["games"][0]
+    assert out["price"] == "$9.99"
+    assert out["discount_percent"] == 50

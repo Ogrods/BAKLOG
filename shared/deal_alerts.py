@@ -24,9 +24,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from fetchers.registry import WISHLIST_JSON_BY_KEY
 from shared.free_claims_sources import claim_match_keys
-from shared.profile_paths import free_claims_path, itad_path, profile_cache_dir
+from shared.fx import parse_price_amount
+from shared.profile_paths import catalog_path, free_claims_path, itad_path, profile_cache_dir
 from shared.safe_write import atomic_write_text
+from shared.wishlist_keys import wishlist_lookup_key
 
 STATE_VERSION = 1
 MAX_PENDING = 25
@@ -35,6 +38,11 @@ MAX_SEEN_CLAIM_KEYS = 2000
 PRICE_EVENT_TTL = timedelta(days=7)
 # Same threshold as applyItadPriceSnapshot in js/deals.js.
 DROP_EPSILON = 0.009
+NATIVE_CONSOLE_SHOPS = {
+    "wishlistPsn": "PlayStation",
+    "wishlistXbox": "Xbox",
+    "wishlistNintendo": "Nintendo",
+}
 
 _LOCK = threading.Lock()
 
@@ -185,6 +193,80 @@ def scan_prices(state: State, itad_doc: dict | None, *, emit: bool = True, now: 
     return events
 
 
+def _native_console_catalogs(profile_id: str | None = None) -> dict[str, Path]:
+    return {
+        key: catalog_path(WISHLIST_JSON_BY_KEY[key], profile_id=profile_id)
+        for key in NATIVE_CONSOLE_SHOPS
+    }
+
+
+def _native_amount_and_currency(row: dict) -> tuple[float | None, str | None]:
+    native_price = row.get("price_native") if row.get("price_native") not in (None, "") else row.get("price")
+    native_ccy = row.get("currency_native") or row.get("currency")
+    if isinstance(native_price, str) and native_price.strip().lower() == "free":
+        amount = 0.0
+    else:
+        amount = parse_price_amount(native_price)
+    currency = str(native_ccy).strip().upper() if native_ccy else None
+    return amount, currency
+
+
+def scan_native_console_prices(
+    state: State,
+    catalogs: dict[str, dict | None],
+    *,
+    emit: bool = True,
+    now: datetime | None = None,
+) -> list[Event]:
+    """Diff native PSN/Xbox/Nintendo wishlist prices. Snapshot keys use a native: prefix."""
+    now = now or _now()
+    snapshot: dict = state["price_snapshot"]
+    events: list[Event] = []
+    for fetcher_key, shop in NATIVE_CONSOLE_SHOPS.items():
+        doc = catalogs.get(fetcher_key)
+        games = doc.get("games") if isinstance(doc, dict) else None
+        if not isinstance(games, list):
+            continue
+        for row in games:
+            if not isinstance(row, dict):
+                continue
+            lookup = wishlist_lookup_key(fetcher_key, row)
+            if not lookup:
+                continue
+            key = f"native:{lookup}"
+            amount, currency = _native_amount_and_currency(row)
+            if amount is None:
+                continue
+            prev = snapshot.get(key)
+            old = _to_price(prev.get("price")) if isinstance(prev, dict) else None
+            same_currency = isinstance(prev, dict) and prev.get("currency") == currency
+            snapshot[key] = {
+                "price": amount,
+                "cut": row.get("discount_percent"),
+                "currency": currency,
+            }
+            if not emit or old is None or not same_currency or not amount < old - DROP_EPSILON:
+                continue
+            title = str(row.get("name") or "").strip()
+            event = {
+                "id": f"drop:{key}:{round(amount * 100)}",
+                "kind": "price_drop",
+                "key": key,
+                "title": title,
+                "price": amount,
+                "was": old,
+                "cut": row.get("discount_percent"),
+                "shop": shop,
+                "currency": currency,
+                "price_str": row.get("price_native") or row.get("price"),
+                "url": row.get("store_url"),
+                "created_at": _iso(now),
+            }
+            if event["title"] and _queue(state, event):
+                events.append(event)
+    return events
+
+
 def scan_claims(
     state: State,
     claims_doc: dict | None,
@@ -292,6 +374,10 @@ def scan(
         now = now or _now()
         itad_doc = _read_json(itad_path(profile_id=profile_id))
         claims_doc = _read_json(free_claims_path(profile_id=profile_id))
+        native_docs = {
+            key: _read_json(path)
+            for key, path in _native_console_catalogs(profile_id).items()
+        }
         is_pro = _default_pro() if pro is None else pro
         emit = alerts_enabled(profile_id) if enabled is None else enabled
         with _LOCK:
@@ -305,6 +391,16 @@ def scan(
             if claims_doc is not None:
                 queued += len(scan_claims(state, claims_doc, pro=is_pro, emit=emit and "claims" in seeded, now=now))
                 seeded.setdefault("claims", _iso(now))
+            if any(doc is not None for doc in native_docs.values()):
+                queued += len(
+                    scan_native_console_prices(
+                        state,
+                        native_docs,
+                        emit=emit and "native_console" in seeded,
+                        now=now,
+                    )
+                )
+                seeded.setdefault("native_console", _iso(now))
             if seeded and not state["seeded_at"]:
                 state["seeded_at"] = _iso(now)
             trim(state, now)

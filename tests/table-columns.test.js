@@ -11,9 +11,14 @@ import {
   migrateColumnPrefs,
   toggleableColumns,
 } from '../js/table-columns.js';
+import { setAuthStatusSnapshot } from '../js/connections-status.js';
 
 beforeEach(() => {
   state.prefs = { columns: {} };
+  state.wishlistGames = [];
+  state.wishlistCrossStoreHiddenKeys = new Set();
+  state.personal = {};
+  setAuthStatusSnapshot([]);
 });
 
 describe('table-columns', () => {
@@ -22,6 +27,19 @@ describe('table-columns', () => {
     expect(isColumnVisible('library', 'played')).toBe(true);
     expect(isColumnVisible('wishlist', 'played')).toBe(false);
     expect(isColumnVisible('wishlist', 'lastplayed')).toBe(false);
+  });
+
+  it('hides wishlist price without ITAD or native prices, and shows it for a native sale', () => {
+    expect(isColumnVisible('wishlist', 'price')).toBe(false);
+    state.wishlistGames = [{
+      store: 'wishlist',
+      id: 'psn-1',
+      name: 'Console Sale',
+      price: '$12.00',
+      discount_percent: 50,
+    }];
+    expect(isColumnVisible('wishlist', 'price')).toBe(true);
+    expect(isColumnVisible('library', 'price')).toBe(true);
   });
 
   it('locked columns are always visible', () => {

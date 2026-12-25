@@ -119,6 +119,26 @@ describe('sabermetrics', () => {
     expect(isBarrel(game({ steam_review_percent: 90, hltb_main_hours: 20 }))).toBe(false);
   });
 
+  it('isBarrel and isLeveragePick follow the shown Metacritic score', () => {
+    state.allGames = Array.from({ length: 20 }, (_, i) => ({
+      store: 'steam',
+      id: String(i),
+      steam_review_percent: 90,
+      steam_review_count: 100,
+      metacritic_score: 82,
+    }));
+    window._dataVersion = (window._dataVersion || 0) + 1;
+    const mc = game({
+      steam_review_percent: null,
+      steam_review_count: 0,
+      metacritic_score: 79,
+      hltb_main_hours: 8,
+    });
+    state.itadByKey = { 'steam:1': { price: 9.99, cut: 60, shop: 'Steam' } };
+    expect(isBarrel(mc)).toBe(false);
+    expect(isLeveragePick(mc)).toBe(false);
+  });
+
   it('luckAdjustedRating regresses low review counts toward rBar', () => {
     const snap = buildLibrarySnapshot([
       game({ steam_review_percent: 70, id: '1' }),

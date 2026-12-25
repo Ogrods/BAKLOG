@@ -8,6 +8,10 @@ import {
   gameKey,
   hltbMain,
   ratingValue,
+  shownRatingValue,
+  scoreInfoFor,
+  steamRatingValue,
+  reviewScoreLabel,
   steamAppIdFromGame,
   spotlightArtCandidates,
   hasEnoughReviews,
@@ -319,7 +323,7 @@ function pickStinkerGame(eligible) {
   let worstRating = Infinity;
   for (const g of eligible) {
     if (!hasEnoughReviews(g)) continue;
-    const r = ratingValue(g);
+    const r = shownRatingValue(g);
     if (r <= 0) continue;
     if (r < worstRating) {
       worstRating = r;
@@ -858,6 +862,7 @@ export function computeRecentAdditions(games, cap = 10) {
 
 export function gameSpotlightReason(g, recentKeys) {
   const rating = ratingValue(g);
+  const shown = shownRatingValue(g);
   const hltb = hltbMain(g);
   const personal = getPersonal(g);
   const enough = hasEnoughReviews(g);
@@ -873,7 +878,7 @@ export function gameSpotlightReason(g, recentKeys) {
     // "Replay" — capped to ~6% of pool in pickSpotlightGames so finished games
     // appear less often than the other categories. Only worth-revisiting
     // titles (well-reviewed, enough sample) qualify.
-    if (rating >= 82 && enough) {
+    if (shown >= 82 && enough) {
       return { eyebrow: "Replay", score: rating - 25, isReplay: true };
     }
     return null;
@@ -894,12 +899,12 @@ export function gameSpotlightReason(g, recentKeys) {
   if (
     (status === "playing" || status === "unfinished") &&
     playtime >= 30 &&
-    rating >= 70 &&
+    shown >= 70 &&
     enough
   ) {
     return { eyebrow: "Return to", score: rating + 6 };
   }
-  if (status === "next" && rating >= 70 && enough) {
+  if (status === "next" && shown >= 70 && enough) {
     return { eyebrow: "Up next", score: rating + 10 };
   }
   if (isItadDealsAvailable() && isLeveragePick(g)) {
@@ -909,7 +914,11 @@ export function gameSpotlightReason(g, recentKeys) {
   // so the perfection deserves a grain of salt. Checked before Barrel/Quick win
   // so a suspicious perfect score isn't masked by a routine elite-short tag.
   const reviewCount = g.steam_review_count || 0;
-  if (rating >= 100 && reviewCount >= 0 && reviewCount < 50) {
+  if (
+    scoreInfoFor(g).source === "steam" &&
+    steamRatingValue(g) >= 100 &&
+    reviewCount < 50
+  ) {
     return { eyebrow: "Supposedly perfect", score: rating - 2 };
   }
   if (isBarrel(g)) {
@@ -918,59 +927,59 @@ export function gameSpotlightReason(g, recentKeys) {
   // "On sale now" is intentionally NOT tagged for library games — a discount on
   // something you already own isn't actionable. The category is sourced from the
   // wishlist instead (see wishlist on-sale injection in pickSpotlightGames).
-  if (releasedWithinMonths(g, 12) && rating >= 70) {
+  if (releasedWithinMonths(g, 12) && shown >= 70) {
     return { eyebrow: "New release", score: rating + 7 };
   }
-  if (g.coop_online && rating >= 72 && enough) {
+  if (g.coop_online && shown >= 72 && enough) {
     return { eyebrow: "Co-op campaign", score: rating + 5 };
   }
-  if (g.coop_local && rating >= 70) {
+  if (g.coop_local && shown >= 70) {
     return { eyebrow: "Couch co-op", score: rating + 4 };
   }
   const mc = metacriticScore(g);
-  if (mc != null && mc >= 88 && rating >= 75) {
+  if (mc != null && mc >= 88 && shown >= 75) {
     return { eyebrow: "Critic darling", score: rating + 6 };
   }
-  if (isDeckReady(g) && rating >= 75 && enough) {
+  if (isDeckReady(g) && shown >= 75 && enough) {
     return { eyebrow: "Deck ready", score: rating + 2 };
   }
-  if (releasedBeforeYears(g, 12) && rating >= 78 && enough) {
+  if (releasedBeforeYears(g, 12) && shown >= 78 && enough) {
     return { eyebrow: "Aged classic", score: rating - 1 };
   }
-  if (hltb && hltb >= 40 && rating >= 80 && enough) {
+  if (hltb && hltb >= 40 && shown >= 80 && enough) {
     return { eyebrow: "Long haul", score: rating + 1 };
   }
-  if (rating >= 88 && enough && hltb && hltb <= 8) {
+  if (shown >= 88 && enough && hltb && hltb <= 8) {
     return { eyebrow: "Top-rated quick pick", score: rating + 8 };
   }
-  if (rating >= 90 && enough) {
+  if (shown >= 90 && enough) {
     return { eyebrow: "Critically acclaimed", score: rating + 4 };
   }
-  if (rating >= 78 && hltb && hltb <= 5) {
+  if (shown >= 78 && hltb && hltb <= 5) {
     return { eyebrow: "Quick win", score: rating + 2 };
   }
-  if (rating >= 82 && enough) {
+  if (shown >= 82 && enough) {
     return { eyebrow: "Highly rated", score: rating };
   }
-  if (rating >= 80 && !enough) {
+  if (shown >= 80 && !enough) {
     return { eyebrow: "Hidden gem", score: rating - 3 };
   }
-  if (rating >= 75 && enough) {
+  if (shown >= 75 && enough) {
     return { eyebrow: "Solid pick", score: rating - 5 };
   }
-  if (hltb && hltb >= 8 && hltb <= 15 && rating >= 72) {
+  if (hltb && hltb >= 8 && hltb <= 15 && shown >= 72) {
     return { eyebrow: "Weekend-sized", score: rating - 4 };
   }
-  if (hltb && hltb <= 4 && rating > 0) {
+  if (hltb && hltb <= 4 && shown > 0) {
     return { eyebrow: "Fast finish", score: rating - 6 };
   }
-  if (rating >= 70) {
+  if (shown >= 70) {
     return { eyebrow: "Worth a look", score: rating - 10 };
   }
   // Discovery fallbacks for backlog titles that earned no rating-driven category
   // above. Ordered most-specific first so a blank-slate game reads as one rather
   // than picking up a partial label.
-  const noRating = rating <= 0;
+  const noRating = shown <= 0;
   const noHltb = !hltb;
   const neverPlayed = playtime <= 0;
   if (noRating && noHltb && neverPlayed) {
@@ -1012,12 +1021,12 @@ export function pickSpotlightGames(games, snapIn) {
   const wishlistOnSale = isItadDealsAvailable()
     ? wishlistGamesBase()
         .filter(hasArt)
-        .filter((g) => isOnSale(g) && hasEnoughReviews(g) && ratingValue(g) >= 70)
+        .filter((g) => isOnSale(g) && hasEnoughReviews(g) && shownRatingValue(g) >= 70)
         .map((g) => {
           const deal = getDealInfo(g);
           const cut = deal?.cut || 0;
-          const rating = ratingValue(g);
-          const metaParts = [`<strong>${rating}%</strong> review`];
+          const ratingLabel = reviewScoreLabel(g);
+          const metaParts = [`<strong>${escapeHtml(ratingLabel)}</strong> review`];
           if (cut > 0) {
             metaParts.push(
               `<strong class="dash-spotlight-cut ${cutBucketClass(cut)}">-${cut}%</strong> off`,
@@ -1032,7 +1041,7 @@ export function pickSpotlightGames(games, snapIn) {
             g,
             reason: {
               eyebrow: "On sale now",
-              score: rating + 9,
+              score: ratingValue(g) + 9,
               isWishlistSale: true,
               metaParts,
             },
@@ -1054,7 +1063,7 @@ export function pickSpotlightGames(games, snapIn) {
       score: rating + 11,
       metaParts: [
         `<strong>${mvp.war} WAR</strong>`,
-        `<strong>${rating}%</strong> review`,
+        `<strong>${escapeHtml(reviewScoreLabel(mvp.g))}</strong> review`,
         `<strong>${escapeHtml(hltbStr)}</strong> main`,
       ],
     });
@@ -1436,7 +1445,7 @@ export function spotlightInnerHtml(g) {
   const candidates = spotlightArtCandidates(g);
   const art = candidates[0] || "";
   const candidateAttr = escapeAttr(candidates.join("|"));
-  const rating = ratingValue(g);
+  const rating = reviewScoreLabel(g);
   const status = getPersonal(g).status || "backlog";
   const statusLabel =
     g.store === "wishlist"
@@ -1460,7 +1469,7 @@ export function spotlightInnerHtml(g) {
     ? [storeGlyph, ...customMeta]
     : [
         storeGlyph,
-        `<strong>${rating}%</strong> review`,
+        `<strong>${escapeHtml(rating)}</strong> review`,
         ...(secondaryStat ? [secondaryStat] : []),
         escapeHtml(statusLabel),
       ];
@@ -1475,7 +1484,7 @@ export function spotlightInnerHtml(g) {
     <div class="dash-spotlight-body">
       <span class="dash-spotlight-eyebrow"${eyebrowTitleAttr}>${escapeHtml(displayEyebrow)}</span>
       <span class="dash-spotlight-title">${escapeHtml(g.name)}</span>
-      <span class="dash-spotlight-meta" title="Review % · HLTB main · status (or sale info)">${renderMetaParts(metaParts)}</span>
+      <span class="dash-spotlight-meta" title="Review score · HLTB main · status (or sale info)">${renderMetaParts(metaParts)}</span>
     </div>
     <div class="dash-spotlight-veil" aria-hidden="true"></div>`;
 }

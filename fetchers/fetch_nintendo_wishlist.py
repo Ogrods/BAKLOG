@@ -20,7 +20,7 @@ import re
 import sys
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -36,9 +36,12 @@ from clients.nintendo_catalog import carry_catalog_fields, nintendo_link
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
+    add_refresh_arg,
+    apply_fx_before_wishlist_write,
     carry_enrichment_from_catalog,
     catalog_file,
     configure_stdout,
+    overlay_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -105,7 +108,7 @@ _URL_KEYS = frozenset({"url", "href", "link", "productUrl", "product_url", "path
 _PRICE_KEYS = frozenset(
     {
         "price", "prices", "regularPrice", "discountPrice", "salePrice",
-        "currentPrice", "msrp", "listPrice",
+        "currentPrice", "msrp", "listPrice", "finalPrice",
     }
 )
 
@@ -277,7 +280,16 @@ def _parse_price_value(raw: Any) -> tuple[float | None, str | None]:
             or raw.get("currencyCode")
             or raw.get("CurrencyCode")
         )
-        for key in ("rawValue", "amount", "value", "price", "formattedValue"):
+        for key in (
+            "rawValue",
+            "amount",
+            "value",
+            "price",
+            "formattedValue",
+            "finalPrice",
+            "regularPrice",
+            "discountPrice",
+        ):
             v = raw.get(key)
             if isinstance(v, (int, float)):
                 return float(v), str(currency) if currency else None
@@ -288,22 +300,57 @@ def _parse_price_value(raw: Any) -> tuple[float | None, str | None]:
     return None, None
 
 
+def _price_key_match(key: str) -> bool:
+    kl = key.lower()
+    return key in _PRICE_KEYS or "price" in kl
+
+
 def _pick_prices(obj: dict) -> tuple[str | None, str | None, int | None, str | None]:
     sale = None
     regular = None
     currency = None
-    for k in _PRICE_KEYS:
-        v = obj.get(k)
+    percent = None
+    for k, v in obj.items():
+        if not _price_key_match(str(k)):
+            continue
         if isinstance(v, dict):
-            for sub_k, sub_v in v.items():
-                sub = sub_v if isinstance(sub_v, dict) else {sub_k: sub_v}
-                amt, cur = _parse_price_value(sub)
-                if cur and not currency:
-                    currency = cur
-                sk = sub_k.lower()
+            cur = v.get("currency") or v.get("currencyCode") or v.get("CurrencyCode")
+            if cur and not currency:
+                currency = cur
+            if v.get("percentOff") is not None and percent is None:
+                try:
+                    percent = int(v.get("percentOff"))
+                except (TypeError, ValueError):
+                    percent = None
+            for amount_key, dest in (
+                ("finalPrice", "sale"),
+                ("discountPrice", "sale"),
+                ("salePrice", "sale"),
+                ("currentPrice", "sale"),
+                ("regularPrice", "regular"),
+                ("listPrice", "regular"),
+                ("msrp", "regular"),
+            ):
+                if amount_key not in v:
+                    continue
+                amt, cur2 = _parse_price_value(v.get(amount_key))
+                if cur2 and not currency:
+                    currency = cur2
                 if amt is None:
                     continue
-                if "discount" in sk or "sale" in sk or "current" in sk:
+                if dest == "sale" and sale is None:
+                    sale = amt
+                elif dest == "regular" and regular is None:
+                    regular = amt
+            for sub_k, sub_v in v.items():
+                sub = sub_v if isinstance(sub_v, dict) else {sub_k: sub_v}
+                amt, cur = _parse_price_value(sub if isinstance(sub_v, dict) else sub_v)
+                if cur and not currency:
+                    currency = cur
+                sk = str(sub_k).lower()
+                if amt is None:
+                    continue
+                if "discount" in sk or "sale" in sk or "current" in sk or sk == "finalprice":
                     sale = amt if sale is None else sale
                 elif "regular" in sk or "msrp" in sk or "list" in sk:
                     regular = amt if regular is None else regular
@@ -311,7 +358,12 @@ def _pick_prices(obj: dict) -> tuple[str | None, str | None, int | None, str | N
             amt, cur = _parse_price_value(v)
             if cur and not currency:
                 currency = cur
-            if amt is not None and sale is None:
+            kl = str(k).lower()
+            if amt is None:
+                continue
+            if "regular" in kl or "msrp" in kl or "list" in kl:
+                regular = amt if regular is None else regular
+            elif sale is None:
                 sale = amt
 
     cur_norm = normalize_currency_code(currency)
@@ -326,6 +378,8 @@ def _pick_prices(obj: dict) -> tuple[str | None, str | None, int | None, str | N
     discount = None
     if sale is not None and regular is not None and regular > 0 and sale < regular:
         discount = round(100 * (1 - sale / regular))
+    elif percent and percent > 0:
+        discount = percent
     return _fmt(sale), _fmt(regular), discount, cur_norm
 
 
@@ -531,16 +585,61 @@ def _parse_wishlist_html_href_scrape(html: str) -> list[WishlistItem]:
     return sorted(found.values(), key=lambda x: x.title.lower())
 
 
+def _merge_ssr_prices(items: list[WishlistItem], html: str) -> list[WishlistItem]:
+    """Fill missing GraphQL prices from SSR when the storefront still ships them there."""
+    if not items or all(it.price for it in items):
+        return items
+    ssr = {it.product_id: it for it in _parse_wishlist_html_structured(html)}
+    if not ssr:
+        return items
+    merged: list[WishlistItem] = []
+    for it in items:
+        alt = ssr.get(it.product_id)
+        if alt and not it.price and alt.price:
+            it = replace(
+                it,
+                price=alt.price,
+                price_initial=alt.price_initial,
+                discount_percent=alt.discount_percent,
+                currency=alt.currency or it.currency,
+            )
+        merged.append(it)
+    return merged
+
+
 def parse_wishlist_sources(html: str, api_payloads: list[Any]) -> list[WishlistItem]:
     """GraphQL-first wishlist rows; structured SSR only when no Wishlist GraphQL.
 
     When any payload has ``customer.wishList.items`` (including ``[]``), HTML must
-    not backfill. Href product-tile scrape is dump/debug only
-    (``_parse_wishlist_html_href_scrape``).
+    not add extra titles. Missing GraphQL prices may still be filled from SSR
+    price objects on the same product ids. Href product-tile scrape is dump/debug
+    only (``_parse_wishlist_html_href_scrape``).
     """
     if any(_wishlist_graphql_ok(p) for p in api_payloads):
-        return _parse_wishlist_graphql_items(api_payloads)
+        return _merge_ssr_prices(_parse_wishlist_graphql_items(api_payloads), html)
     return _parse_wishlist_html_structured(html)
+
+
+def _wishlist_has_next_page(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    wl = ((payload.get("data") or {}).get("customer") or {}).get("wishList") or {}
+    if not isinstance(wl, dict):
+        return False
+    if wl.get("hasNextPage") is True:
+        return True
+    items = wl.get("items")
+    return (
+        wl.get("hasNextPage") is None
+        and isinstance(items, list)
+        and len(items) >= int(_WISHLIST_GQL_VARIABLES["pageSize"])
+    )
+
+
+def _wishlist_gql_variables(page: int) -> dict[str, Any]:
+    vars_ = dict(_WISHLIST_GQL_VARIABLES)
+    vars_["page"] = page
+    return vars_
 
 
 def _signed_out(html: str, url: str) -> bool:
@@ -673,7 +772,7 @@ def _graphql_auth_ready(auth_state: dict) -> bool:
     )
 
 
-def _direct_wishlist_graphql(ctx, auth_state: dict) -> dict | None:
+def _direct_wishlist_graphql(ctx, auth_state: dict, *, page: int = 1) -> dict | None:
     """Call the Wishlist persisted query with storefront auth headers."""
     if not _graphql_auth_ready(auth_state):
         return None
@@ -694,7 +793,7 @@ def _direct_wishlist_graphql(ctx, auth_state: dict) -> dict | None:
         {"persistedQuery": {"version": 1, "sha256Hash": WISHLIST_GQL_HASH}},
         separators=(",", ":"),
     )
-    variables = json.dumps(_WISHLIST_GQL_VARIABLES, separators=(",", ":"))
+    variables = json.dumps(_wishlist_gql_variables(page), separators=(",", ":"))
     url = (
         "https://graph.nintendo.com/?operationName=Wishlist"
         f"&variables={quote(variables)}&extensions={quote(extensions)}"
@@ -823,7 +922,7 @@ def _issue_storefront_tokens_via_page(page, auth_state: dict) -> bool:
     return _graphql_auth_ready(auth_state) and not _is_guest_storefront_auth(session)
 
 
-def _direct_wishlist_graphql_via_page(page, auth_state: dict) -> dict | None:
+def _direct_wishlist_graphql_via_page(page, auth_state: dict, *, page_num: int = 1) -> dict | None:
     """Replay Wishlist GraphQL from the page context (full browser cookie jar)."""
     if not _graphql_auth_ready(auth_state):
         return None
@@ -832,7 +931,7 @@ def _direct_wishlist_graphql_via_page(page, auth_state: dict) -> dict | None:
         {"persistedQuery": {"version": 1, "sha256Hash": WISHLIST_GQL_HASH}},
         separators=(",", ":"),
     )
-    variables = json.dumps(_WISHLIST_GQL_VARIABLES, separators=(",", ":"))
+    variables = json.dumps(_wishlist_gql_variables(page_num), separators=(",", ":"))
     url = (
         "https://graph.nintendo.com/?operationName=Wishlist"
         f"&variables={quote(variables)}&extensions={quote(extensions)}"
@@ -1065,6 +1164,24 @@ def _fetch_with_profile(
                     if direct_payload:
                         api_payloads.append(direct_payload)
 
+            graphql_pages = [p for p in api_payloads if _wishlist_graphql_ok(p)]
+            if graphql_pages:
+                last_payload = graphql_pages[-1]
+                page_num = 1
+                while _wishlist_has_next_page(last_payload) and page_num < 40:
+                    page_num += 1
+                    nxt = None
+                    if _graphql_auth_ready(auth_state):
+                        nxt = _direct_wishlist_graphql(ctx, auth_state, page=page_num)
+                    if not nxt:
+                        nxt = _direct_wishlist_graphql_via_page(
+                            page, auth_state, page_num=page_num
+                        )
+                    if not nxt:
+                        break
+                    api_payloads.append(nxt)
+                    last_payload = nxt
+
             try:
                 rendered = page.content()
                 if len(rendered) > len(page_html):
@@ -1151,6 +1268,7 @@ def main() -> int:
     )
     parser.add_argument("--hltb", action="store_true", help="Look up HowLongToBeat hours (slow)")
     add_only_new_arg(parser)
+    add_refresh_arg(parser)
     parser.add_argument(
         "--dump",
         action="store_true",
@@ -1284,8 +1402,8 @@ def main() -> int:
     for i, item in enumerate(items, 1):
         row_id = f"nintendo-{item.product_id}"
         cached = existing.get(row_id)
-        if args.only_new and cached:
-            rows.append(cached)
+        if args.only_new and cached and not args.refresh:
+            rows.append(overlay_wishlist_prices(cached, _build_row(item, None)))
             continue
         print(f"[{i}/{len(items)}] {item.title}", flush=True)
         hltb = None
@@ -1313,6 +1431,7 @@ def main() -> int:
         "game_count": len(rows),
         "games": sorted(rows, key=lambda g: (g.get("name") or "").lower()),
     }
+    apply_fx_before_wishlist_write(payload)
     write_catalog_text(GAMES_NINTENDO_WISHLIST_JSON, json.dumps(payload, indent=2, ensure_ascii=False))
     print(f"\nWrote {len(rows)} games to {GAMES_NINTENDO_WISHLIST_JSON}.", flush=True)
     stats.ok = len(rows)

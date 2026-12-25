@@ -94,6 +94,11 @@ const GAMES = [
     store: 'wishlist', id: 15, name: 'Credible Steal',
     steam_review_percent: 90, steam_review_count: 2000,
   },
+  {
+    store: 'wishlist', id: 'psn-1', name: 'Console Sale',
+    wishlist_store: 'psn', price: '$12.00', price_initial: '$24.00',
+    discount_percent: 50, currency: 'USD',
+  },
 ];
 
 const ITAD = {
@@ -104,6 +109,7 @@ const ITAD = {
   'steam:9': { price: 14.0, cut: 10 },
   'wishlist:14': { price: 7.0, cut: 60, is_historical_low: true },
   'wishlist:15': { price: 6.0, cut: 70, is_historical_low: true },
+  'wishlist:psn-1': { price: 18.0, cut: 10, shop: 'Steam' },
 };
 
 const PERSONAL = {
@@ -305,6 +311,16 @@ describe('deals primitive parity', () => {
     for (const g of GAMES) {
       expect(tq.effectiveSortPrice(ctx, g)).toBe(dealsCanon.effectiveSortPrice(g));
     }
+  });
+
+  it('isWishlistOnSale matches for native or ITAD cuts', () => {
+    for (const g of GAMES) {
+      expect(tq.isWishlistOnSale(state.itadByKey, g)).toBe(dealsCanon.isWishlistOnSale(g));
+    }
+    const consoleSale = GAMES.find(g => g.id === 'psn-1');
+    expect(dealsCanon.isWishlistOnSale(consoleSale)).toBe(true);
+    expect(dealsCanon.effectiveDiscountPercent(consoleSale)).toBe(50);
+    expect(dealsCanon.effectiveSortPrice(consoleSale)).toBe(12);
   });
 
   it('isOwnedByTitle matches', () => {

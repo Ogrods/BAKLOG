@@ -10,7 +10,7 @@ Keep library data current and backfill metadata after fetchers run.
 
 **Auto-enrich** (default off): after a library fetch adds games, optionally queues HLTB, reviews, covers, and co-op tags. Turn it on from the Fetcher health panel if you want that.
 
-On the free tier, store refresh is one store at a time, on demand (click a fetcher chip). Pro adds scheduled refresh while the app is closed - see [FAQ](faq.md).
+On the free tier, store refresh is one store at a time, on demand (click a fetcher chip). A normal wishlist click refreshes prices for titles already saved. Shift+click rebuilds every wishlist row. Pro adds scheduled refresh while the app is closed, including connected wishlists - see [FAQ](faq.md).
 
 ## Fetcher health row
 

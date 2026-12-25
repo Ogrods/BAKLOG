@@ -41,9 +41,12 @@ from clients.hltb_client import HltbClient
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
+    add_refresh_arg,
+    apply_fx_before_wishlist_write,
     carry_enrichment_from_catalog,
     catalog_file,
     configure_stdout,
+    overlay_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -448,6 +451,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Fetch Epic wishlist into games_wishlist_epic.json")
     parser.add_argument("--hltb", action="store_true", help="Look up HowLongToBeat hours (slow)")
     add_only_new_arg(parser)
+    add_refresh_arg(parser)
     parser.add_argument("--country", default="US", help="Storefront country code (default US)")
     parser.add_argument("--locale", default="en-US", help="Storefront locale (default en-US)")
     parser.add_argument(
@@ -522,8 +526,8 @@ def main() -> int:
         hltb = None
         row_id = f"epic-{el.get('namespace') or offer.get('namespace')}:{el.get('offerId') or offer.get('id')}"
         cached = existing.get(row_id)
-        if args.only_new and cached:
-            rows.append(cached)
+        if args.only_new and cached and not args.refresh:
+            rows.append(overlay_wishlist_prices(cached, _price_fields(offer)))
             continue
         if hltb_client and name:
             if cached and cached.get("hltb_main_hours") is not None:
@@ -553,6 +557,7 @@ def main() -> int:
         "game_count": len(rows),
         "games": sorted(rows, key=lambda g: (g.get("name") or "").lower()),
     }
+    apply_fx_before_wishlist_write(payload)
     write_catalog_text(GAMES_WISHLIST_EPIC_JSON, json.dumps(payload, indent=2, ensure_ascii=False))
     print(f"\nWrote {len(rows)} games to {GAMES_WISHLIST_EPIC_JSON}.", flush=True)
     print("Reload the dashboard to see Epic items in the Wishlist tab.", flush=True)

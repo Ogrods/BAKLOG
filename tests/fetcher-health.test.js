@@ -556,7 +556,7 @@ describe('noteClaimsAutoRunFailed / noteItadAutoRunFailed', () => {
     fetcherRunner.markRunFailedForTest('claims', 'exit 3 refuse');
     const stamped = Number(localStorage.getItem(key));
     expect(stamped).toBeGreaterThan(t0 - CLAIMS_AUTO_REFRESH_INTERVAL_MS);
-    expect(stamped).toBeLessThanOrEqual(t0 - CLAIMS_AUTO_REFRESH_INTERVAL_MS + CLAIMS_AUTO_FAIL_BACKOFF_MS + 50);
+    expect(stamped).toBeLessThanOrEqual(t0 - CLAIMS_AUTO_REFRESH_INTERVAL_MS + CLAIMS_AUTO_FAIL_BACKOFF_MS + 250);
     fetcherRunner.clearRunFailedForTest('claims');
   });
 

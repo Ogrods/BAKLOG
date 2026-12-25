@@ -33,9 +33,12 @@ from clients.hltb_client import HltbClient
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
+    add_refresh_arg,
+    apply_fx_before_wishlist_write,
     carry_enrichment_from_catalog,
     catalog_file,
     configure_stdout,
+    overlay_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -865,6 +868,7 @@ def main() -> int:
     )
     parser.add_argument("--hltb", action="store_true", help="Look up HowLongToBeat hours (slow)")
     add_only_new_arg(parser)
+    add_refresh_arg(parser)
     parser.add_argument(
         "--dump",
         action="store_true",
@@ -929,8 +933,8 @@ def main() -> int:
     for i, item in enumerate(items, 1):
         row_id = f"humble-{item.product_id}"
         cached = existing.get(row_id)
-        if args.only_new and cached:
-            rows.append(cached)
+        if args.only_new and cached and not args.refresh:
+            rows.append(overlay_wishlist_prices(cached, _build_row(item, None)))
             continue
         print(f"[{i}/{len(items)}] {item.title}", flush=True)
         hltb = None
@@ -958,6 +962,7 @@ def main() -> int:
         "game_count": len(rows),
         "games": sorted(rows, key=lambda g: (g.get("name") or "").lower()),
     }
+    apply_fx_before_wishlist_write(payload)
     write_catalog_text(GAMES_HUMBLE_WISHLIST_JSON, json.dumps(payload, indent=2, ensure_ascii=False))
     print(f"\nWrote {len(rows)} games to {GAMES_HUMBLE_WISHLIST_JSON}.", flush=True)
     stats.ok = len(rows)

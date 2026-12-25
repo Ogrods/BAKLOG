@@ -66,4 +66,10 @@ describe('library noise catalog tags', () => {
     expect(maybeTagLibraryNoiseRow(row, 'epic')).toBe(true);
     expect(row.tags).toContain('noise');
   });
+
+  it('maybeTagLibraryNoiseRow clears a stale noise tag', () => {
+    const row = { store: 'epic', name: 'Hades', tags: ['noise', 'action'] };
+    expect(maybeTagLibraryNoiseRow(row, 'epic')).toBe(false);
+    expect(row.tags).toEqual(['action']);
+  });
 });

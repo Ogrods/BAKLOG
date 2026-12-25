@@ -233,13 +233,27 @@ export function tagNoiseRow(row) {
   row.tags = tags;
 }
 
+export function untagNoiseRow(row) {
+  if (!row || !Array.isArray(row.tags)) return;
+  row.tags = row.tags.filter((tag) => tag !== "noise");
+}
+
 export function maybeTagLibraryNoiseRow(row, store) {
   if (!row) return false;
-  if (shouldAutoHideLibraryRow(row, { store })) {
+  const tags = Array.isArray(row.tags) ? row.tags.filter((tag) => tag !== "noise") : [];
+  const probe = { ...row, tags };
+  if (shouldAutoHideLibraryRow(probe, { store })) {
     tagNoiseRow(row);
     return true;
   }
+  if (isCatalogNoiseRow(row)) untagNoiseRow(row);
   return false;
+}
+
+/** True when auto-hide comes from a store rule, not the global title list. */
+export function isStoreSpecificLibraryNoise(g, { itchIsGameFn, store } = {}) {
+  if (!g || shouldAutoHideByTitle(g.name)) return false;
+  return shouldAutoHideLibraryRow(g, { itchIsGameFn, store });
 }
 
 /**

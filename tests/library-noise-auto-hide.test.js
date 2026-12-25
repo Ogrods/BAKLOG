@@ -5,7 +5,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { state } from '../js/state.js';
 import { queryGames } from '../js/table-query.js';
-import { seedNoiseAutoHidden } from '../js/personal-storage.js';
+import { seedNoiseAutoHidden, setGameHidden, getPersonal, applyHiddenTitleNorms } from '../js/personal-storage.js';
 
 const goodGame = { store: 'steam', id: 1, name: 'Hades', playtime_minutes: 0 };
 const noiseGame = { store: 'steam', id: 2, name: 'YouTube', playtime_minutes: 0 };
@@ -51,5 +51,25 @@ describe('seedNoiseAutoHidden', () => {
     const personalAfterFirst = JSON.stringify(state.personal);
     seedNoiseAutoHidden(state.allGames);
     expect(JSON.stringify(state.personal)).toBe(personalAfterFirst);
+  });
+
+  it('hides Epic Map Pack without hiding a same-named Steam row', () => {
+    const epicPack = { store: 'epic', id: 'ns:pack', name: 'Map Pack', playtime_minutes: 0 };
+    const steamPack = { store: 'steam', id: 9, name: 'Map Pack', playtime_minutes: 0 };
+    state.allGames = [epicPack, steamPack];
+    seedNoiseAutoHidden(state.allGames);
+    expect(getPersonal(epicPack).hidden).toBe(true);
+    expect(getPersonal(epicPack).hidden_scope).toBe('store');
+    expect(getPersonal(steamPack).hidden).not.toBe(true);
+  });
+
+  it('keeps a restored noise row visible on the next seed', () => {
+    seedNoiseAutoHidden(state.allGames);
+    setGameHidden(noiseGame, false, { silent: true });
+    expect(getPersonal(noiseGame).hidden).toBe(false);
+    seedNoiseAutoHidden(state.allGames);
+    applyHiddenTitleNorms({ silent: true });
+    expect(getPersonal(noiseGame).hidden).toBe(false);
+    expect(getPersonal(noiseGame).noise_restore).toBe(true);
   });
 });

@@ -23,7 +23,7 @@ import {
   itchIsGame,
 } from './game-core.js';
 import { PRE_HIDDEN_KEYS, getPreHiddenFallback } from './hidden-defaults.js';
-import { shouldAutoHideLibraryRow, isCatalogNoiseRow, shouldAutoHideByTitle } from './library-noise.js';
+import { shouldAutoHideLibraryRow, isCatalogNoiseRow, shouldAutoHideByTitle, isStoreSpecificLibraryNoise } from './library-noise.js';
 import { visibleItchGames } from './connections-status.js';
 import { migrateColumnPrefs } from './table-columns.js';
 
@@ -217,8 +217,8 @@ configurePersonalStore({
   setManualGames: (list) => { manualGames = list; },
 });
 
-const PERSONAL_DEFAULT = { status: "backlog", notes: "", priority: 0, hltb_override: null, steam_match_override: null, hidden: false, started_at: null, finished_at: null, exclude_from_count: false };
-const PERSONAL_EMPTY = Object.freeze({ status: "backlog", notes: "", priority: 0, hltb_override: null, steam_match_override: null, hidden: false, started_at: null, finished_at: null, exclude_from_count: false });
+const PERSONAL_DEFAULT = { status: "backlog", notes: "", priority: 0, hltb_override: null, steam_match_override: null, hidden: false, started_at: null, finished_at: null, exclude_from_count: false, hidden_scope: null, noise_restore: false };
+const PERSONAL_EMPTY = Object.freeze({ status: "backlog", notes: "", priority: 0, hltb_override: null, steam_match_override: null, hidden: false, started_at: null, finished_at: null, exclude_from_count: false, hidden_scope: null, noise_restore: false });
 
 const META_KEYS = new Set([
   "__migrated_v3",
@@ -388,6 +388,8 @@ function normalizePersonalRecord(found) {
     started_at: found.started_at ?? null,
     finished_at: found.finished_at ?? null,
     exclude_from_count: found.exclude_from_count === true,
+    hidden_scope: found.hidden_scope === "store" ? "store" : null,
+    noise_restore: found.noise_restore === true,
   };
 }
 
@@ -755,8 +757,15 @@ function mirrorHiddenToKeys(keys, hidden, options) {
     if (!state.personal[key]) state.personal[key] = { ...PERSONAL_DEFAULT };
     if (state.personal[key].hidden === flag) continue;
     state.personal[key].hidden = flag;
-    if (flag && options?.titleNorm) state.personal[key].hidden_title_norm = options.titleNorm;
-    if (!flag && 'hidden_title_norm' in state.personal[key]) delete state.personal[key].hidden_title_norm;
+    if (flag) {
+      delete state.personal[key].noise_restore;
+      if (options?.storeScope) state.personal[key].hidden_scope = "store";
+      else if (options?.titleNorm) state.personal[key].hidden_title_norm = options.titleNorm;
+    } else {
+      if ('hidden_title_norm' in state.personal[key]) delete state.personal[key].hidden_title_norm;
+      if (options?.noiseRestore) state.personal[key].noise_restore = true;
+      delete state.personal[key].hidden_scope;
+    }
     changed = true;
   }
   if (changed) {
@@ -822,7 +831,7 @@ export function migrateHiddenTitleNorms() {
   // Any catalog-backed hidden entry implies the title norm is hidden (per realm).
   for (const [key, rec] of Object.entries(state.personal)) {
     if (isMetaPersonalKey(key)) continue;
-    if (!rec || rec.hidden !== true || rec.cleared_missing === true) continue;
+    if (!rec || rec.hidden !== true || rec.cleared_missing === true || rec.hidden_scope === "store") continue;
     const g = findGameByKey(key);
     if (!g) continue;
     const norm = normalizeNameForDedup(g.name);
@@ -928,6 +937,9 @@ export function reconcileHiddenAcrossTitles() {
     processed.add(sig);
     const catalogKeys = realmKeys.filter((k) => findGameByKey(k));
     if (!catalogKeys.length) return;
+    if (catalogKeys.some((k) => state.personal[k]?.hidden_scope === "store" || state.personal[k]?.noise_restore)) {
+      return;
+    }
     const anyVisible = catalogKeys.some((k) => state.personal[k]?.hidden !== true);
     const target = !anyVisible;
     if (mirrorHiddenToKeys(realmKeys, target, { silent: true })) changed = true;
@@ -990,22 +1002,39 @@ export function setPersonal(g, field, value, options) {
     return;
   }
   if (field === "hidden") {
+    const rec = getPersonal(g);
+    const flag = !!value;
+    if (!flag && rec.hidden_scope === "store") {
+      const key = gameKey(g);
+      if (!state.personal[key]) state.personal[key] = { ...PERSONAL_DEFAULT };
+      state.personal[key].hidden = false;
+      state.personal[key].noise_restore = true;
+      delete state.personal[key].hidden_scope;
+      if ("hidden_title_norm" in state.personal[key]) delete state.personal[key].hidden_title_norm;
+      window._dataVersion = (window._dataVersion || 0) + 1;
+      personalMemo.bump();
+      savePersonal();
+      if (!options?.silent) scheduleDownstreamSync();
+      return;
+    }
     const realmKeys = getSameTitleKeysInRealm(g);
     const wishlistRealm = isWishlistGame(g);
     const norm = normalizeNameForDedup(g?.name);
+    const hideOpts = flag
+      ? options
+      : { ...options, noiseRestore: isCatalogNoiseRow(g) || shouldAutoHideLibraryRow(g) };
     if (!norm) {
-      mirrorHiddenToKeys(realmKeys, !!value, options);
+      mirrorHiddenToKeys(realmKeys, flag, hideOpts);
       return;
     }
     const norms = hiddenTitleNorms(wishlistRealm);
-    const flag = !!value;
     const didChange = flag ? !norms.has(norm) : norms.has(norm);
     if (didChange) {
       if (flag) norms.add(norm);
       else norms.delete(norm);
       saveHiddenTitleNorms(norms, options, wishlistRealm);
     }
-    mirrorHiddenToKeys(realmKeys, flag, { ...options, titleNorm: norm });
+    mirrorHiddenToKeys(realmKeys, flag, { ...hideOpts, titleNorm: flag ? norm : undefined });
     return;
   }
   setPersonalByKey(gameKey(g), field, value, options);
@@ -1077,13 +1106,36 @@ export function seedPreHiddenDefaults() {
   return changed;
 }
 
+function hideStoreScopedNoise(g, options) {
+  const key = gameKey(g);
+  if (!key || isMetaPersonalKey(key)) return false;
+  if (!state.personal[key]) state.personal[key] = { ...PERSONAL_DEFAULT };
+  const rec = state.personal[key];
+  if (rec.hidden === true && rec.hidden_scope === "store") return false;
+  rec.hidden = true;
+  rec.hidden_scope = "store";
+  delete rec.noise_restore;
+  if ("hidden_title_norm" in rec) delete rec.hidden_title_norm;
+  window._dataVersion = (window._dataVersion || 0) + 1;
+  personalMemo.bump();
+  savePersonal();
+  if (!options?.silent) scheduleDownstreamSync();
+  return true;
+}
+
 /** Auto-hide catalog noise rows (streaming apps, vouchers, etc.) via personal.hidden. */
 export function seedNoiseAutoHidden(games, { itchIsGameFn } = {}) {
   let changed = false;
   for (const g of games || []) {
     if (!g || !String(g.name || "").trim()) continue;
-    if (getPersonal(g).hidden === true) continue;
+    const rec = getPersonal(g);
+    if (rec.hidden === true) continue;
+    if (rec.noise_restore) continue;
     if (!shouldAutoHideLibraryRow(g, { itchIsGameFn })) continue;
+    if (isStoreSpecificLibraryNoise(g, { itchIsGameFn })) {
+      if (hideStoreScopedNoise(g, { silent: true })) changed = true;
+      continue;
+    }
     setGameHidden(g, true, { silent: true });
     changed = true;
   }

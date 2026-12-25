@@ -27,6 +27,7 @@ def test_non_game_title_soundtrack_wallpaper_editor() -> None:
     assert _is_non_game_title("Fortnite_StWContent")
     assert _is_non_game_title("Chivalry 2 - Public Testing")
     assert _is_non_game_title("Galactic Civilizations III (Test branch)")
+    assert _is_non_game_title("Map Pack")
 
 
 def test_playable_dlc_titles_are_kept() -> None:
@@ -80,6 +81,12 @@ def test_is_game_item_accepts_games_category_dlc() -> None:
 
 def test_maybe_tag_library_noise_row_epic_slug() -> None:
     row = {"name": "Fortnite_StWContent", "store": "epic", "tags": []}
+    assert maybe_tag_library_noise_row(row, "epic")
+    assert is_catalog_noise_row(row)
+
+
+def test_maybe_tag_library_noise_row_epic_map_pack() -> None:
+    row = {"name": "Map Pack", "store": "epic", "tags": []}
     assert maybe_tag_library_noise_row(row, "epic")
     assert is_catalog_noise_row(row)
 

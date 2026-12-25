@@ -30,6 +30,18 @@ export const NOISE_EXACT_TITLES = new Set([
   "project catch",
   "directv nfl sunday ticket",
   "freedom to buy games",
+  "peacocktv",
+  "media player",
+  "4 yorha",
+]);
+
+const PSN_EXACT_TITLES = new Set([
+  "nfl",
+  "nba",
+]);
+
+const EPIC_EXACT_TITLES = new Set([
+  "map pack",
 ]);
 
 const NOISE_TITLE_PATTERNS = [
@@ -89,6 +101,8 @@ const PSN_EXTRA_TITLE_PATTERNS = [
   /\btheme$/i,
   /\bdynamic theme$/i,
   /\bavatar pack\b/i,
+  /\bskin$/i,
+  /\bdeluxe upgrade$/i,
 ];
 
 const GOG_DLC_RE = /\bDLC\b/i;
@@ -149,7 +163,14 @@ export function shouldAutoHidePsnTitle(name) {
   if (!raw) return true;
   if (shouldAutoHideByTitle(raw)) return true;
   const norm = normalizeNoiseTitle(raw);
+  if (PSN_EXACT_TITLES.has(norm)) return true;
   return PSN_EXTRA_TITLE_PATTERNS.some((re) => re.test(raw) || re.test(norm));
+}
+
+export function shouldAutoHideEpicTitle(name) {
+  const raw = String(name || "").trim();
+  if (shouldAutoHideByTitle(raw)) return true;
+  return EPIC_EXACT_TITLES.has(normalizeNoiseTitle(raw));
 }
 
 export function shouldAutoHideGogTitle(name) {
@@ -235,6 +256,7 @@ export function shouldAutoHideLibraryRow(g, { itchIsGameFn, store } = {}) {
   if (storeKey === "nintendo" && isNintendoNoiseRow(g)) return true;
   if (storeKey === "psn") return shouldAutoHidePsnTitle(g.name);
   if (storeKey === "gog") return shouldAutoHideGogTitle(g.name);
+  if (storeKey === "epic") return shouldAutoHideEpicTitle(g.name);
   return shouldAutoHideByTitle(g.name);
 }
 

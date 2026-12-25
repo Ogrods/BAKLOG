@@ -35,7 +35,7 @@ from shared.library_noise import (
     catalog_game_count,
     is_entitlement_slug,
     maybe_tag_library_noise_row,
-    should_auto_hide_by_title,
+    should_auto_hide_epic_title,
     tag_noise_row,
 )
 
@@ -130,7 +130,7 @@ def _is_non_game_title(title: str | None) -> bool:
     s = str(title or "").strip()
     if not s:
         return False
-    return should_auto_hide_by_title(s)
+    return should_auto_hide_epic_title(s)
 
 
 def _is_epic_catalog_excluded(item: dict) -> bool:

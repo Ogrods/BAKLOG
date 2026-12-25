@@ -20,5 +20,18 @@
     "should_auto_hide": false,
     "should_auto_hide_nintendo": true
   },
-  { "title": "Nintendo Switch Online + Expansion Pack", "should_auto_hide": true, "should_auto_hide_nintendo": true }
+  { "title": "Nintendo Switch Online + Expansion Pack", "should_auto_hide": true, "should_auto_hide_nintendo": true },
+  { "title": "PeacockTV", "should_auto_hide": true },
+  { "title": "Media Player", "should_auto_hide": true },
+  { "title": "4 YoRHa", "should_auto_hide": true },
+  { "title": "NFL", "should_auto_hide": false, "should_auto_hide_psn": true },
+  { "title": "NBA", "should_auto_hide": false, "should_auto_hide_psn": true },
+  { "title": "NBA 2K25", "should_auto_hide": false, "should_auto_hide_psn": false },
+  {
+    "title": "PAC-MAN WORLD Re-PAC Chrome Noir Chogokin skin",
+    "should_auto_hide": false,
+    "should_auto_hide_psn": true
+  },
+  { "title": "Godfall Deluxe Upgrade", "should_auto_hide": false, "should_auto_hide_psn": true },
+  { "title": "Map Pack", "should_auto_hide": false, "should_auto_hide_epic": true }
 ]

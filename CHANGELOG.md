@@ -45,6 +45,7 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Added
 
+- Auto-hide PeacockTV, Media Player, and 4 YoRHa as library noise. PlayStation also auto-hides the NFL and NBA apps, PSN skin titles, and Deluxe Upgrade add-ons. Epic auto-hides Map Pack
 - Clear button next to "Missing from last sync" removes every game the latest store sync did not return; Remove on a single flagged row does the same. Undo is available, and a game comes back on its own if the store lists it again
 - Switch info: Nintendo games and wishlist items get genres, release dates, publisher and box art from the US Nintendo eShop, including Switch exclusives with no Steam match
 - Nintendo store links open the game's eShop page

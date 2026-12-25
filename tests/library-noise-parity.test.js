@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import vectors from './fixtures/library_noise.json';
-import { shouldAutoHideByTitle, editionBaseKey, editionTitleJoinKey, shouldAutoHidePsnTitle, shouldAutoHideGogTitle, shouldAutoHideNintendoTitle, isCatalogNoiseRow, tagNoiseRow, maybeTagLibraryNoiseRow, shouldAutoHideLibraryRow } from '../js/library-noise.js';
+import { shouldAutoHideByTitle, editionBaseKey, editionTitleJoinKey, shouldAutoHidePsnTitle, shouldAutoHideGogTitle, shouldAutoHideNintendoTitle, shouldAutoHideEpicTitle, isCatalogNoiseRow, tagNoiseRow, maybeTagLibraryNoiseRow, shouldAutoHideLibraryRow } from '../js/library-noise.js';
 
 describe('library noise parity (JS)', () => {
   for (const row of vectors) {
@@ -27,6 +27,11 @@ describe('library noise parity (JS)', () => {
     if (Object.prototype.hasOwnProperty.call(row, 'should_auto_hide_nintendo')) {
       it(`shouldAutoHideNintendoTitle ${JSON.stringify(row.title)}`, () => {
         expect(shouldAutoHideNintendoTitle(row.title)).toBe(row.should_auto_hide_nintendo);
+      });
+    }
+    if (Object.prototype.hasOwnProperty.call(row, 'should_auto_hide_epic')) {
+      it(`shouldAutoHideEpicTitle ${JSON.stringify(row.title)}`, () => {
+        expect(shouldAutoHideEpicTitle(row.title)).toBe(row.should_auto_hide_epic);
       });
     }
     if (row.edition_base_key) {
@@ -53,6 +58,12 @@ describe('library noise catalog tags', () => {
   it('maybeTagLibraryNoiseRow tags PSN demo titles', () => {
     const row = { store: 'psn', name: 'Fortnite Demo', tags: [] };
     expect(maybeTagLibraryNoiseRow(row, 'psn')).toBe(true);
+    expect(row.tags).toContain('noise');
+  });
+
+  it('maybeTagLibraryNoiseRow tags Epic Map Pack', () => {
+    const row = { store: 'epic', name: 'Map Pack', tags: [] };
+    expect(maybeTagLibraryNoiseRow(row, 'epic')).toBe(true);
     expect(row.tags).toContain('noise');
   });
 });

@@ -41,6 +41,7 @@ import {
   combinedPlaytimeTooltip,
   psnPlatformsLineHtml,
 } from './game-core.js';
+import { steamMatchOverridable } from './score.js';
 import {
   isCleanupCandidate,
   isOwnedByTitle,
@@ -1524,7 +1525,7 @@ function tableRowHtml(g, idx, { isWish }) {
       <td class="col-hltb p-2 text-right">
         <button data-hltb-edit="${escapeAttr(key)}" class="px-2 py-1 rounded text-xs${hltbEmpty ? " hltb-empty" : ""}" style="cursor: pointer" title="Open HowLongToBeat (Shift+click to override main hours)">${hltbTxt}</button>
       </td>
-      <td class="col-steam p-2 text-right" data-steam-match="${escapeAttr(key)}" title="${escapeAttr(reviewScoreTitle(g))} Shift+click to set a Steam app id, or none.">${reviewScoreCellHtml(g)}</td>
+      <td class="col-steam p-2 text-right"${steamMatchOverridable(g) ? ` data-steam-match="${escapeAttr(key)}"` : ""} title="${escapeAttr(reviewScoreTitle(g) + (steamMatchOverridable(g) ? ". Shift+click to set the Steam match: an app id, a store link, or none." : ""))}">${reviewScoreCellHtml(g)}</td>
       <td class="col-mc p-2 text-right text-slate-300" title="${g.metacritic_score != null ? `Metacritic: ${g.metacritic_score}` : 'No Metacritic score'}">${g.metacritic_score != null ? g.metacritic_score : " - "}</td>
       <td class="col-price p-2 text-right">${priceOccupied ? `<span class="row-hero-pill">${priceHtml}</span>` : priceHtml}</td>
       <td class="col-released p-2 text-slate-300 whitespace-nowrap">${formatReleaseDate(g.release_date)}</td>

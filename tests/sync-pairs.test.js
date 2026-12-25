@@ -6,6 +6,7 @@ import { CLAIM_SOURCE_RANK } from '../js/claim-card.js';
 import { AD_LOCATIONS } from '../js/sponsored-deals.js';
 import { stripClaimTitleDecorations } from '../js/claim-card.js';
 import { STORE_BRAND_COLORS } from '../js/store-brand-colors.js';
+import { REVIEW_RETRY_MS, REVIEW_STALE_MS } from '../js/fetcher/source-meta.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -63,6 +64,16 @@ describe('sync pairs (AGENTS.md rule 6)', () => {
     expect(pyKey).toBeTruthy();
     expect(jsKey).toBeTruthy();
     expect(jsKey[1]).toBe(pyKey[1]);
+  });
+
+  it('review freshness windows match shared/review_freshness.py and clients/steam_client.py', () => {
+    const days = (expr) => expr.split('*').reduce((n, part) => n * Number(part.trim()), 1);
+    const ttlPy = read('clients/steam_client.py').match(/^REVIEW_CACHE_TTL_SEC\s*=\s*([\d\s*]+)/m);
+    const retryPy = read('shared/review_freshness.py').match(/^REVIEW_RETRY_SEC\s*=\s*([\d\s*]+)/m);
+    expect(ttlPy).toBeTruthy();
+    expect(retryPy).toBeTruthy();
+    expect(REVIEW_STALE_MS).toBe(days(ttlPy[1]) * 1000);
+    expect(REVIEW_RETRY_MS).toBe(days(retryPy[1]) * 1000);
   });
 
   it('web/marquee-speed.js MARQUEE_PX_PER_SEC matches js/marquee-speed.js', () => {

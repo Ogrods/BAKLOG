@@ -119,7 +119,9 @@ def test_reviews_enrich_covers_non_steam_wishlists(
     row = json.loads(wish_path.read_text(encoding="utf-8"))["games"][0]
     assert row["steam_review_percent"] == 91.0
     mapping = json.loads(map_path.read_text(encoding="utf-8"))
-    assert mapping["wishlist:1413488655"] == 1875580
+    # Dashboard key for GOG wishlist rows carries the gog- prefix.
+    assert mapping["wishlist:gog-1413488655"] == 1875580
+    assert "wishlist:1413488655" not in mapping
 
 
 def test_wishlist_refetch_keeps_enriched_scores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -49,7 +49,7 @@ export function isStealDeal(g) {
   const cut = d.cut || 0;
   if (cut <= 0) return false;
   const score = scoreInfoFor(g);
-  if (!score.credible || score.value < 80) return false;
+  if (!score.credible || score.shown < 80) return false;
   return cut >= 50 || d.isHistoricalLow;
 }
 

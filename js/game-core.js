@@ -610,7 +610,7 @@ export function hltbClearByYearsTitle(years, backlogHrs, games) {
 export function scoreOptions() {
   return {
     mcFallback: state.prefs?.mcScoreFallback !== false,
-    mcOffset: mcOffsetFor(state.allGames),
+    mcOffset: mcOffsetFor(state.allGames, typeof window !== 'undefined' ? window._dataVersion || 0 : 0),
   };
 }
 
@@ -653,7 +653,10 @@ export function reviewScoreTitle(g) {
   if (s.source === 'mc') {
     const off = s.value - s.raw;
     const adj = off ? `. Ranked as ${s.value}% (this library's average Steam vs Metacritic gap is ${off > 0 ? '+' : ''}${off})` : '';
-    return `Metacritic ${s.raw} (no Steam score)${adj}`;
+    const why = s.thinSteam
+      ? `Steam has only ${s.thinSteam.count.toLocaleString()} reviews: ${s.thinSteam.percent}%`
+      : 'no Steam score';
+    return `Metacritic ${s.raw} (${why})${adj}`;
   }
   return 'No review score';
 }

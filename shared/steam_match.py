@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from shared.wishlist_keys import wishlist_lookup_key
+
 _STEAM_APP_URL = re.compile(
     r"store\.steampowered\.com/app/(?P<appid>\d+)",
     re.IGNORECASE,
@@ -100,11 +102,45 @@ WISHLIST_STORE_FILES: tuple[tuple[str, str, None], ...] = tuple(
 )
 
 
+def _wishlist_fetcher_key(store: str) -> str:
+    """``wishlist_gog`` -> ``wishlistGog`` (key into WISHLIST_ID_RULES)."""
+    return "wishlist" + store.removeprefix("wishlist_").capitalize()
+
+
 def steam_map_key(store: str, row: dict) -> str:
-    """Key into steam_review_map.json; wishlist rows use the dashboard's wishlist:<id> key."""
+    """Key into steam_review_map.json and personal overrides.
+
+    Wishlist rows use the dashboard's ``wishlist:<id>`` key, built by the same
+    per-store rules as ITAD lookups (``shared/wishlist_keys.py``). GOG ids are
+    stored raw but the dashboard prefixes them, so the rules matter there.
+    """
     if store.startswith("wishlist_"):
-        return f"wishlist:{row.get('id')}"
+        key = wishlist_lookup_key(_wishlist_fetcher_key(store), row)
+        return key or f"wishlist:{row.get('id')}"
     return f"{store}:{row.get('id')}"
+
+
+def legacy_wishlist_map_key(store: str, row: dict) -> str | None:
+    """Pre-fix key (``wishlist:<raw id>``) when it differs from the current key."""
+    if not store.startswith("wishlist_"):
+        return None
+    legacy = f"wishlist:{row.get('id')}"
+    return legacy if legacy != steam_map_key(store, row) else None
+
+
+def migrate_legacy_wishlist_keys(mapping: dict, store: str, rows: list[dict]) -> int:
+    """Move ``wishlist:<raw id>`` map entries to the current key. Returns entries moved."""
+    moved = 0
+    for row in rows:
+        legacy = legacy_wishlist_map_key(store, row)
+        if legacy is None or legacy not in mapping:
+            continue
+        current = steam_map_key(store, row)
+        value = mapping.pop(legacy)
+        if current not in mapping:
+            mapping[current] = value
+        moved += 1
+    return moved
 
 
 # Store-listing decorations that make Steam storesearch return nothing for a

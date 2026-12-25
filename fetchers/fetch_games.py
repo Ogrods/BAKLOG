@@ -14,8 +14,7 @@ from auth import mark_invalid, resolve_env
 from clients.hltb_client import HltbClient
 from clients.steam_client import SteamClient
 from clients.steam_metadata import (
-    FILL_IF_MISSING_FIELDS,
-    apply_enrichment_to_row,
+    backfill_from_cached_details,
     coop_flags_from_categories,
     enrichment_from_appdetails,
 )
@@ -34,7 +33,12 @@ from fetchers._base import (
     write_catalog_text,
 )
 from fetchers._progress import EXIT_CODE_AUTH, HeartbeatTimer, RunStats, run_with_heartbeat, started
-from shared.review_freshness import FETCHED_AT_FIELD, apply_review_summary, stalest_rows
+from shared.review_freshness import (
+    FETCHED_AT_FIELD,
+    apply_review_summary,
+    mark_review_checked,
+    stalest_rows,
+)
 
 GAMES_STEAM_JSON = Path("games_steam.json")
 HLTB_DELAY_SEC = 1.0
@@ -164,17 +168,14 @@ def load_existing() -> dict[int, dict]:
     return {g["appid"]: g for g in data.get("games", [])}
 
 
-def backfill_from_cached_details(row: dict, details: dict | None) -> dict:
-    """Fill appdetails-derived fields a cached row predates (e.g. metacritic_score).
-
-    Only empty fields are written, so store and enricher values always win.
-    """
-    if not isinstance(details, dict) or not details:
-        return row
-    enrichment = enrichment_from_appdetails(details)
-    return apply_enrichment_to_row(
-        row, {k: v for k, v in enrichment.items() if k in FILL_IF_MISSING_FIELDS}
-    )
+def _refresh_stale_review(steam: SteamClient, row: dict, appid: int) -> None:
+    """Re-fetch one cached row's review summary; a failure keeps the cached score."""
+    try:
+        apply_review_summary(row, steam.get_review_summary(appid))
+    except (requests.RequestException, ValueError):
+        # Fixed text only: request errors can echo the URL, which carries the API key.
+        mark_review_checked(row)
+        print("  Review refresh warning: kept the cached score", flush=True)
 
 
 def _row_from_cached_catalog(owned: dict, cached_row: dict, details: dict | None = None) -> dict:
@@ -203,7 +204,17 @@ def _fetch_store_data(
         if app_result and app_result.get("success"):
             details_data = app_result["data"]
         if not skip_reviews:
-            reviews = steam.get_review_summary(appid, refresh=refresh)
+            try:
+                reviews = steam.get_review_summary(appid, refresh=refresh)
+            except (requests.RequestException, ValueError):
+                # Fixed text only: request errors can echo the URL, which carries the API key.
+                print("  Review fetch warning: left the score unset", flush=True)
+                if cached_row:
+                    reviews = {
+                        "percent_positive": cached_row.get("steam_review_percent"),
+                        "total_reviews": cached_row.get("steam_review_count"),
+                        "review_score_desc": cached_row.get("steam_review_desc"),
+                    }
         elif cached_row:
             reviews = {
                 "percent_positive": cached_row.get("steam_review_percent"),
@@ -314,10 +325,19 @@ def main() -> int:
             )
             steam.get_app_details(appid, refresh=args.refresh)
 
+    # Oldest-first batch of cached rows whose review score is missing or over 30 days
+    # old. Runs under --only-new too (the app's default), where reviews were never
+    # re-fetched before.
     stale_review_appids: set[int] = set()
-    if not args.only_new and not args.refresh and not args.appid:
+    if not args.refresh and not args.appid:
+        owned_appids = {o["appid"] for o in owned_games}
         stale_review_appids = {
-            r["appid"] for r in stalest_rows(existing.values(), lambda r: r.get("appid"))
+            r["appid"]
+            for r in stalest_rows(
+                (r for r in existing.values() if r.get("appid") in owned_appids),
+                lambda r: r.get("appid"),
+                include_unscored=True,
+            )
         }
 
     loop_hb = HeartbeatTimer(interval=25.0)
@@ -329,6 +349,8 @@ def main() -> int:
             cached_only_row = backfill_from_cached_details(
                 dict(existing[appid]), steam.cached_app_details(appid)
             )
+            if appid in stale_review_appids:
+                _refresh_stale_review(steam, cached_only_row, appid)
             games_out.append(_finalize_steam_row(cached_only_row))
             loop_hb.tick_progress(i, len(owned_games), "Steam library", "cached")
             continue
@@ -355,7 +377,12 @@ def main() -> int:
                 appid,
                 refresh=args.refresh,
                 cached_row=cached_row,
-                skip_reviews=args.only_new and not args.refresh and not args.appid,
+                # A game with no cached row is new: it needs its first score even
+                # under --only-new (which only skips re-fetching rows we already have).
+                skip_reviews=args.only_new
+                and cached_row is not None
+                and not args.refresh
+                and not args.appid,
             )
 
         hltb = None
@@ -379,12 +406,7 @@ def main() -> int:
         if use_cached_only:
             row = _row_from_cached_catalog(owned, cached_row, steam.cached_app_details(appid))
             if appid in stale_review_appids:
-                try:
-                    apply_review_summary(row, steam.get_review_summary(appid))
-                except (requests.RequestException, ValueError):
-                    # Fixed text only: the row header above names the game, and request
-                    # errors can echo the URL, which carries the API key.
-                    print("  Review refresh warning: kept the cached score", flush=True)
+                _refresh_stale_review(steam, row, appid)
             if hltb:
                 row.update(
                     {

@@ -141,6 +141,64 @@ describe('mirror-merge', () => {
     expect(rows[0].displayScore).toBe(85);
   });
 
+  it('prefers Metacritic over a thin Steam sample and calibrates the sort score', () => {
+    const calibration = Array.from({ length: 20 }, (_, i) => ({
+      id: `c${i}`,
+      name: `Calibrated ${i}`,
+      steam_review_percent: 90,
+      steam_review_count: 400,
+      metacritic_score: 82,
+    }));
+    const rows = mergeMirrorLibrary(
+      [
+        {
+          path: 'games_steam.json',
+          doc: {
+            games: [
+              ...calibration,
+              { id: 'thin', name: 'Thin', steam_review_percent: 100, steam_review_count: 3, metacritic_score: 70 },
+              { id: 'mc', name: 'Critic Only', metacritic_score: 70 },
+            ],
+          },
+        },
+      ],
+      {},
+    );
+    const thin = rows.find((r) => r.title === 'Thin');
+    expect(thin.scoreSource).toBe('mc');
+    expect(thin.displayScore).toBe(70);
+    // Offset is +8 (90 vs 82 across 20 credible pairs): ranked as 78 but shown as 70.
+    expect(thin.sortScore).toBe(78);
+    expect(rows.find((r) => r.title === 'Critic Only').sortScore).toBe(78);
+    expect(rows.find((r) => r.title === 'Calibrated 0').sortScore).toBe(90);
+  });
+
+  it('keeps a backed 0% Steam score instead of Metacritic', () => {
+    const rows = mergeMirrorLibrary(
+      [
+        {
+          path: 'games_steam.json',
+          doc: {
+            games: [
+              {
+                id: 'zero',
+                name: 'Zero',
+                steam_review_percent: 0,
+                steam_review_count: 50,
+                metacritic_score: 80,
+              },
+              { id: 'empty', name: 'Empty', steam_review_percent: 0, metacritic_score: 80 },
+            ],
+          },
+        },
+      ],
+      {},
+    );
+    expect(rows.find((r) => r.title === 'Zero').scoreSource).toBe('steam');
+    expect(rows.find((r) => r.title === 'Zero').displayScore).toBe(0);
+    expect(rows.find((r) => r.title === 'Empty').scoreSource).toBe('mc');
+  });
+
   it('falls back to Steam header CDN for cover', () => {
     expect(mirrorCoverUrlFor({ store: 'steam', id: '570' })).toBe(
       'https://cdn.akamai.steamstatic.com/steam/apps/570/header.jpg',

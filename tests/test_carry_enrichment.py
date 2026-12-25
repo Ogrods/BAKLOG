@@ -29,3 +29,12 @@ def test_does_not_clobber_winner_values() -> None:
 def test_no_loser_returns_winner() -> None:
     winner = {"name": "X"}
     assert carry_enrichment(winner, None) is winner
+
+
+def test_store_replacement_drops_steam_fill_provenance() -> None:
+    winner = {"genres": ["Action"]}
+    loser = {"genres": ["Puzzle"], "developers": ["Steam Studio"], "steam_filled_fields": ["genres", "developers"]}
+    out = carry_enrichment(winner, loser)
+    assert out["genres"] == ["Action"]
+    assert out["developers"] == ["Steam Studio"]
+    assert out["steam_filled_fields"] == ["developers"]

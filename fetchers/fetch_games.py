@@ -175,7 +175,7 @@ def _refresh_stale_review(steam: SteamClient, row: dict, appid: int) -> None:
     except (requests.RequestException, ValueError):
         # Fixed text only: request errors can echo the URL, which carries the API key.
         mark_review_checked(row)
-        print(f"  Review refresh warning for {appid}: kept the cached score", flush=True)
+        print("  Review refresh warning: kept the cached score", flush=True)
 
 
 def _row_from_cached_catalog(owned: dict, cached_row: dict, details: dict | None = None) -> dict:

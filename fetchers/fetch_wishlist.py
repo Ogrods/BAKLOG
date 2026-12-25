@@ -165,7 +165,7 @@ def main() -> int:
                     apply_review_summary(cached_row, steam.get_review_summary(appid))
                 except Exception:
                     mark_review_checked(cached_row)
-                    print(f"  Review refresh warning for {appid}: kept the cached score", flush=True)
+                    print("  Review refresh warning: kept the cached score", flush=True)
             games_out.append(cached_row)
             loop_hb.tick_progress(i, len(items), "Steam wishlist", "cached")
             continue

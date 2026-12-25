@@ -40,8 +40,12 @@ from clients.steam_client import SteamClient
 from clients.steam_metadata import (
     ALWAYS_WRITE_FIELDS,
     FILL_IF_MISSING_FIELDS,
+    STEAM_FILLED_FIELDS_FIELD,
+    STEAM_TAGS_APPID_FIELD,
     apply_enrichment_to_row,
+    clear_steam_filled_fields,
     enrichment_from_appdetails,
+    record_steam_fill,
 )
 from fetchers._base import STEAM_CREDENTIALS_HINT, catalog_file, configure_stdout, write_catalog_text
 from fetchers._progress import HeartbeatTimer, RunStats, started
@@ -84,9 +88,14 @@ def load_mapping() -> dict:
         return {}
 
 
+_MANAGED_FIELDS = (
+    ALWAYS_WRITE_FIELDS | FILL_IF_MISSING_FIELDS | {STEAM_TAGS_APPID_FIELD, STEAM_FILLED_FIELDS_FIELD}
+)
+
+
 def _row_changed(before: dict, after: dict) -> bool:
     """True if any of the fields this script manages differs between dicts."""
-    fields = ALWAYS_WRITE_FIELDS | FILL_IF_MISSING_FIELDS
+    fields = _MANAGED_FIELDS
     return any(before.get(k) != after.get(k) for k in fields)
 
 
@@ -180,15 +189,23 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as e:  # noqa: BLE001 - log + continue
                 # Transient network/parse failure: leave coop fields unset so a
                 # later run can still count the row as pending.
-                stats.warn(f"appdetails error for {g.get('name')} ({appid}): {e}")
+                stats.warn(f"appdetails error for {g.get('name')} ({appid}): {type(e).__name__}")
                 continue
             # Steam returns success:false for delisted / bad / region-blocked
             # appids (and caches that result). Still write coop false/false so
             # the Co-op tags chip stops counting the row as "N new" forever.
             details = result.get("data") if result and result.get("success") else None
             enrichment = enrichment_from_appdetails(details)
-            before = {k: g.get(k) for k in ALWAYS_WRITE_FIELDS | FILL_IF_MISSING_FIELDS}
+            before = {k: g.get(k) for k in _MANAGED_FIELDS}
+            matched = int(appid)
+            prev_match = g.get(STEAM_TAGS_APPID_FIELD)
+            if prev_match is not None and prev_match != matched:
+                # The Steam match changed (override or re-match): drop what the old
+                # app filled so it cannot outrank the new match's data.
+                clear_steam_filled_fields(g)
+            fill_before = {k: g.get(k) for k in FILL_IF_MISSING_FIELDS}
             apply_enrichment_to_row(g, enrichment)
+            record_steam_fill(g, fill_before, matched)
             if _row_changed(before, g):
                 rows_updated += 1
                 stats.ok += 1

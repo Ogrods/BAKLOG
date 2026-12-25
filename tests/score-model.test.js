@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isHiddenGem, MIN_REVIEW_COUNT, ratingValue, reviewScoreCellHtml, reviewScoreTitle, steamRatingValue } from '../js/game-core.js';
-import { computeMcOffset, scoreInfo } from '../js/score.js';
+import {
+  computeMcOffset,
+  mcOffsetFor,
+  parseSteamMatchInput,
+  scoreInfo,
+  steamMatchOverridable,
+  steamScore,
+} from '../js/score.js';
 import { criticPlayerGap } from '../js/sabermetrics.js';
 import { MIN_REVIEW_COUNT as SABER_MIN_REVIEW_COUNT } from '../js/sabermetrics.js';
 import { state } from '../js/state.js';
-import { isReviewStale, pendingForEnrich } from '../js/fetcher/source-meta.js';
+import { isReviewStale, pendingForEnrich, reviewAppId } from '../js/fetcher/source-meta.js';
 
 let savedPersonal;
 let savedPlaytime;
@@ -101,6 +108,103 @@ describe('scoreInfo Metacritic fallback', () => {
   it('marks thin Steam samples as not credible', () => {
     expect(scoreInfo({ steam_review_percent: 100, steam_review_count: 3 }).credible).toBe(false);
     expect(scoreInfo({ steam_review_percent: 100, steam_review_count: 50 }).credible).toBe(true);
+  });
+});
+
+describe('score model edge cases', () => {
+  it('lets Metacritic replace a thin Steam sample, and keeps Steam when the fallback is off', () => {
+    const g = { steam_review_percent: 100, steam_review_count: 3, metacritic_score: 85 };
+    const on = scoreInfo(g, { mcFallback: true, mcOffset: 8 });
+    expect(on).toMatchObject({ source: 'mc', raw: 85, shown: 85, value: 93, credible: true });
+    expect(on.thinSteam).toEqual({ percent: 100, count: 3 });
+    const off = scoreInfo(g, { mcFallback: false });
+    expect(off).toMatchObject({ source: 'steam', credible: false });
+    // A thin Steam score with no Metacritic to lean on is still shown.
+    expect(scoreInfo({ steam_review_percent: 100, steam_review_count: 3 }, { mcFallback: true }).source).toBe('steam');
+  });
+
+  it('keeps a real 0% Steam score but not an empty one', () => {
+    expect(scoreInfo({ steam_review_percent: 0, steam_review_count: 120 }).source).toBe('steam');
+    expect(scoreInfo({ steam_review_percent: 0, steam_review_count: 120 }).value).toBe(0);
+    expect(scoreInfo({ steam_review_percent: 0 }).source).toBeNull();
+    expect(steamScore({ steam_review_percent: 0, steam_review_count: 0 })).toBeNull();
+  });
+
+  it('only calibrates the offset from Steam scores with enough reviews', () => {
+    const thin = Array.from({ length: 30 }, () => ({ steam_review_percent: 100, steam_review_count: 2, metacritic_score: 50 }));
+    expect(computeMcOffset(thin)).toBe(0);
+  });
+
+  it('recomputes the memoized offset when the data version changes', () => {
+    const games = Array.from({ length: 20 }, () => ({ steam_review_percent: 90, steam_review_count: 100, metacritic_score: 80 }));
+    expect(mcOffsetFor(games, 1)).toBe(10);
+    for (const g of games) g.metacritic_score = 70;
+    expect(mcOffsetFor(games, 1)).toBe(10);
+    expect(mcOffsetFor(games, 2)).toBe(20);
+  });
+
+  it('compares threshold filters and steal deals against the shown score', () => {
+    const opts = { mcFallback: true, mcOffset: 8 };
+    const row = { metacritic_score: 72 };
+    expect(scoreInfo(row, opts).value).toBe(80);
+    expect(scoreInfo(row, opts).shown).toBe(72);
+  });
+
+  it('parses Steam match input', () => {
+    expect(parseSteamMatchInput('')).toEqual({ ok: true, value: null });
+    expect(parseSteamMatchInput(' None ')).toEqual({ ok: true, value: 'none' });
+    expect(parseSteamMatchInput('0')).toEqual({ ok: true, value: 'none' });
+    expect(parseSteamMatchInput('1875580')).toEqual({ ok: true, value: 1875580 });
+    expect(parseSteamMatchInput('https://store.steampowered.com/app/1875580/Mina_the_Hollower/')).toEqual({
+      ok: true,
+      value: 1875580,
+    });
+    expect(parseSteamMatchInput('mina the hollower')).toEqual({ ok: false });
+    expect(parseSteamMatchInput('-5')).toEqual({ ok: false });
+    expect(parseSteamMatchInput('12.5')).toEqual({ ok: false });
+  });
+
+  it('offers the Steam match override only where the enricher can use it', () => {
+    expect(steamMatchOverridable({ store: 'gog', id: 1 })).toBe(true);
+    expect(steamMatchOverridable({ store: 'itch', id: 1 })).toBe(true);
+    expect(steamMatchOverridable({ store: 'wishlist', wishlist_store: 'psn', id: 'psn-1' })).toBe(true);
+    expect(steamMatchOverridable({ store: 'steam', id: 1 })).toBe(false);
+    expect(steamMatchOverridable({ store: 'wishlist', id: 1 })).toBe(false);
+    expect(steamMatchOverridable({ store: 'wishlist', wishlist_store: 'steam', id: 1 })).toBe(false);
+    expect(steamMatchOverridable({ store: 'manual', manual: true, id: 1 })).toBe(false);
+  });
+
+  it('retries a failed review refresh only after the retry window', () => {
+    const now = Date.parse('2026-12-24T00:00:00Z');
+    const old = new Date(now - 90 * 86400000).toISOString();
+    const recent = new Date(now - 86400000).toISOString();
+    const row = { steam_appid: 5, steam_reviews_fetched_at: old };
+    expect(isReviewStale(row, now)).toBe(true);
+    expect(isReviewStale({ ...row, steam_reviews_checked_at: recent }, now)).toBe(false);
+    expect(isReviewStale({ ...row, steam_reviews_checked_at: old }, now)).toBe(true);
+  });
+
+  it('resolves the refresh app id like the enricher', () => {
+    expect(reviewAppId({ steam_appid: 7, humble_steam_app_id: 9 })).toBe(7);
+    expect(reviewAppId({ humble_steam_app_id: 9 })).toBe(9);
+    expect(reviewAppId({ steam_appid: 7 }, 20)).toBe(20);
+    expect(reviewAppId({})).toBeNull();
+  });
+
+  it('counts a GOG wishlist row as checked under the dashboard key', () => {
+    const saved = { allGames: state.allGames, wishlistGames: state.wishlistGames, itchGames: state.itchGames, meta: state.libraryMeta };
+    try {
+      state.allGames = [];
+      state.itchGames = [];
+      state.wishlistGames = [{ store: 'wishlist', wishlist_store: 'gog', id: 'gog-1413488655' }];
+      state.libraryMeta = { ...state.libraryMeta, steamReviews: { 'wishlist:gog-1413488655': 1875580 } };
+      expect(pendingForEnrich('steamReviews')).toMatchObject({ unchecked: 0, retry: 1 });
+    } finally {
+      state.allGames = saved.allGames;
+      state.wishlistGames = saved.wishlistGames;
+      state.itchGames = saved.itchGames;
+      state.libraryMeta = saved.meta;
+    }
   });
 });
 

@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 from auth import mark_invalid, resolve_env
 from clients.hltb_client import HltbClient
 from clients.steam_client import SteamClient
-from clients.steam_metadata import enrichment_from_appdetails
+from clients.steam_metadata import backfill_from_cached_details, enrichment_from_appdetails
 from fetchers._base import (
     STEAM_CREDENTIALS_HINT,
     add_allow_empty_arg,
@@ -28,6 +28,7 @@ from fetchers._base import (
 )
 from fetchers._progress import EXIT_CODE_AUTH, HeartbeatTimer, RunStats, run_with_heartbeat, started
 from shared.money import format_price, normalize_currency_code
+from shared.review_freshness import apply_review_summary, mark_review_checked, stalest_rows
 
 GAMES_WISHLIST_JSON = Path("games_wishlist.json")
 HLTB_DELAY_SEC = 1.0
@@ -136,6 +137,17 @@ def main() -> int:
     existing = load_existing_games(GAMES_WISHLIST_JSON)
     games_out: list[dict] = []
 
+    stale_review_ids: set[str] = set()
+    if args.only_new:
+        stale_review_ids = {
+            str(r.get("appid") or r.get("id"))
+            for r in stalest_rows(
+                existing.values(),
+                lambda r: r.get("appid") or r.get("id"),
+                include_unscored=True,
+            )
+        }
+
     loop_hb = HeartbeatTimer(interval=25.0)
     for i, item in enumerate(items, 1):
         appid = int(item.get("appid") or item.get("app_id") or 0)
@@ -143,7 +155,18 @@ def main() -> int:
             loop_hb.tick_progress(i, len(items), "Steam wishlist", "skip")
             continue
         if args.only_new and str(appid) in existing:
-            games_out.append(existing[str(appid)])
+            cached_row = backfill_from_cached_details(
+                dict(existing[str(appid)]), steam.cached_app_details(appid)
+            )
+            if str(appid) in stale_review_ids:
+                # Scores freeze at first fetch otherwise: a game wishlisted before
+                # release would never get one.
+                try:
+                    apply_review_summary(cached_row, steam.get_review_summary(appid))
+                except Exception:
+                    mark_review_checked(cached_row)
+                    print(f"  Review refresh warning for {appid}: kept the cached score", flush=True)
+            games_out.append(cached_row)
             loop_hb.tick_progress(i, len(items), "Steam wishlist", "cached")
             continue
         print(f"[{i}/{len(items)}] appid {appid}", flush=True)

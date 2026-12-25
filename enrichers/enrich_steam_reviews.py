@@ -23,17 +23,35 @@ from dotenv import load_dotenv
 from auth import resolve_env
 from clients.itch_game import itch_is_videogame as _itch_is_videogame
 from clients.steam_client import SteamClient
+from clients.steam_metadata import clear_steam_filled_fields
 from fetchers._base import catalog_file, configure_stdout, write_catalog_text
 from fetchers._progress import HeartbeatTimer, RunStats, started
 from shared.profile_paths import cache_json_path, personal_path
-from shared.review_freshness import REFRESH_BATCH, apply_review_summary, stalest_rows
+from shared.review_freshness import (
+    REFRESH_BATCH,
+    apply_review_summary,
+    clear_review_fields,
+    mark_review_checked,
+    stalest_rows,
+)
 from shared.safe_write import safe_write_text
 from shared.steam_match import (
     WISHLIST_STORE_FILES,
+    migrate_legacy_wishlist_keys,
     pick_appid,
     search_title_variants,
     steam_map_key,
 )
+
+# Section of steam_review_map.json recording which per-game overrides were last
+# applied, so removing an override can be told apart from "never set".
+OVERRIDES_SECTION = "__overrides"
+# Stop searching after this many back-to-back failed searches (rate limit / offline).
+MAX_SEARCH_FAILURES = 5
+
+
+class SearchFailed(Exception):
+    """Steam store search could not be completed (HTTP error or network failure)."""
 
 
 def mapping_file() -> Path:
@@ -110,7 +128,44 @@ def load_mapping() -> dict:
     return {}
 
 
+def _applied_overrides(mapping: dict) -> dict:
+    section = mapping.get(OVERRIDES_SECTION)
+    if not isinstance(section, dict):
+        section = {}
+        mapping[OVERRIDES_SECTION] = section
+    return section
+
+
+def resolve_row_appid(g: dict, key: str, mapping: dict, overrides: dict) -> int | None:
+    """Steam app id for a row: override, then recorded match, then row/embedded ids."""
+    override = overrides.get(key)
+    if isinstance(override, int):
+        return override
+    if override == "none":
+        return None
+    for raw in (mapping.get(key), g.get("steam_appid")):
+        try:
+            appid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if appid > 0:
+            return appid
+    return _row_steam_appid(g)
+
+
+def clear_steam_match(g: dict) -> None:
+    """Undo everything a Steam match wrote on the row (reviews, appid, Steam-filled fields, art)."""
+    clear_review_fields(g)
+    clear_steam_filled_fields(g)
+    if g.get("image_source") in ("steam_search", "steam_search_upgrade"):
+        g["header_image"] = None
+        g["library_image"] = None
+        g["image_source"] = None
+
+
 def save_mapping(mapping: dict) -> None:
+    if not mapping.get(OVERRIDES_SECTION):
+        mapping.pop(OVERRIDES_SECTION, None)
     mapping["fetched_at"] = datetime.now(UTC).isoformat()
     path = mapping_file()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -118,7 +173,11 @@ def save_mapping(mapping: dict) -> None:
 
 
 def steam_search(name: str) -> int | None:
-    """Return the most likely Steam appid for a game title, or None."""
+    """Return the most likely Steam appid for a game title, or None when Steam has no match.
+
+    Raises SearchFailed when the search itself failed, so callers never cache a
+    transient error (429, offline) as "no Steam match".
+    """
     time.sleep(SEARCH_DELAY_SEC)
     try:
         r = requests.get(
@@ -133,11 +192,13 @@ def steam_search(name: str) -> int | None:
                 f"  HTTP {r.status_code} for {r.url}: {snippet}",
                 flush=True,
             )
-            return None
+            raise SearchFailed(f"HTTP {r.status_code}")
         items = r.json().get("items") or []
+    except SearchFailed:
+        raise
     except Exception as e:
-        print(f"  search error for {name!r}: {e}", flush=True)
-        return None
+        print(f"  search error for {name!r}: {type(e).__name__}", flush=True)
+        raise SearchFailed(type(e).__name__) from e
     if not items:
         return None
     return pick_appid(items, name)
@@ -221,18 +282,25 @@ def main() -> int:
     steam = SteamClient(api_key=api_key, steam_id=steam_id)
     mapping = load_mapping()
     overrides = load_steam_match_overrides()
-    owned_ids = steam_appids_by_id()
     hb = HeartbeatTimer(45.0)
+
+    files_left = sum(1 for rel_name, _s, _f in store_files if catalog_file(Path(rel_name)).exists())
+    search_failures = 0
+    searches_since_save = 0
 
     for filename, store, row_filter in store_files:
         rel = Path(filename)
         path = catalog_file(rel)
         if not path.exists():
             continue
+        files_left -= 1
         data = json.loads(path.read_text(encoding="utf-8"))
         games = data.get("games", [])
         eligible = [g for g in games if row_filter is None or row_filter(g)]
         print(f"\n=== {filename} ({len(eligible)} eligible / {len(games)} rows) ===", flush=True)
+        moved = migrate_legacy_wishlist_keys(mapping, store, eligible)
+        if moved:
+            print(f"  moved {moved} legacy wishlist map keys", flush=True)
         hb.reset()
         updated = 0
         searched = 0
@@ -242,20 +310,28 @@ def main() -> int:
                 continue
             key = steam_map_key(store, g)
             override = overrides.get(key)
-            if override == "none":
-                if g.get("steam_review_percent") is not None or g.get("steam_appid"):
-                    g["steam_review_percent"] = None
-                    g["steam_review_count"] = None
-                    g["steam_review_desc"] = None
-                    g["steam_appid"] = None
+            applied = _applied_overrides(mapping)
+            prior = applied.get(key)
+            if override is None and prior is not None:
+                # The override was removed: forget the forced match and re-match automatically.
+                clear_steam_match(g)
+                mapping.pop(key, None)
+                applied.pop(key, None)
+                updated += 1
+                stats.ok += 1
+            elif override == "none":
+                if prior != "none" or g.get("steam_review_percent") is not None or g.get("steam_appid"):
+                    clear_steam_match(g)
                     updated += 1
                     stats.ok += 1
                 mapping[key] = 0
+                applied[key] = "none"
                 continue
-            if isinstance(override, int):
+            elif isinstance(override, int):
+                if g.get("steam_appid") != override or (prior is not None and prior != override):
+                    clear_steam_match(g)
                 mapping[key] = override
-                if g.get("steam_appid") != override:
-                    g["steam_review_percent"] = None
+                applied[key] = override
             # Rows that already have reviews still need steam_appid for Steam capsules.
             if g.get("steam_review_percent") is not None:
                 if not g.get("steam_appid"):
@@ -287,10 +363,24 @@ def main() -> int:
                     appid = direct
                     mapping[key] = direct
                 if appid is None:
-                    appid, n_searches = search_appid(g["name"])
+                    if search_failures >= MAX_SEARCH_FAILURES:
+                        continue
+                    try:
+                        appid, n_searches = search_appid(g["name"])
+                    except SearchFailed:
+                        # Not a "no match": leave the row unmapped so a later run retries it.
+                        search_failures += 1
+                        searched += 1
+                        searches_since_save += 1
+                        if search_failures == MAX_SEARCH_FAILURES:
+                            stats.warn("Steam search keeps failing; skipping the rest of the searches this run")
+                        continue
+                    search_failures = 0
                     searched += n_searches
+                    searches_since_save += n_searches
                     mapping[key] = appid if appid else 0
-                if searched % 10 == 0:
+                if searches_since_save >= 10:
+                    searches_since_save = 0
                     save_mapping(mapping)
                     print(
                         f"  [{i}/{len(games)}] searched {searched}, {updated} updated so far",
@@ -299,13 +389,11 @@ def main() -> int:
             if not appid:
                 continue
 
-            if appid in owned_ids:
-                pass
-
             try:
                 reviews = steam.get_review_summary(appid, refresh=args.refresh_empty)
             except Exception as e:
-                stats.warn(f"reviews error for {g['name']} ({appid}): {e}")
+                # Exception type only: request errors can echo the URL, which carries the API key.
+                stats.warn(f"reviews error for {g['name']} ({appid}): {type(e).__name__}")
                 continue
             if not apply_review_summary(g, reviews):
                 continue
@@ -324,16 +412,26 @@ def main() -> int:
 
         refreshed = 0
         if stale_budget > 0:
-            for g in stalest_rows(eligible, _row_steam_appid, limit=stale_budget):
+
+            def refresh_appid(r: dict, _store: str = store) -> int | None:
+                return resolve_row_appid(r, steam_map_key(_store, r), mapping, overrides)
+
+            # Fair share: later files (wishlists) are not starved by earlier ones;
+            # whatever a file leaves unused rolls over to the next.
+            share = max(1, -(-stale_budget // (files_left + 1)))
+            for g in stalest_rows(eligible, refresh_appid, limit=share):
                 stale_budget -= 1
                 hb.tick_progress(refreshed, len(eligible), f"refresh {filename}", g.get("name", "")[:40])
                 try:
-                    reviews = steam.get_review_summary(int(_row_steam_appid(g)))
+                    reviews = steam.get_review_summary(int(refresh_appid(g)))
                 except Exception as e:
                     stats.warn(f"review refresh error for {g.get('name')}: {type(e).__name__}")
+                    mark_review_checked(g)
                     continue
                 if apply_review_summary(g, reviews):
                     refreshed += 1
+                else:
+                    mark_review_checked(g)
             if refreshed:
                 print(f"  refreshed {refreshed} stale review scores", flush=True)
 

@@ -143,7 +143,7 @@ export function ratingValue(g, opts = {}) {
 export function scoreOptionsFromState(state) {
   return {
     mcFallback: state.prefs?.mcScoreFallback !== false,
-    mcOffset: mcOffsetFor(state.allGames),
+    mcOffset: mcOffsetFor(state.allGames, typeof window !== 'undefined' ? window._dataVersion || 0 : 0),
   };
 }
 
@@ -239,7 +239,8 @@ export function isStealDealCtx(ctx, g) {
   const cut = d.cut || 0;
   if (cut <= 0) return false;
   const score = scoreInfo(g, ctx.scoreOpts);
-  if (!score.credible || score.value < 80) return false;
+  // `shown`, not the calibrated `value`: a deal must clear 80 on the number the row displays.
+  if (!score.credible || score.shown < 80) return false;
   return cut >= 50 || d.isHistoricalLow;
 }
 
@@ -365,8 +366,9 @@ function passesFilter(ctx, g) {
   if (params.earlyAccess && !isEarlyAccess(g)) return false;
   if (params.staleOnly && !g.stale) return false;
   if (!passesCoopFilter(g, resolveCoopFilterMode(prefs))) return false;
-  // Not gated on review count: the filter compares against the score the row shows.
-  const rating = ratingValue(g, ctx.scoreOpts);
+  // Not gated on review count: the filter compares against the score the row shows
+  // (raw Metacritic for fallback rows, not the calibrated sort value).
+  const rating = scoreInfo(g, ctx.scoreOpts).shown ?? 0;
   if (params.minRating > 0 && rating < params.minRating) return false;
   const h = hltbMain(personal, g);
   if (params.maxHours < 200 && h != null && h > params.maxHours) return false;

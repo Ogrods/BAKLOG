@@ -540,6 +540,9 @@ ENRICHMENT_FIELDS = (
     "acquired_at",
     "steam_appid",
     "steam_reviews_fetched_at",
+    "steam_reviews_checked_at",
+    "steam_tags_appid",
+    "steam_filled_fields",
 )
 
 # Pricing legitimately drops to 0/empty (free game, sale ends) — allow overwrite.

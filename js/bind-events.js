@@ -82,6 +82,7 @@ import { recordSponsoredClick } from './anon-metrics.js';
 import { dismissSponsoredDeal, isProPromoSponsorId, refreshSponsoredSurfaces } from './sponsored-deals.js';
 import { goToProView, canOpenProView } from './pro-view.js';
 import { baklogFetch } from './api-client.js';
+import { handleSteamMatchClick } from './steam-match-override.js';
 import { openCoverGallery } from './cover-gallery.js';
 import { initTrophyPopover } from './trophy-popover.js';
 import {
@@ -464,9 +465,10 @@ export function bindEvents() {
     if (e.target.checked) warmVisibleRowHeroes();
   });
   document.getElementById("mcScoreFallback")?.addEventListener("change", e => {
-    state.prefs.mcScoreFallback = e.target.checked;
-    savePrefs();
-    renderTable();
+    // The score model feeds the table, picks, deals, spotlight and dashboard, so bump the
+    // data version (busts table + sabermetrics caches) and refresh whatever view is open.
+    window._dataVersion = (window._dataVersion || 0) + 1;
+    applyPrefsChange({ prefs: { mcScoreFallback: e.target.checked } }, { refreshOptions: { force: true } });
   });
   document.getElementById("quickWinMax").addEventListener("input", e => {
     state.prefs.quickWinMaxHours = +e.target.value;
@@ -822,24 +824,7 @@ export function bindEvents() {
         focusRow(tr.dataset.rowKey);
       }
     }
-    const steamCell = e.target.closest("[data-steam-match]");
-    if (steamCell && (e.shiftKey || e.altKey)) {
-      const g = findGameByKey(steamCell.dataset.steamMatch);
-      if (!g) return;
-      const existing = getPersonal(g).steam_match_override ?? "";
-      const next = prompt("Steam app id for this game (blank to reset, none for no Steam match):", existing);
-      if (next === null) return;
-      const value = String(next).trim().toLowerCase();
-      if (value === "") setPersonal(g, "steam_match_override", null);
-      else if (value === "none" || value === "0") setPersonal(g, "steam_match_override", "none");
-      else {
-        const appid = Number(value);
-        if (!Number.isInteger(appid) || appid <= 0) return;
-        setPersonal(g, "steam_match_override", appid);
-      }
-      renderTable();
-      return;
-    }
+    if (handleSteamMatchClick(e)) return;
     const btn = e.target.closest("[data-hltb-edit]");
     if (!btn) return;
     const g = findGameByKey(btn.dataset.hltbEdit);

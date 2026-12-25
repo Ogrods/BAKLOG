@@ -49,9 +49,9 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Switch info: Nintendo games and wishlist items get genres, release dates, publisher and box art from the US Nintendo eShop, including Switch exclusives with no Steam match
 - Nintendo store links open the game's eShop page
 - Non-Steam wishlists get Steam review scores the same way library rows do
-- Steam review scores refresh when they are more than 30 days old
-- When a game has no Steam score, Metacritic can stand in for sorting, filters, picks, and deals (shown with an MC marker; toggle in Display)
-- Shift+click the Steam % cell to set a Steam app id, or none, when the automatic match is wrong
+- Steam review scores refresh when they are more than 30 days old, for Steam and non-Steam games and wishlists alike
+- When a game has no Steam score, or Steam has fewer than 50 reviews, Metacritic can stand in for sorting, filters, picks, and deals (shown with an MC marker; toggle in Display). The minimum-rating filter and steal deals compare the number shown in the row
+- Shift+click the Steam % cell of a non-Steam game to set a Steam app id or store link, or none, when the automatic match is wrong. Clear the box to go back to the automatic match; the change applies on the next Steam reviews refresh
 
 ### Fixed
 
@@ -67,6 +67,10 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - The Pro cloud viewer now shows Steam review scores from synced catalogs
 - Cached Steam library rows pick up Metacritic and developer fields from stored store pages
 - Hidden gems use combined playtime across stores, so a game played elsewhere is not marked unplayed
+- Newly bought Steam games, and Steam wishlist games that had no score yet, now get a review score on the next sync
+- GOG wishlist games now pick up their Steam match and score correctly
+- Changing or clearing a game's Steam match also removes the Metacritic score, genres, and co-op tags that came from the old match
+- Turning the Metacritic fallback on or off updates picks, deals, and the dashboard right away, not just the table
 
 ## [0.9.36] - 2026-12-01
 

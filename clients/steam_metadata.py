@@ -169,6 +169,41 @@ def _is_empty(value) -> bool:
     return False
 
 
+# Provenance written by enrich_steam_tags so a wrong Steam match can be undone
+# without wiping values a store fetcher supplied.
+STEAM_TAGS_APPID_FIELD = "steam_tags_appid"
+STEAM_FILLED_FIELDS_FIELD = "steam_filled_fields"
+
+
+def record_steam_fill(row: dict, before: dict, appid: int) -> None:
+    """Remember which fill-if-missing fields Steam (not the store) populated."""
+    same_match = row.get(STEAM_TAGS_APPID_FIELD) == appid
+    filled = set(row.get(STEAM_FILLED_FIELDS_FIELD) or []) if same_match else set()
+    for key in FILL_IF_MISSING_FIELDS:
+        if _is_empty(before.get(key)) and not _is_empty(row.get(key)):
+            filled.add(key)
+    row[STEAM_TAGS_APPID_FIELD] = appid
+    if filled:
+        row[STEAM_FILLED_FIELDS_FIELD] = sorted(filled)
+
+
+def clear_steam_filled_fields(row: dict) -> None:
+    """Drop values Steam filled for an earlier (now wrong) match.
+
+    Metacritic only ever comes from Steam for non-Steam rows, so it is cleared
+    even for rows that predate the provenance fields.
+    """
+    if row.get(STEAM_TAGS_APPID_FIELD) is not None:
+        for key in ALWAYS_WRITE_FIELDS:
+            row.pop(key, None)
+    for key in row.get(STEAM_FILLED_FIELDS_FIELD) or []:
+        if key in FILL_IF_MISSING_FIELDS:
+            row.pop(key, None)
+    row.pop("metacritic_score", None)
+    row.pop(STEAM_FILLED_FIELDS_FIELD, None)
+    row.pop(STEAM_TAGS_APPID_FIELD, None)
+
+
 def apply_enrichment_to_row(row: dict, enrichment: dict) -> dict:
     """Merge a normalized enrichment dict onto a library row.
 
@@ -196,3 +231,16 @@ def apply_enrichment_to_row(row: dict, enrichment: dict) -> dict:
         row[key] = new_val
 
     return row
+
+
+def backfill_from_cached_details(row: dict, details: dict | None) -> dict:
+    """Fill appdetails-derived fields a cached row predates (e.g. metacritic_score).
+
+    Only empty fields are written, so store and enricher values always win.
+    """
+    if not isinstance(details, dict) or not details:
+        return row
+    enrichment = enrichment_from_appdetails(details)
+    return apply_enrichment_to_row(
+        row, {k: v for k, v in enrichment.items() if k in FILL_IF_MISSING_FIELDS}
+    )

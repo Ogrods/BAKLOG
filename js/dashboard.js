@@ -128,6 +128,7 @@ export function dashboardFingerprint() {
     lg: dashboardLibraryGames().length,
     itch: (state.itchGames || []).filter(itchIsGame).length,
     qw: state.prefs.quickWinMaxHours || 0,
+    mc: state.prefs.mcScoreFallback !== false,
     ihn: !!state.sessionPrefs.itchHideNonGames,
     rc: recentCount,
     rm: recentMax,

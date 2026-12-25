@@ -36,7 +36,7 @@ export const COUNT_FNS = {
   itad: m => Object.keys(m?.by_key || {}).length,
   claims: m => (m?.items || []).length,
   hltb: m => Object.keys(m || {}).filter(k => k !== 'fetched_at').length,
-  steamReviews: m => Object.keys(m || {}).filter(k => k !== 'fetched_at').length,
+  steamReviews: m => Object.keys(m || {}).filter(k => k !== 'fetched_at' && k !== '__overrides').length,
   steamCovers: m => (m?.last_updated != null ? m.last_updated : null),
   steamTags: m => (m?.rows_updated != null ? m.rows_updated : null),
   protondb: m => Object.keys(m || {}).filter(k => k !== 'fetched_at').length,
@@ -130,7 +130,7 @@ export function pendingForEnrich(key) {
     let stale = 0;
     for (const g of rows) {
       if (g.steam_review_percent != null) {
-        if (g.steam_appid && isReviewStale(g, now)) stale++;
+        if (reviewAppId(g) && isReviewStale(g, now)) stale++;
         continue;
       }
       const v = cache[`${g.store || 'steam'}:${g.id}`];
@@ -264,10 +264,29 @@ function reviewableRows() {
 
 /** Mirrors shared/review_freshness.py REVIEW_CACHE_TTL_SEC (30 days). */
 export const REVIEW_STALE_MS = 30 * 86400000;
+/** Mirrors shared/review_freshness.py REVIEW_RETRY_SEC: a failed refresh is not retried sooner. */
+export const REVIEW_RETRY_MS = 3 * 86400000;
 
+/** Mirrors shared/review_freshness.py is_stale (fetched/checked stamps). */
 export function isReviewStale(g, now = Date.now()) {
+  const checked = Date.parse(String(g?.steam_reviews_checked_at || ''));
+  if (Number.isFinite(checked) && now - checked < REVIEW_RETRY_MS) return false;
   const t = Date.parse(String(g?.steam_reviews_fetched_at || ''));
   return !Number.isFinite(t) || now - t > REVIEW_STALE_MS;
+}
+
+/**
+ * Steam app id the review enricher would refresh against. Mirrors
+ * enrich_steam_reviews.resolve_row_appid for the parts a row carries (override,
+ * matched id, then ids a store fetcher embedded).
+ */
+export function reviewAppId(g, override) {
+  const candidates = [typeof override === 'number' ? override : null, g?.steam_appid, g?.humble_steam_app_id, g?.steam_app_id];
+  for (const raw of candidates) {
+    const n = Number(raw);
+    if (Number.isInteger(n) && n > 0) return n;
+  }
+  return null;
 }
 
 function protonAppIdForRow(g, reviewCache) {

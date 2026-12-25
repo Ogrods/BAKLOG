@@ -283,6 +283,13 @@ export function mergeMirrorLibrary(catalogEntries, personalDoc, options = {}) {
         finiteOrNull(g.rating);
       const metacritic = finiteOrNull(g.metacritic) ?? finiteOrNull(g.metacritic_score);
       const coverUrl = mirrorCoverUrlFor(g);
+      const steamReviewCount = finiteOrNull(g.steam_review_count);
+      const hasSteam = steamPercent != null && steamPercent > 0;
+      const hasMc = metacritic != null && metacritic > 0;
+      // Same rule as js/score.js: a thin Steam sample (known count under the minimum)
+      // yields to Metacritic when there is one.
+      const thinSteam = hasSteam && hasMc && steamReviewCount != null && steamReviewCount < MIRROR_MIN_REVIEW_COUNT;
+      const scoreSource = hasSteam && !thinSteam ? 'steam' : hasMc ? 'mc' : null;
       rows.push({
         key,
         store,
@@ -299,15 +306,12 @@ export function mergeMirrorLibrary(catalogEntries, personalDoc, options = {}) {
         coverUrl,
         coverFallbackUrl: mirrorCoverFallbackUrlFor(g, coverUrl),
         steamPercent,
-        steamReviewCount: finiteOrNull(g.steam_review_count),
+        steamReviewCount,
         metacritic,
-        scoreSource: steamPercent != null && steamPercent > 0 ? 'steam' : metacritic != null && metacritic > 0 ? 'mc' : null,
-        displayScore:
-          steamPercent != null && steamPercent > 0
-            ? steamPercent
-            : metacritic != null && metacritic > 0
-              ? metacritic
-              : null,
+        scoreSource,
+        displayScore: scoreSource === 'steam' ? steamPercent : scoreSource === 'mc' ? metacritic : null,
+        // Calibrated by the library's Steam-vs-Metacritic gap below; sorts mixed rows.
+        sortScore: scoreSource === 'steam' ? steamPercent : null,
         released: dateLabel(g.release_date ?? g.released ?? g.release),
         lastPlayed: dateLabel(g.last_played ?? g.rtime_last_played ?? g.lastplayed),
         genres: genresFromGame(g.genres ?? g.genre),
@@ -316,8 +320,30 @@ export function mergeMirrorLibrary(catalogEntries, personalDoc, options = {}) {
       });
     }
   }
+  const offset = mirrorMcOffset(rows);
+  for (const row of rows) {
+    if (row.scoreSource === 'mc') row.sortScore = Math.max(1, Math.min(100, Math.round(row.metacritic + offset)));
+  }
   rows.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.store.localeCompare(b.store));
   return rows;
+}
+
+const MIRROR_MIN_REVIEW_COUNT = 50;
+const MIRROR_MC_MIN_PAIRS = 20;
+const MIRROR_MC_OFFSET_LIMIT = 20;
+
+/** Mean (Steam % - Metacritic) over rows with both scores; mirrors computeMcOffset in js/score.js. */
+function mirrorMcOffset(rows) {
+  let sum = 0;
+  let n = 0;
+  for (const r of rows) {
+    if (r.scoreSource !== 'steam' || !(r.metacritic > 0)) continue;
+    if ((r.steamReviewCount ?? 0) < MIRROR_MIN_REVIEW_COUNT) continue;
+    sum += r.steamPercent - r.metacritic;
+    n++;
+  }
+  if (n < MIRROR_MC_MIN_PAIRS) return 0;
+  return Math.max(-MIRROR_MC_OFFSET_LIMIT, Math.min(MIRROR_MC_OFFSET_LIMIT, Math.round(sum / n)));
 }
 
 /**
@@ -371,8 +397,8 @@ export function sortMirrorRows(rows, sort = {}) {
         vb = b.hltbMain ?? -1;
         break;
       case 'steam':
-        va = a.displayScore ?? -1;
-        vb = b.displayScore ?? -1;
+        va = a.sortScore ?? -1;
+        vb = b.sortScore ?? -1;
         break;
       case 'metacritic':
         va = a.metacritic ?? -1;

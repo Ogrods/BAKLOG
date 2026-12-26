@@ -10,6 +10,7 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import quote
 
 # Last-known-good Next.js server action id for filterUserLibrary. Prefer runtime
@@ -76,6 +77,35 @@ def prev_state_from_action_body(text: str) -> str | None:
     if not raw_payload:
         return None
     return f'[{raw_payload},"$K1"]'
+
+
+class HumbleAuthError(RuntimeError):
+    """Humble reported that the user must sign in again."""
+
+
+class HumbleHTTPError(RuntimeError):
+    """Humble library request failed with a known HTTP status."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def is_humble_auth_error(exc: BaseException) -> bool | None:
+    """Classify typed errors; None means the exception carries no auth/HTTP type."""
+    if isinstance(exc, HumbleAuthError):
+        return True
+    if isinstance(exc, HumbleHTTPError):
+        return exc.status in (401, 403)
+    if isinstance(exc, HTTPError):
+        return exc.code in (401, 403)
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if status is None:
+        status = getattr(exc, "status_code", None)
+    if isinstance(status, int):
+        return status in (401, 403)
+    return None
 
 
 @dataclass
@@ -466,19 +496,34 @@ def library_action_form_fields(
     request_id: str,
     prev_state: str = EMPTY_LIBRARY_ACTION_STATE,
 ) -> dict[str, str]:
-    """Form fields for ``POST /home/library`` filterUserLibrary."""
+    """Form fields for ``POST /home/library`` filterUserLibrary.
+
+    Matches the live UserLibraryList client: unprefixed names, ``limit=50``,
+    ``cursor=50*page``. Field ``0`` stays the empty useActionState blob;
+    chaining a prior payload now returns HTTP 500.
+    """
     return {
-        "_1_requestId": request_id,
-        "_1_query": "",
-        "_1_sort": "mostRecent",
-        "_1_cursor": str(cursor),
-        "_1_page": str(page),
-        "_1_limit": str(limit),
-        "_1_hideRevealed": "false",
-        "_1_hideExpired": "false",
-        "_1_dateExpires": "",
+        "requestId": request_id,
+        "query": "",
+        "sort": "mostRecent",
+        "cursor": str(cursor),
+        "page": str(page),
+        "limit": str(limit),
+        "hideRevealed": "false",
+        "hideExpired": "false",
+        "dateExpires": "",
         "0": prev_state,
     }
+
+
+def clip_library_action_body(text: str, limit: int = 240) -> str:
+    """Short, secret-scrubbed action body for error logs."""
+    blob = re.sub(r'"keyFormatted"\s*:\s*"[^"]*"', '"keyFormatted":"<redacted>"', text or "")
+    blob = re.sub(r'"userId"\s*:\s*"[^"]*"', '"userId":"<redacted>"', blob)
+    blob = " ".join(blob.split())
+    if len(blob) <= limit:
+        return blob
+    return blob[:limit] + "..."
 
 
 def library_action_headers(action_id: str) -> dict[str, str]:

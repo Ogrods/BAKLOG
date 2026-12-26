@@ -8,7 +8,7 @@ After Humble's Nov 2026 redesign the legacy JSON endpoints
 library at ``/home/library`` loads via a Next.js server action
 (``filterUserLibrary``). This fetcher lands on that page in a headed
 off-screen Chrome, discovers the live action id, then pages via in-page
-``fetch`` (limit=5, cursor=5*page) while chaining useActionState field ``0``
+``fetch`` (limit=50, cursor=50*page) with the empty useActionState field ``0``
 so Cloudflare clearance and cookies stay in the real browser.
 
 Emits games-only rows by default (drops ebooks, comics, audiobooks, software).
@@ -50,17 +50,20 @@ from fetchers.humble_library_api import (
     EMPTY_LIBRARY_ACTION_STATE,
     FILTER_USER_LIBRARY_ACTION,
     LIBRARY_URL,
+    HumbleAuthError,
+    HumbleHTTPError,
     LibraryItem,
+    clip_library_action_body,
     discover_action_id,
     extract_bundle_items,
     extract_library_page,
+    is_humble_auth_error,
     item_from_result,
     library_action_form_fields,
     library_result_is_game,
     match_cached_row,
     norm_title_key,
     order_entitlements,
-    prev_state_from_action_body,
     rsc_headers,
     steam_app_from_library_result,
 )
@@ -79,9 +82,9 @@ SESSION_STATUS_URL = "https://www.humblebundle.com/api/auth/session-status"
 _LIB_WINDOW_POS = (-32000, 0)
 _LIB_WINDOW_SIZE = (1280, 900)
 _CLEARANCE_WAIT_SEC = 90
-# Humble's library UI hardcodes limit=5 and cursor=5*page (see client chunk).
-# Page 2+ requires chaining useActionState field ``0`` from the prior response.
-_ACTION_PAGE_LIMIT = 5
+# Humble's library UI hardcodes limit=50 and cursor=50*page (see client chunk).
+# Field ``0`` stays the empty useActionState blob; chaining a prior payload 500s.
+_ACTION_PAGE_LIMIT = 50
 _ACTION_PAGE_DELAY_SEC = 0.35
 _ACTION_MAX_PAGES = 100
 _CHROME_STUCK_MSG = (
@@ -331,17 +334,39 @@ def _pick_humble_library_page(ctx):
 
 
 def _humble_main_auth_failure(msg: str) -> bool:
+    """Recognize explicit authentication messages from untyped errors."""
     from auth.url_hosts import host_matches
 
-    low = msg.lower()
-    if "expired" in low or "401" in msg or "403" in msg:
-        return True
     if msg.startswith("Humble session expired"):
+        return True
+    status = re.search(
+        r"\bHTTP(?:\s+(?:Error|status))?\s*[:=]?\s*(\d{3})\b",
+        msg,
+        re.IGNORECASE,
+    )
+    if status:
+        return int(status.group(1)) in (401, 403)
+    if re.search(r"\b(?:session|token|credentials)\s+(?:has\s+|have\s+)?expired\b", msg, re.I):
         return True
     for token in re.findall(r"https?://[^\s'\"]+", msg):
         if host_matches(token, "auth.humblebundle.com"):
             return True
     return False
+
+
+def _is_auth_failure(exc: Exception) -> bool:
+    typed = is_humble_auth_error(exc)
+    if typed is not None:
+        return typed
+    return _humble_main_auth_failure(str(exc))
+
+
+def _is_cdp_session_lost(exc: Exception) -> bool:
+    return not isinstance(exc, HumbleHTTPError) and "Session with given id not found" in str(exc)
+
+
+class _PartialLibraryItems(list[LibraryItem]):
+    """Items collected by a sync that did not read the complete library."""
 
 
 def _goto_humble_library(page, ctx):
@@ -440,7 +465,7 @@ def _wait_library_ready(page) -> None:
             page.wait_for_timeout(1000)
             continue
         if _page_looks_signed_out(page):
-            raise RuntimeError(_session_expired_message(page))
+            raise HumbleAuthError(_session_expired_message(page))
         if _page_is_humble_library(page):
             return
         page.wait_for_timeout(500)
@@ -449,7 +474,7 @@ def _wait_library_ready(page) -> None:
             f"Humble library blocked by Cloudflare (url={_page_url_hint(page)!r})"
         )
     if _page_looks_signed_out(page):
-        raise RuntimeError(_session_expired_message(page))
+        raise HumbleAuthError(_session_expired_message(page))
 
 
 def _discover_action_id_on_page(page) -> str | None:
@@ -618,7 +643,7 @@ def _in_page_rsc_get(page, path: str) -> dict[str, Any]:
 
 def _raise_if_auth_status(status: int, page) -> None:
     if status in (401, 403):
-        raise RuntimeError(_session_expired_message(page))
+        raise HumbleAuthError(_session_expired_message(page))
 
 
 def _ingest_action_payload(
@@ -669,24 +694,23 @@ def _fetch_via_action(
     include_nongames: bool,
     dump_samples: list[dict[str, Any]] | None,
 ) -> list[LibraryItem]:
-    """POST filterUserLibrary with the live site's limit/cursor/prev-state formula.
+    """POST filterUserLibrary with the live site's limit/cursor formula.
 
-    Humble's client uses ``limit=5``, ``cursor=5*page`` (1-based), and field ``0``
-    as the previous action result (``[{payload},\"$K1\"]``). Chaining the raw flight
-    row advances pages; empty prev on every request stalls on page 1.
+    Humble's client uses ``limit=50``, ``cursor=50*page`` (1-based), and an empty
+    useActionState field ``0``. Chaining the previous payload now returns HTTP 500.
     """
     found: dict[str, LibraryItem] = {}
     page_num = 1
     total_pages = 1
     total_docs = 0
-    prev_state = EMPTY_LIBRARY_ACTION_STATE
+    partial = False
     print(
         f"[library action] filterUserLibrary limit={_ACTION_PAGE_LIMIT}",
         flush=True,
     )
     while page_num <= max(total_pages, 1) and page_num <= _ACTION_MAX_PAGES:
-        # Live client: cursor = 5 * page for page >= 2; first empty-state call uses 0.
-        cursor = 0 if page_num == 1 else _ACTION_PAGE_LIMIT * page_num
+        # Live client: cursor = 50 * page (1-based).
+        cursor = _ACTION_PAGE_LIMIT * page_num
         print(
             f"[library action page {page_num}] limit={_ACTION_PAGE_LIMIT} cursor={cursor}",
             flush=True,
@@ -697,17 +721,20 @@ def _fetch_via_action(
             page_num=page_num,
             limit=_ACTION_PAGE_LIMIT,
             cursor=cursor,
-            prev_state=prev_state,
+            prev_state=EMPTY_LIBRARY_ACTION_STATE,
         )
         status = int(raw.get("status") or 0)
         _raise_if_auth_status(status, page)
         text = str(raw.get("text") or "")
         if status >= 400:
-            raise RuntimeError(f"Humble library action HTTP {status}")
+            detail = clip_library_action_body(text)
+            extra = f": {detail}" if detail else ""
+            raise HumbleHTTPError(status, f"Humble library action HTTP {status}{extra}")
         payload = extract_library_page(text)
         if not payload:
             if page_num == 1:
                 return []
+            partial = True
             break
         payload_page, total_pages_p, total_docs_p, new_items = _ingest_action_payload(
             payload,
@@ -718,16 +745,20 @@ def _fetch_via_action(
         )
         total_pages = max(total_pages, total_pages_p)
         total_docs = max(total_docs, total_docs_p)
-        next_prev = prev_state_from_action_body(text)
-        if next_prev:
-            prev_state = next_prev
+        if payload.get("success") is False:
+            partial = True
+            break
         if payload_page != page_num or (page_num > 1 and new_items == 0):
             print(
                 "[humble] filterUserLibrary pagination stalled; keeping partial action results",
                 flush=True,
             )
+            partial = True
             break
         if page_num >= total_pages:
+            break
+        if page_num >= _ACTION_MAX_PAGES:
+            partial = True
             break
         page_num += 1
         time.sleep(_ACTION_PAGE_DELAY_SEC)
@@ -737,6 +768,8 @@ def _fetch_via_action(
             f"pagesSeen~{page_num}/{total_pages}",
             flush=True,
         )
+    if partial:
+        return _PartialLibraryItems(found.values())
     return list(found.values())
 
 
@@ -797,6 +830,30 @@ def _fetch_via_rsc_orders(
                 found[item.machine_name] = item
         time.sleep(_ACTION_PAGE_DELAY_SEC)
     return list(found.values())
+
+
+def _library_items_with_rsc_fallback(
+    items: list[LibraryItem],
+    *,
+    action_error: Exception | None,
+    page,
+    include_nongames: bool,
+    dump_samples: list[dict[str, Any]] | None,
+) -> list[LibraryItem]:
+    """Keep action results; otherwise try the RSC order list, then re-raise."""
+    if items:
+        return items
+    fallback = _fetch_via_rsc_orders(
+        page,
+        include_nongames=include_nongames,
+        dump_samples=dump_samples,
+    )
+    if fallback:
+        # The RSC fallback reads only the initial order list and may skip orders.
+        return _PartialLibraryItems(fallback)
+    if action_error is not None:
+        raise action_error
+    return []
 
 
 def fetch_library_items(
@@ -877,7 +934,7 @@ def fetch_library_items(
             page = _goto_humble_library(page, ctx)
             page = _rebind_live_library_page(ctx, page)
         if not _page_on_cloudflare(page) and _page_looks_signed_out(page):
-            raise RuntimeError(_session_expired_message(page))
+            raise HumbleAuthError(_session_expired_message(page))
         _wait_library_ready(page)
         page = _rebind_live_library_page(ctx, page)
         if not _page_evaluate_alive(page):
@@ -892,6 +949,7 @@ def fetch_library_items(
         else:
             print(f"[humble] using filterUserLibrary action {action_id[:12]}…", flush=True)
 
+        action_error: Exception | None = None
         try:
             items = _fetch_via_action(
                 page,
@@ -900,30 +958,49 @@ def fetch_library_items(
                 dump_samples=dump_samples if dump else None,
             )
         except Exception as exc:  # noqa: BLE001
-            if "Session with given id not found" not in str(exc):
-                raise
-            print(
-                "[humble] CDP session dropped mid-fetch; rebinding library tab and retrying",
-                flush=True,
-            )
-            page = _rebind_live_library_page(ctx, page)
-            if not _page_is_humble_library(page) or not _page_evaluate_alive(page):
-                page = _goto_humble_library(page, ctx)
+            if not _is_cdp_session_lost(exc):
+                if _is_auth_failure(exc):
+                    raise
+                action_error = exc
+                items = []
+                print(
+                    f"[humble] filterUserLibrary failed ({exc}); trying RSC order fallback",
+                    flush=True,
+                )
+            else:
+                print(
+                    "[humble] CDP session dropped mid-fetch; rebinding library tab and retrying",
+                    flush=True,
+                )
                 page = _rebind_live_library_page(ctx, page)
-            items = _fetch_via_action(
-                page,
-                action_id=action_id,
-                include_nongames=include_nongames,
-                dump_samples=dump_samples if dump else None,
-            )
-        # Safety net only when the action path returned nothing (or we need a
-        # second opinion after a hard failure). Full action pagination is enough.
-        if not items:
-            items = _fetch_via_rsc_orders(
-                page,
-                include_nongames=include_nongames,
-                dump_samples=dump_samples if dump else None,
-            )
+                if not _page_is_humble_library(page) or not _page_evaluate_alive(page):
+                    page = _goto_humble_library(page, ctx)
+                    page = _rebind_live_library_page(ctx, page)
+                try:
+                    items = _fetch_via_action(
+                        page,
+                        action_id=action_id,
+                        include_nongames=include_nongames,
+                        dump_samples=dump_samples if dump else None,
+                    )
+                except Exception as retry_exc:  # noqa: BLE001
+                    if _is_auth_failure(retry_exc):
+                        raise
+                    action_error = retry_exc
+                    items = []
+                    print(
+                        f"[humble] filterUserLibrary failed ({retry_exc}); trying RSC order fallback",
+                        flush=True,
+                    )
+        # Safety net when the action path returned nothing or raised. Full action
+        # pagination is enough when it succeeds.
+        items = _library_items_with_rsc_fallback(
+            items,
+            action_error=action_error,
+            page=page,
+            include_nongames=include_nongames,
+            dump_samples=dump_samples if dump else None,
+        )
 
         if dump:
             dump_path().parent.mkdir(parents=True, exist_ok=True)
@@ -958,7 +1035,10 @@ def fetch_library_items(
             raise RuntimeError(
                 "Humble library page returned no items (redesign UI empty or blocked)"
             )
-        return sorted(items, key=lambda x: x.name.lower())
+        ordered = sorted(items, key=lambda x: x.name.lower())
+        if isinstance(items, _PartialLibraryItems):
+            return _PartialLibraryItems(ordered)
+        return ordered
     finally:
         close_browser_bounded(ctx, profile=profile)
 
@@ -1065,7 +1145,7 @@ def main() -> int:
         )
     except Exception as exc:  # noqa: BLE001
         msg = str(exc)
-        if _humble_main_auth_failure(msg):
+        if _is_auth_failure(exc):
             mark_invalid("humble", error=msg)
             stats.error(msg)
             return stats.finish("fetch_humble", t0, exit_code=EXIT_CODE_AUTH)
@@ -1097,9 +1177,12 @@ def main() -> int:
     hltb_client = HltbClient() if args.hltb else None
     by_id, by_title = _load_existing_indexes()
     rows: list[dict] = []
+    matched_previous_ids: set[str] = set()
     loop_hb = HeartbeatTimer(interval=25.0)
     for i, item in enumerate(items, 1):
         cached = match_cached_row(item, by_id, by_title)
+        if cached:
+            matched_previous_ids.add(row_key_by_id(cached))
         if args.only_new and cached:
             rows.append(cached)
             loop_hb.tick_progress(i, len(items), "Humble library", "cached")
@@ -1134,12 +1217,30 @@ def main() -> int:
         )
         loop_hb.tick_progress(i, len(items), "Humble library", item.name[:40])
 
-    rows = apply_carry_forward(
-        rows,
-        by_id,
-        key_fn=row_key_by_id,
-        no_carry=args.no_carry,
-    )
+    if isinstance(items, _PartialLibraryItems):
+        previous: list[dict] = list(by_id.values())
+        path = catalog_file(GAMES_HUMBLE_JSON)
+        if path.exists():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                data = {}
+            previous = [g for g in data.get("games", []) if isinstance(g, dict)]
+        # A returned item may have migrated to a new id; do not keep its old copy.
+        previous = [g for g in previous if row_key_by_id(g) not in matched_previous_ids]
+        rows = apply_carry_forward(
+            rows,
+            previous,
+            key_fn=row_key_by_id,
+            preserve_missing=True,
+        )
+    else:
+        rows = apply_carry_forward(
+            rows,
+            by_id,
+            key_fn=row_key_by_id,
+            no_carry=args.no_carry,
+        )
 
     payload = {
         "fetched_at": datetime.now(UTC).isoformat(),

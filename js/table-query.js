@@ -178,7 +178,9 @@ function matchesReleaseYearFilter(g, filterVal) {
 function parsePriceLike(v) {
   if (v == null) return null;
   if (typeof v === 'number') return v;
-  const m = String(v).match(/-?\d+(?:\.\d+)?/);
+  // Mirror deals.parsePriceLike: drop grouping commas so ¥9,000 compares as 9000.
+  const normalized = String(v).replace(/,(?=\d{3}(?:\D|$))/g, '');
+  const m = normalized.match(/-?\d+(?:\.\d+)?/);
   return m ? parseFloat(m[0]) : null;
 }
 

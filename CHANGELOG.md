@@ -79,6 +79,10 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Changing or clearing a game's Steam match also removes the Metacritic score, genres, and co-op tags that came from the old match
 - Turning the Metacritic fallback on or off updates picks, deals, and the dashboard right away, not just the table
 - A Steam wishlist sale at 100% off now shows $0 instead of keeping the previous paid price after a refresh
+- Wishlist deal cards and the dashboard update when a store sale price changes, even if the discount percent stays the same
+- Dashboard wishlist deal cards show after store prices load when ITAD is disconnected
+- Disconnecting ITAD drops cached ITAD deal prices from wishlist cards
+- Grouped store prices such as yen amounts compare correctly against ITAD
 
 ## [0.9.36] - 2026-12-01
 

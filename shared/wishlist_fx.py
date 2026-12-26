@@ -254,9 +254,10 @@ def repair_converted_wishlist_file(
     filename: str, *, profile_id: str | None = None
 ) -> int:
     """Repair stored conversions made by the old price parser, using native prices."""
-    if filename not in WISHLIST_FILENAMES:
+    allowed = next((name for name in WISHLIST_FILENAMES if name == filename), None)
+    if allowed is None:
         return 0
-    path = catalog_path(filename, profile_id=profile_id)
+    path = catalog_path(allowed, profile_id=profile_id)
     try:
         with _repair_lock:
             st = path.stat()

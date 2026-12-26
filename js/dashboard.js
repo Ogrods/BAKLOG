@@ -123,7 +123,23 @@ export function dashboardFingerprint() {
     dealParts.push([gameKey(g), dealRenderSignature(g)]);
   }
   const dealSig = JSON.stringify(dealParts);
+  // Hash score inputs so a score-only enrichment repaints the dashboard.
+  let scoreA = 2166136261;
+  let scoreB = 5381;
+  const addScores = (games) => {
+    for (const g of games) {
+      const s = `${g?.steam_review_percent ?? ""}|${g?.steam_review_count ?? ""}|${g?.metacritic_score ?? ""};`;
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        scoreA = Math.imul(scoreA ^ c, 16777619);
+        scoreB = Math.imul(scoreB, 33) ^ c;
+      }
+    }
+  };
+  addScores(dashboardLibraryGames());
+  addScores(wishlistBase);
   return JSON.stringify({
+    sc: `${scoreA >>> 0}:${scoreB >>> 0}`,
     // Omit _dataVersion — it bumps on every merge (including no-op wishlist
     // re-fetches) and would defeat this fingerprint, forcing chart teardown.
     lg: dashboardLibraryGames().length,

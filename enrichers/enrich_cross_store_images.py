@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -19,7 +20,7 @@ from fetchers._base import catalog_file, configure_stdout, write_catalog_text
 from fetchers._progress import HeartbeatTimer, RunStats, started
 from shared.profile_paths import cache_json_path
 from shared.safe_write import safe_write_text
-from shared.steam_match import pick_appid
+from shared.steam_match import legacy_wishlist_map_key, pick_appid, steam_map_key
 
 load_dotenv()
 
@@ -173,7 +174,52 @@ def load_steam_review_map() -> dict:
         return {}
 
 
+def _match_store(rel: Path, store: str) -> str:
+    """Specific wishlist store (wishlist_gog, ...) used by the Steam match map."""
+    if store == "wishlist" and rel.name.startswith("games_wishlist_"):
+        return rel.stem.removeprefix("games_")
+    return store
+
+
+def _positive(raw) -> int | None:
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+_COVER_APP_RE = re.compile(r"/steam/apps/(\d+)/")
+
+
+def _cover_appid(g: dict) -> int | None:
+    if g.get("image_source") not in ("steam_search", "steam_search_upgrade"):
+        return None
+    for field in ("header_image", "library_image"):
+        url = g.get(field) or ""
+        if is_steamstatic_url(url):
+            m = _COVER_APP_RE.search(url)
+            if m:
+                return int(m.group(1))
+    return None
+
+
 def mapped_steam_appid(store: str, g: dict, review_map: dict) -> int | None:
+    key = steam_map_key(store, g)
+    cached = review_map.get(key)
+    if cached is None:
+        legacy = legacy_wishlist_map_key(store, g)
+        if legacy is not None:
+            cached = review_map.get(legacy)
+    applied = review_map.get("__overrides")
+    override = g.get("steam_applied_override")
+    if override is None and isinstance(applied, dict):
+        override = applied.get(key)
+    if override == "none":
+        return 0
+    forced = _positive(override)
+    if forced:
+        return forced
     raw = g.get("steam_appid")
     if raw is not None and raw != "":
         try:
@@ -182,8 +228,6 @@ def mapped_steam_appid(store: str, g: dict, review_map: dict) -> int | None:
                 return n
         except (TypeError, ValueError):
             pass
-    key = f"{store}:{g.get('id')}"
-    cached = review_map.get(key)
     if cached == 0:
         return 0
     if cached:
@@ -271,6 +315,20 @@ def main() -> int:
         steam_validated.clear()
     review_map = load_steam_review_map()
     cache_lock = Lock()
+    raw_matches = meta.get("cover_matches")
+    cover_matches: dict[str, int] = dict(raw_matches) if isinstance(raw_matches, dict) else {}
+    caches = (no_steam_match, lowres_checked, steam_validated)
+
+    steam_wishlist_ids: set[str] = set()
+    steam_wishlist = catalog_file(Path("games_wishlist.json"))
+    if steam_wishlist.exists():
+        try:
+            sw = json.loads(steam_wishlist.read_text(encoding="utf-8"))
+            steam_wishlist_ids = {
+                f"wishlist:{g.get('id')}" for g in sw.get("games", []) if isinstance(g, dict)
+            }
+        except (OSError, ValueError, AttributeError):
+            pass
 
     def process(g: dict, store: str) -> dict | None:
         missing = needs_images(g)
@@ -282,7 +340,7 @@ def main() -> int:
         revalidating = not missing and not upgrading and is_steam_search_steamstatic(g)
         if not missing and not upgrading and not revalidating:
             return None
-        key = f"{store}:{g.get('id')}"
+        key = steam_map_key(store, g)
         with cache_lock:
             if key in no_steam_match:
                 return None
@@ -348,20 +406,59 @@ def main() -> int:
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
         games = data.get("games", [])
+        store = _match_store(rel, store)
         eligible = [g for g in games if row_filter is None or row_filter(g)]
+        prechanged = False
+        for g in eligible:
+            key = steam_map_key(store, g)
+            legacy = legacy_wishlist_map_key(store, g)
+            desired = mapped_steam_appid(store, g, review_map)
+            invalidate = bool(g.pop("steam_cover_reset", False))
+            if invalidate:
+                prechanged = True
+            if legacy is not None:
+                migrated = False
+                for cache in caches:
+                    if legacy in cache:
+                        migrated = True
+                        if legacy not in steam_wishlist_ids:
+                            cache.discard(legacy)
+                        cache.add(key)
+                if migrated and desired:
+                    # The old key could not see this row's recorded Steam match.
+                    no_steam_match.discard(key)
+                    lowres_checked.discard(key)
+
+            if key in cover_matches and cover_matches[key] != (desired or 0):
+                invalidate = True
+            cover_app = _cover_appid(g)
+            if cover_app is not None and desired is not None and cover_app != desired:
+                g["header_image"] = None
+                g["library_image"] = None
+                g["image_source"] = None
+                invalidate = True
+                prechanged = True
+            if invalidate:
+                for cache in caches:
+                    cache.discard(key)
+            if desired is not None or key in cover_matches:
+                cover_matches[key] = desired or 0
+
         todo = [g for g in eligible if should_process(g, upgrade_lowres=args.upgrade_lowres)]
         if not todo:
             print(f"{path.name}: nothing to enrich", flush=True)
+            if prechanged:
+                write_catalog_text(rel, json.dumps(data, indent=2, ensure_ascii=False))
             continue
         skip_cached = sum(
             1 for g in todo
-            if f"{store}:{g.get('id')}" in no_steam_match
+            if steam_map_key(store, g) in no_steam_match
             or (
                 (
                     row_has_gog_soft_cover(g)
                     or (args.upgrade_lowres and needs_lowres_upgrade(g))
                 )
-                and f"{store}:{g.get('id')}" in lowres_checked
+                and steam_map_key(store, g) in lowres_checked
             )
         )
         fresh = len(todo) - skip_cached
@@ -371,6 +468,8 @@ def main() -> int:
                 f"\"no Steam match\" — skipping (use --retry-misses to retry).",
                 flush=True,
             )
+            if prechanged:
+                write_catalog_text(rel, json.dumps(data, indent=2, ensure_ascii=False))
             continue
         print(
             f"{path.name}: enriching {fresh} games"
@@ -410,6 +509,7 @@ def main() -> int:
                 "no_steam_match": sorted(no_steam_match),
                 "lowres_checked": sorted(lowres_checked),
                 "steam_validated": sorted(steam_validated),
+                "cover_matches": dict(sorted(cover_matches.items())),
             },
             indent=2,
         ),

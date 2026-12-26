@@ -216,6 +216,28 @@ function dateLabel(value) {
   return s;
 }
 
+/** Date-only release dates are calendar days; parse them in local time. */
+function releaseDateLabel(value) {
+  if (typeof value === 'string') {
+    const m = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) {
+      const d = new Date(2000, 0, 1);
+      d.setFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      if (d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3])) {
+        return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+      }
+      return value.trim();
+    }
+  }
+  return dateLabel(value);
+}
+
+function positiveScore(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /**
  * Compact ITAD label from a by_key entry (`price_str`, optional cut).
  * @param {Record<string, unknown> | null | undefined} entry
@@ -275,21 +297,29 @@ export function mergeMirrorLibrary(catalogEntries, personalDoc, options = {}) {
       const hidden = rec.hidden === true;
       if (hidden && !options.includeHidden) continue;
       const status = String(rec.status || g.status || 'backlog');
+      // Canonical fields win, as in js/score.js; aliases remain for older mirrors.
       const steamPercent =
-        finiteOrNull(g.steam_review_percent) ??
-        finiteOrNull(g.steam_percent) ??
-        finiteOrNull(g.review_percent) ??
-        finiteOrNull(g.steam_rating) ??
-        finiteOrNull(g.rating);
-      const metacritic = finiteOrNull(g.metacritic) ?? finiteOrNull(g.metacritic_score);
+        g.steam_review_percent !== undefined
+          ? finiteOrNull(g.steam_review_percent)
+          : finiteOrNull(g.steam_percent) ??
+            finiteOrNull(g.review_percent) ??
+            finiteOrNull(g.steam_rating) ??
+            finiteOrNull(g.rating);
+      const metacritic =
+        g.metacritic_score !== undefined ? finiteOrNull(g.metacritic_score) : finiteOrNull(g.metacritic);
       const coverUrl = mirrorCoverUrlFor(g);
       const steamReviewCount = finiteOrNull(g.steam_review_count);
       const hasSteam =
         steamPercent != null && (steamPercent > 0 || (steamPercent === 0 && (steamReviewCount ?? 0) > 0));
-      const hasMc = metacritic != null && metacritic > 0;
-      // Same rule as js/score.js: a thin Steam sample (known count under the minimum)
-      // yields to Metacritic when there is one.
-      const thinSteam = hasSteam && hasMc && steamReviewCount != null && steamReviewCount < MIRROR_MIN_REVIEW_COUNT;
+      const personalDocForEntry =
+        entry.personal !== undefined && entry.personal !== null ? entry.personal : personalDoc;
+      const mcFallback =
+        options.mcFallback !== undefined
+          ? options.mcFallback !== false
+          : personalDocForEntry?.prefs?.mcScoreFallback !== false;
+      const hasMc = mcFallback && positiveScore(metacritic) != null;
+      // Same rule as js/score.js: a thin or unknown Steam sample yields to Metacritic.
+      const thinSteam = hasSteam && hasMc && (steamReviewCount || 0) < MIRROR_MIN_REVIEW_COUNT;
       const scoreSource = hasSteam && !thinSteam ? 'steam' : hasMc ? 'mc' : null;
       rows.push({
         key,
@@ -313,7 +343,7 @@ export function mergeMirrorLibrary(catalogEntries, personalDoc, options = {}) {
         displayScore: scoreSource === 'steam' ? steamPercent : scoreSource === 'mc' ? metacritic : null,
         // Calibrated by the library's Steam-vs-Metacritic gap below; sorts mixed rows.
         sortScore: scoreSource === 'steam' ? steamPercent : null,
-        released: dateLabel(g.release_date ?? g.released ?? g.release),
+        released: releaseDateLabel(g.release_date ?? g.released ?? g.release),
         lastPlayed: dateLabel(g.last_played ?? g.rtime_last_played ?? g.lastplayed),
         genres: genresFromGame(g.genres ?? g.genre),
         platforms: platformsFromGame(g),
@@ -369,6 +399,11 @@ export function filterMirrorRows(rows, filters = {}) {
   });
 }
 
+function scoreMissing(row, column) {
+  if (column === 'metacritic') return !(positiveScore(row.metacritic) != null);
+  return row.sortScore == null || !Number.isFinite(Number(row.sortScore));
+}
+
 /**
  * @param {ReturnType<typeof mergeMirrorLibrary>} rows
  * @param {{ column?: string, direction?: 'asc'|'desc' }} sort
@@ -408,6 +443,14 @@ export function sortMirrorRows(rows, sort = {}) {
       default:
         va = a.title;
         vb = b.title;
+    }
+    if (column === 'steam' || column === 'metacritic') {
+      const missingA = scoreMissing(a, column);
+      const missingB = scoreMissing(b, column);
+      if (missingA || missingB) {
+        if (missingA && missingB) return String(a.key ?? '').localeCompare(String(b.key ?? ''));
+        return missingA ? 1 : -1;
+      }
     }
     if (va < vb) return -1 * dir;
     if (va > vb) return 1 * dir;

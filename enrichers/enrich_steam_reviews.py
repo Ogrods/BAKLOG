@@ -46,6 +46,7 @@ from shared.steam_match import (
 # Section of steam_review_map.json recording which per-game overrides were last
 # applied, so removing an override can be told apart from "never set".
 OVERRIDES_SECTION = "__overrides"
+APPLIED_OVERRIDE_FIELD = "steam_applied_override"
 # Stop searching after this many back-to-back failed searches (rate limit / offline).
 MAX_SEARCH_FAILURES = 5
 
@@ -76,18 +77,28 @@ STORE_FILES: list[tuple[str, str, Callable[[dict], bool] | None]] = [
 ]
 
 
+class PersonalDataError(Exception):
+    """Existing personal.json could not be read; overrides are unknown."""
+
+
 def load_steam_match_overrides() -> dict[str, int | str]:
     """Per-game Steam match overrides from data/personal.json."""
     path = personal_path()
-    if not path.exists():
-        return {}
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {}
-    personal = doc.get("personal") if isinstance(doc, dict) else None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise PersonalDataError(type(exc).__name__) from exc
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise PersonalDataError(type(exc).__name__) from exc
+    if not isinstance(doc, dict):
+        raise PersonalDataError("invalid document")
+    personal = doc.get("personal", {})
     if not isinstance(personal, dict):
-        return {}
+        raise PersonalDataError("invalid personal data")
     out: dict[str, int | str] = {}
     for key, rec in personal.items():
         if not isinstance(rec, dict):
@@ -153,14 +164,28 @@ def resolve_row_appid(g: dict, key: str, mapping: dict, overrides: dict) -> int 
     return _row_steam_appid(g)
 
 
-def clear_steam_match(g: dict) -> None:
+PROTONDB_FIELDS = (
+    "protondb_tier",
+    "protondb_confidence",
+    "protondb_report_count",
+    "protondb_score",
+    "protondb_trending_tier",
+    "protondb_appid",
+)
+
+
+def clear_steam_match(g: dict, *, previous_appid=None) -> None:
     """Undo everything a Steam match wrote on the row (reviews, appid, Steam-filled fields, art)."""
+    clear_steam_filled_fields(g, previous_appid=previous_appid)
     clear_review_fields(g)
-    clear_steam_filled_fields(g)
+    for key in PROTONDB_FIELDS:
+        g.pop(key, None)
     if g.get("image_source") in ("steam_search", "steam_search_upgrade"):
         g["header_image"] = None
         g["library_image"] = None
         g["image_source"] = None
+    # Cover enricher drops its negative-cache entries for this row on its next run.
+    g["steam_cover_reset"] = True
 
 
 def save_mapping(mapping: dict) -> None:
@@ -281,7 +306,14 @@ def main() -> int:
         )
     steam = SteamClient(api_key=api_key, steam_id=steam_id)
     mapping = load_mapping()
-    overrides = load_steam_match_overrides()
+    try:
+        overrides = load_steam_match_overrides()
+    except PersonalDataError as exc:
+        stats.error(
+            f"Could not read personal data ({exc}); Steam review enrichment stopped "
+            "and existing matches were kept."
+        )
+        return stats.finish("enrich_steam_reviews", t0, exit_code=1)
     hb = HeartbeatTimer(45.0)
 
     files_left = sum(1 for rel_name, _s, _f in store_files if catalog_file(Path(rel_name)).exists())
@@ -311,27 +343,34 @@ def main() -> int:
             key = steam_map_key(store, g)
             override = overrides.get(key)
             applied = _applied_overrides(mapping)
-            prior = applied.get(key)
+            # The catalog row survives review-cache loss and cloud restore.
+            prior = g.get(APPLIED_OVERRIDE_FIELD)
+            if prior is None:
+                prior = applied.get(key)
+            previous_appid = g.get("steam_appid") or g.get("steam_tags_appid") or mapping.get(key)
             if override is None and prior is not None:
                 # The override was removed: forget the forced match and re-match automatically.
-                clear_steam_match(g)
+                clear_steam_match(g, previous_appid=previous_appid)
+                g.pop(APPLIED_OVERRIDE_FIELD, None)
                 mapping.pop(key, None)
                 applied.pop(key, None)
                 updated += 1
                 stats.ok += 1
             elif override == "none":
                 if prior != "none" or g.get("steam_review_percent") is not None or g.get("steam_appid"):
-                    clear_steam_match(g)
+                    clear_steam_match(g, previous_appid=previous_appid)
                     updated += 1
                     stats.ok += 1
                 mapping[key] = 0
                 applied[key] = "none"
+                g[APPLIED_OVERRIDE_FIELD] = "none"
                 continue
             elif isinstance(override, int):
                 if g.get("steam_appid") != override or (prior is not None and prior != override):
-                    clear_steam_match(g)
+                    clear_steam_match(g, previous_appid=previous_appid)
                 mapping[key] = override
                 applied[key] = override
+                g[APPLIED_OVERRIDE_FIELD] = override
             # Rows that already have reviews still need steam_appid for Steam capsules.
             if g.get("steam_review_percent") is not None:
                 if not g.get("steam_appid"):
@@ -400,6 +439,11 @@ def main() -> int:
                 stats.warn(f"reviews error for {g['name']} ({appid}): {type(e).__name__}")
                 continue
             if not apply_review_summary(g, reviews):
+                # The match is still valid when Steam has no review score yet.
+                if g.get("steam_appid") != int(appid):
+                    g["steam_appid"] = int(appid)
+                    updated += 1
+                    stats.ok += 1
                 continue
             g["steam_appid"] = int(appid)
             updated += 1

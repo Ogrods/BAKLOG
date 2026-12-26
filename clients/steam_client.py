@@ -15,6 +15,13 @@ STORE_DELAY_SEC = 1.5
 REVIEW_DELAY_SEC = 0.75
 # Review % and counts drift (patches, Early Access); re-fetch summaries older than this.
 REVIEW_CACHE_TTL_SEC = 30 * 24 * 3600
+# Store metadata (Early Access, release dates, Metacritic) changes slowly.
+APP_DETAILS_CACHE_TTL_SEC = 30 * 24 * 3600
+# Unreleased games change status sooner; recheck them daily within the same run limit.
+UNRELEASED_APP_DETAILS_CACHE_TTL_SEC = 24 * 3600
+# Automatic refreshes of expired entries per client run; 1.5s throttle each.
+APP_DETAILS_REFRESH_LIMIT = 25
+APP_DETAILS_RETRY_SEC = 24 * 3600
 _STORE_RETRY_BACKOFF = (2, 5, 10)
 _RETRYABLE_HTTP = frozenset({429, 500, 502, 503, 504})
 
@@ -167,6 +174,8 @@ class SteamClient:
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._last_store_call = 0.0
+        self._app_details_refreshes = 0
+        self._app_details_refresh_failures = 0
 
     def _cache_path(self, kind: str, key: str) -> Path:
         return self.cache_dir / kind / f"{key}.json"
@@ -212,24 +221,108 @@ class SteamClient:
         games = data.get("response", {}).get("games", [])
         return games if games else []
 
+    def _app_details_age_expired(self, cached: dict, appid: int) -> bool:
+        path = self._cache_path("appdetails", str(appid))
+        failed_at = cached.get("refresh_failed_at")
+        if failed_at and not _is_older_than(failed_at, APP_DETAILS_RETRY_SEC):
+            return False
+        fetched_at = cached.get("fetched_at")
+        if not fetched_at:
+            try:
+                fetched_at = datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat()
+            except OSError:
+                return False
+        data = cached.get("data")
+        release = data.get("release_date") if isinstance(data, dict) else None
+        ttl = APP_DETAILS_CACHE_TTL_SEC
+        if isinstance(release, dict) and release.get("coming_soon"):
+            ttl = UNRELEASED_APP_DETAILS_CACHE_TTL_SEC
+        return _is_older_than(fetched_at, ttl)
+
+    def _can_refresh_app_details(self) -> bool:
+        return (
+            getattr(self, "_app_details_refreshes", 0) < APP_DETAILS_REFRESH_LIMIT
+            and getattr(self, "_app_details_refresh_failures", 0) < 2
+        )
+
+    def app_details_needs_refresh(self, appid: int) -> bool:
+        """Whether an existing catalog row should re-read its store details this run."""
+        if not self._can_refresh_app_details():
+            return False
+        cached = self._read_cache("appdetails", str(appid))
+        if not isinstance(cached, dict):
+            return True
+        return self._app_details_age_expired(cached, appid)
+
+    def refresh_catalog_app_details(self, appid: int) -> dict | None:
+        """Bounded refresh for a reused catalog row; returns fresh data or None."""
+        cached = self._read_cache("appdetails", str(appid))
+        if self.app_details_needs_refresh(appid):
+            missing = not isinstance(cached, dict)
+            if missing:
+                self._app_details_refreshes = getattr(self, "_app_details_refreshes", 0) + 1
+            try:
+                cached = self.get_app_details(appid)
+            except (requests.RequestException, ValueError, AttributeError):
+                if missing:
+                    self._app_details_refresh_failures = getattr(self, "_app_details_refresh_failures", 0) + 1
+                return None
+        # Another catalog (for example the wishlist) may already have refreshed
+        # the shared cache. Reuse that result without another request.
+        if not isinstance(cached, dict) or not cached.get("success") or not cached.get("fetched_at"):
+            return None
+        if cached.get("refresh_failed_at"):
+            return None
+        data = cached.get("data")
+        return data if isinstance(data, dict) and data else None
+
     def get_app_details(self, appid: int, refresh: bool = False) -> dict | None:
         cache_key = str(appid)
+        stale: dict | None = None
         if not refresh:
             cached = self._read_cache("appdetails", cache_key)
             if cached is not None:
-                return cached
+                if not isinstance(cached, dict) or not self._app_details_age_expired(cached, appid):
+                    return cached
+                if not self._can_refresh_app_details():
+                    return cached
+                stale = cached
+                self._app_details_refreshes = getattr(self, "_app_details_refreshes", 0) + 1
 
         self._throttle_store()
         url = "https://store.steampowered.com/api/appdetails"
         params = {"appids": appid, "l": "english"}
-        resp = _get_with_retry(url, params)
-        raw = resp.json()
-        entry = raw.get(str(appid), {})
-        if not entry.get("success"):
-            result = {"success": False, "data": None}
-        else:
-            result = {"success": True, "data": entry.get("data")}
+        try:
+            resp = _get_with_retry(url, params)
+            raw = resp.json()
+            entry = raw.get(str(appid), {})
+            if not entry.get("success"):
+                if stale is not None and stale.get("success") and stale.get("data"):
+                    # A delisted app can stop returning details; keep the last good copy.
+                    kept = dict(stale)
+                    kept["fetched_at"] = datetime.now(UTC).isoformat()
+                    kept.pop("refresh_failed_at", None)
+                    self._write_cache("appdetails", cache_key, kept)
+                    return kept
+                result = {"success": False, "data": None}
+            else:
+                result = {"success": True, "data": entry.get("data")}
+        except (requests.RequestException, ValueError, AttributeError):
+            if stale is None:
+                raise
+            self._app_details_refresh_failures = getattr(self, "_app_details_refresh_failures", 0) + 1
+            kept = dict(stale)
+            if not kept.get("fetched_at"):
+                try:
+                    mtime = self._cache_path("appdetails", cache_key).stat().st_mtime
+                    kept["fetched_at"] = datetime.fromtimestamp(mtime, UTC).isoformat()
+                except OSError:
+                    kept["fetched_at"] = "1970-01-01T00:00:00+00:00"
+            kept["refresh_failed_at"] = datetime.now(UTC).isoformat()
+            self._write_cache("appdetails", cache_key, kept)
+            return kept
 
+        result["fetched_at"] = datetime.now(UTC).isoformat()
         self._write_cache("appdetails", cache_key, result)
         return result
 
@@ -255,7 +348,9 @@ class SteamClient:
             cache_key = str(appid)
             if not refresh:
                 cached = self._read_cache("appdetails", cache_key)
-                if cached is not None:
+                if cached is not None and (
+                    not isinstance(cached, dict) or not self._app_details_age_expired(cached, appid)
+                ):
                     results[appid] = cached
                     continue
             results[appid] = self.get_app_details(appid, refresh=refresh)

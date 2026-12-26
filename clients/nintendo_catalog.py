@@ -310,18 +310,30 @@ def project_nintendo_catalog(row: dict[str, Any]) -> dict[str, Any]:
     """
     if not row.get("nintendo_nsuid"):
         return row
+    from clients.steam_metadata import drop_steam_fill_provenance
+
+    supplied: list[str] = []
     genres = row.get("nintendo_genres")
     if isinstance(genres, list) and genres:
         row["genres"] = list(genres)
+        supplied.append("genres")
     if row.get("nintendo_release_date"):
         row["release_date"] = row["nintendo_release_date"]
+        supplied.append("release_date")
     if row.get("nintendo_publisher"):
         row["publishers"] = [row["nintendo_publisher"]]
         row.setdefault("publisher", row["nintendo_publisher"])
+        supplied.append("publishers")
     if row.get("nintendo_developer"):
         row["developers"] = [row["nintendo_developer"]]
+        supplied.append("developers")
+    drop_steam_fill_provenance(row, supplied)
+    steam_art = row.get("image_source") in ("steam_search", "steam_search_upgrade")
     if row.get("nintendo_box_art"):
         row["header_image"] = row["nintendo_box_art"]
+        if steam_art:
+            row["library_image"] = row.get("nintendo_box_art_square") or row["nintendo_box_art"]
+        row["image_source"] = "nintendo"
     if not row.get("library_image"):
         row["library_image"] = row.get("nintendo_box_art_square") or row.get("nintendo_box_art")
     row["store_url"] = nintendo_link(

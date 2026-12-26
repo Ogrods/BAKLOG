@@ -61,7 +61,7 @@ describe("reloadAfterFetcher source routing", () => {
       (k) => !ENRICH_RELOAD_WISHLIST_KEYS.has(k),
     );
     expect(wishlistOnly.sort()).toEqual(
-      ["protondb", "steamReviews", "steamTags"].sort(),
+      ["protondb"].sort(),
     );
   });
 

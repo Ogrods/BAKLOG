@@ -79,7 +79,17 @@ def env(tmp_path, monkeypatch):
     e.reviews = {10: 80.0, 20: 70.0}
     e.details = {10: OLD, 20: NEW}
 
+    import requests
+
     from clients.steam_client import SteamClient
+
+    unexpected_requests: list[str] = []
+
+    def block_network(self, request, **kwargs):
+        unexpected_requests.append(request.url)
+        raise requests.ConnectionError(f"Unexpected network request in offline test: {request.url}")
+
+    monkeypatch.setattr(requests.sessions.Session, "send", block_network)
 
     def get_details(self, appid, refresh=False):
         d = e.details.get(int(appid))
@@ -94,12 +104,18 @@ def env(tmp_path, monkeypatch):
             "fetched_at": datetime.now(UTC).isoformat(),
         }
 
-    monkeypatch.setattr(SteamClient, "get_details", get_details, raising=False)
-    monkeypatch.setattr(SteamClient, "get_app_details", get_details)
-    monkeypatch.setattr(SteamClient, "get_review_summary", get_reviews)
     reviews = importlib.import_module("enrichers.enrich_steam_reviews")
+    tags = importlib.import_module("enrichers.enrich_steam_tags")
+    # Other tests remove clients.steam_client from sys.modules and reimport it.
+    # Already-loaded enrichers keep the class they originally imported.
+    classes = {SteamClient, reviews.SteamClient, tags.SteamClient}
+    for client_class in classes:
+        monkeypatch.setattr(client_class, "get_details", get_details, raising=False)
+        monkeypatch.setattr(client_class, "get_app_details", get_details)
+        monkeypatch.setattr(client_class, "get_review_summary", get_reviews)
     monkeypatch.setattr(reviews, "search_appid", lambda name: (10, 1))
-    return e
+    yield e
+    assert not unexpected_requests, f"Offline test attempted network requests: {unexpected_requests}"
 
 
 def _cached():

@@ -60,14 +60,23 @@ def _steam_wishlist_price_fields(data: dict | None) -> dict:
             }
         return blank
     currency = normalize_currency_code(price_block.get("currency"))
-    final = price_block.get("final")
-    initial = price_block.get("initial")
+    final = _steam_cents_to_amount(price_block.get("final"))
+    initial = _steam_cents_to_amount(price_block.get("initial"))
     return {
-        "price": format_price(final / 100 if final else None, currency),
-        "price_initial": format_price(initial / 100 if initial else None, currency),
+        "price": format_price(final, currency),
+        "price_initial": format_price(initial, currency),
         "discount_percent": price_block.get("discount_percent"),
         "currency": currency,
     }
+
+
+def _steam_cents_to_amount(raw) -> float | None:
+    if raw is None or raw == "":
+        return None
+    try:
+        return float(raw) / 100.0
+    except (TypeError, ValueError):
+        return None
 
 
 def steam_placeholder_name_ratio(games: list[dict]) -> float:

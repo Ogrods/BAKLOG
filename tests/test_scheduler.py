@@ -380,7 +380,7 @@ def test_alert_source_that_writes_nothing_does_not_starve_the_other(monkeypatch)
     assert [k for k, _ in mgr.submitted] == ["itad", "claims"]
 
 
-def test_stale_wishlist_can_enqueue_with_refresh(monkeypatch):
+def test_stale_wishlist_can_enqueue_with_price_overlay(monkeypatch):
     fetchers = {
         "steam": {**FETCHERS["steam"]},
         "wishlistGog": {
@@ -407,7 +407,7 @@ def test_stale_wishlist_can_enqueue_with_refresh(monkeypatch):
         is_pro_fn=lambda: True,
     )
     assert s.tick(now=time.time()) == "wishlistGog"
-    assert mgr.submitted == [("wishlistGog", True)]
+    assert mgr.submitted == [("wishlistGog", False)]
 
 
 def test_paused_humble_wishlist_is_skipped(monkeypatch):
@@ -514,7 +514,38 @@ def test_alert_clock_can_refresh_stale_console_wishlist(monkeypatch):
         is_pro_fn=lambda: True,
     )
     assert s.tick(now=time.time()) == "wishlistPsn"
-    assert mgr.submitted == [("wishlistPsn", True)]
+    assert mgr.submitted == [("wishlistPsn", False)]
+
+
+def test_stale_wishlist_uses_only_new_overlay_not_full_refresh(monkeypatch):
+    fetchers = {
+        **FETCHERS,
+        "wishlistGog": {
+            "group": "wishlist",
+            "metaKey": "wishlistGog",
+            "requires": [],
+            "platforms": [],
+            "refreshArgs": ["--refresh"],
+        },
+    }
+    monkeypatch.setattr(
+        sched,
+        "_refresh_catalog_age_sec",
+        lambda key, spec, pid, now: {
+            "steam": 10,
+            "gog": 10,
+            "wishlistGog": sched.DEFAULT_STALE_AGE_SEC + 40,
+        }.get(key, 10),
+    )
+    mgr = FakeManager()
+    s = sched.BackgroundScheduler(
+        manager=mgr,
+        fetchers=fetchers,
+        missing_requirements=lambda reqs: [],
+        is_pro_fn=lambda: True,
+    )
+    assert s.tick(now=time.time()) == "wishlistGog"
+    assert mgr.submitted == [("wishlistGog", False)]
 
 
 def test_probe_skipped_when_scheduler_disabled(monkeypatch):

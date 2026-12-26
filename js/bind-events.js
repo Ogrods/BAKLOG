@@ -106,7 +106,7 @@ import {
 } from './filters-ui.js';
 import { isItchTabAvailable } from './connections.js';
 import {
-  getDealInfo,
+  isWishlistOnSale,
   syncDealFilterControls,
   drillWishlistDealFilter,
 } from './deals.js';
@@ -867,7 +867,7 @@ export function bindEvents() {
     if (state.activeView === "library") {
       if (!e.shiftKey) list = list.filter(g => getPersonal(g).status === "backlog");
     } else if (!e.shiftKey) {
-      const onSale = list.filter(g => { const d = getDealInfo(g); return d && (d.cut || 0) > 0; });
+      const onSale = list.filter(g => isWishlistOnSale(g));
       if (onSale.length) list = onSale;
     }
     if (!list.length) return;

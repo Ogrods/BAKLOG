@@ -20,6 +20,9 @@ def test_overlay_keeps_cached_sale_when_live_price_is_missing():
     live = {"price": None, "price_initial": None, "discount_percent": None, "currency": None}
     assert overlay_wishlist_prices(cached, live) == cached
     assert overlay_wishlist_prices(cached, None)["price"] == "$19.99"
+    sentinel = {**live, "price": "N/A"}
+    assert overlay_wishlist_prices(cached, sentinel)["price"] == "$19.99"
+    assert overlay_wishlist_prices(cached, {**live, "price": "-"})["discount_percent"] == 50
 
 
 def test_overlay_writes_live_sale_and_clears_fx_snapshot():
@@ -83,3 +86,18 @@ def test_steam_price_fields_need_overview_or_free():
     )
     assert fields["price"] == "$9.99"
     assert fields["discount_percent"] == 50
+
+
+def test_steam_price_fields_keep_a_zero_final_price():
+    fields = _steam_wishlist_price_fields(
+        {
+            "price_overview": {
+                "currency": "USD",
+                "final": 0,
+                "initial": 1999,
+                "discount_percent": 100,
+            }
+        }
+    )
+    assert fields["price"] == "$0"
+    assert fields["discount_percent"] == 100

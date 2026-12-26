@@ -83,15 +83,31 @@ WISHLIST_FX_FIELDS = (
 )
 
 
+_UNUSABLE_WISHLIST_PRICE_SENTINELS = frozenset({
+    "n/a",
+    "na",
+    "-",
+    "--",
+    "tba",
+    "coming soon",
+    "none",
+    "null",
+    "unavailable",
+})
+
+
 def live_wishlist_price_usable(live: dict[str, Any] | None) -> bool:
     if not isinstance(live, dict):
         return False
     price = live.get("price")
     if price is None:
         return False
-    if isinstance(price, str) and not price.strip():
+    if isinstance(price, (int, float)):
+        return True
+    text = str(price).strip()
+    if not text:
         return False
-    return True
+    return text.lower() not in _UNUSABLE_WISHLIST_PRICE_SENTINELS
 
 
 def overlay_wishlist_prices(cached: dict[str, Any], live: dict[str, Any] | None) -> dict[str, Any]:

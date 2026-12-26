@@ -23,8 +23,8 @@ import {
   hltbClearByYearsTitle,
 } from './game-core.js';
 import { getPersonal, wishlistGamesBase } from './personal-storage.js';
-import { getDealInfo } from './deals.js';
-import { isItadDealsAvailable } from './itad-deal-gate.js';
+import { getDealInfo, isWishlistOnSale, effectiveDiscountPercent } from './deals.js';
+import { isWishlistDealSurfacesAvailable } from './itad-deal-gate.js';
 import { ensureChartJs } from './chart-loader.js';
 import { animateCount, countUpDurationForDelta, dashboardLibraryGames, heroCounterAction, sortStoresByDisplayOrder } from './dashboard-shared.js';
 import { isSurfaceAnimating } from './library-count-animation.js';
@@ -120,7 +120,7 @@ export function dashboardFingerprint() {
   const wishlistBase = wishlistGamesBase();
   for (const g of wishlistBase) {
     const d = getDealInfo(g);
-    if (d) dealSig += (d.cut || 0) + (d.isHistoricalLow ? 1000 : 0);
+    dealSig += effectiveDiscountPercent(g) + (d?.isHistoricalLow ? 1000 : 0);
   }
   return JSON.stringify({
     // Omit _dataVersion — it bumps on every merge (including no-op wishlist
@@ -177,8 +177,8 @@ function buildMegaArtifacts(games, snap) {
 }
 
 function megaHeroDealsTaglineHtml(stats) {
-  if (!isItadDealsAvailable()) {
-    return '<span title="Connect ITAD in Connections for wishlist deal tracking">Connect ITAD for deals</span>';
+  if (!isWishlistDealSurfacesAvailable()) {
+    return '<span title="Connect a store and refresh its wishlist to see store sales">Refresh a wishlist for deals</span>';
   }
   return `<span title="Wishlist items with an active discount right now"><strong>${escapeHtml(formatNum(stats.wlDeals))}</strong> deals live</span>`;
 }
@@ -188,7 +188,7 @@ function computeMegaHeroStats(games, snap, agg) {
   const playedHrs = snap.playedHrs;
   const completion = snap.nonSkip ? Math.round(snap.completionRate * 100) : 0;
   const avgRating = agg?.avgRating != null ? agg.avgRating : " - ";
-  const wlDeals = wishlistGamesBase().filter(g => { const d = getDealInfo(g); return d && (d.cut || 0) > 0; }).length;
+  const wlDeals = wishlistGamesBase().filter(g => isWishlistOnSale(g)).length;
   const storeCountMap = agg?.storeCounts ? { ...agg.storeCounts } : {};
   if (!agg?.storeCounts) {
     for (const g of games) {

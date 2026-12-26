@@ -201,8 +201,8 @@ function bucketCuts(cuts) {
 export function dealSaleScoreboardCardHtml({ onSaleCount, totalCount, avgCut, bestCut, bestCutGame, hasPricing, cuts }) {
   if (!hasPricing) {
     return `<button type="button" class="deal-card-clickable dash-card deal-rail-card text-left w-full" data-action="deal-on-sale" title="Show wishlist items on sale">
-      <div class="dash-kpi-label" title="Wishlist sale stats from ITAD / Steam pricing">Sale scoreboard</div>
-      <div class="text-xs text-slate-400 mt-2">Run the deal price fetcher (Fetcher health) to see cross-store sale stats.</div>
+      <div class="dash-kpi-label" title="Wishlist sale stats from store prices and ITAD">Sale scoreboard</div>
+      <div class="text-xs text-slate-400 mt-2">Refresh a wishlist from Fetcher health to see store sale stats.</div>
     </button>`;
   }
   const noSale = onSaleCount === 0;
@@ -228,7 +228,7 @@ export function dealSaleScoreboardCardHtml({ onSaleCount, totalCount, avgCut, be
       </div>`
     : "";
   return `<button type="button" class="deal-card-clickable dash-card deal-rail-card text-left w-full" data-action="deal-on-sale" title="Show wishlist items on sale">
-    <div class="dash-kpi-label" title="Wishlist sale stats from ITAD / Steam pricing">Sale scoreboard</div>
+    <div class="dash-kpi-label" title="Wishlist sale stats from store prices and ITAD">Sale scoreboard</div>
     <div class="sale-scoreboard mt-2">
       <div class="sale-stat" title="Wishlist items with an active discount">
         <div class="sale-stat-label">On sale</div>
@@ -532,44 +532,84 @@ export function isWishlistOnSale(g) {
   return nativeDiscountPercent(g) > 0 || itadDiscountPercent(g) > 0;
 }
 
+function cheaperDealPrice(a, b) {
+  const left = a != null && Number.isFinite(Number(a)) ? Number(a) : null;
+  const right = b != null && Number.isFinite(Number(b)) ? Number(b) : null;
+  if (left == null) return right;
+  if (right == null) return left;
+  return Math.min(left, right);
+}
+
+/** Cheapest comparable buy price: native store vs ITAD when both exist. */
 export function wishlistFilterPrice(g) {
   if (isWishlistRow(g)) {
     const native = gameComparablePrice(g);
-    if (native != null) return native;
+    const itad = getItadForGame(g);
+    const cheapest = cheaperDealPrice(native, itad?.price);
+    if (cheapest != null) return cheapest;
   }
   const d = getDealInfo(g);
   if (d && d.price != null) return d.price;
   return gameComparablePrice(g);
 }
 
-// Returns unified deal info for a game. ITAD is preferred (cross-store best price);
-// native store discount is the fallback. Manual wishlist entries can supply price/discount.
-export function getDealInfo(g) {
-  const itad = getItadForGame(g);
-  if (itad && itad.price != null) {
-    const isAllTime = !!itad.is_historical_low;
-    const isYear = !!itad.is_historical_low_year;
-    return {
-      source: "itad",
-      price: itad.price,
-      regular: itad.regular,
-      cut: itad.cut || 0,
-      isHistoricalLow: isAllTime || isYear,
-      isHistoricalLowYear: isYear,
-      lowKind: isAllTime ? "all" : isYear ? "year" : null,
-      historyLowAll: itad.history_low_all ?? null,
-      historyLowYear: itad.history_low_year ?? null,
-      shop: itad.shop,
-      url: itad.url,
-    };
-  }
-  const native = getNativeDealInfo(g);
-  if (!native) return null;
-  if (native.price == null && !native.cut) return null;
+function itadDealInfo(itad) {
+  if (!itad || itad.price == null) return null;
+  const isAllTime = !!itad.is_historical_low;
+  const isYear = !!itad.is_historical_low_year;
+  return {
+    source: "itad",
+    price: itad.price,
+    regular: itad.regular,
+    cut: itad.cut || 0,
+    isHistoricalLow: isAllTime || isYear,
+    isHistoricalLowYear: isYear,
+    lowKind: isAllTime ? "all" : isYear ? "year" : null,
+    historyLowAll: itad.history_low_all ?? null,
+    historyLowYear: itad.history_low_year ?? null,
+    shop: itad.shop,
+    url: itad.url,
+  };
+}
+
+function nativeSaleUsable(native) {
+  return !!(native && (native.price != null || native.cut));
+}
+
+function nativeWinsOverItad(native, itad) {
+  const nativeCut = native.cut || 0;
+  const itadCut = itad.cut || 0;
+  if (nativeCut > itadCut) return true;
+  if (nativeCut < itadCut) return false;
+  return native.price != null && itad.price != null && native.price < itad.price;
+}
+
+function withItadLows(native, itad) {
   return {
     ...native,
-    source: "steam",
+    source: "native",
+    isHistoricalLow: !!(itad && itad.isHistoricalLow),
+    isHistoricalLowYear: !!(itad && itad.isHistoricalLowYear),
+    lowKind: itad?.lowKind || null,
+    historyLowAll: itad?.historyLowAll ?? null,
+    historyLowYear: itad?.historyLowYear ?? null,
   };
+}
+
+// Sale resolver: native store cut or ITAD cut, whichever is deeper (cheaper
+// price on a tie). Historical-low flags stay on ITAD when that match exists.
+// Manual wishlist entries can supply price/discount.
+export function getDealInfo(g) {
+  const itad = itadDealInfo(getItadForGame(g));
+  const native = getNativeDealInfo(g);
+  const nativeOk = nativeSaleUsable(native);
+  if (itad && nativeOk) {
+    if (nativeWinsOverItad(native, itad)) return withItadLows(native, itad);
+    return itad;
+  }
+  if (itad) return itad;
+  if (!nativeOk) return null;
+  return withItadLows(native, null);
 }
 
 const DEAL_SHOP_SHORT = {

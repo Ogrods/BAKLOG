@@ -7,6 +7,7 @@ import { familyForEyebrow, FAMILY } from '../js/stat-families.js';
 vi.mock('../js/personal-storage.js', () => ({
   getPersonal: vi.fn((g) => g._personal || { status: 'backlog' }),
   filterOutHidden: vi.fn((arr) => arr),
+  wishlistGamesBase: vi.fn(() => []),
 }));
 
 vi.mock('../js/deals.js', () => ({
@@ -14,6 +15,8 @@ vi.mock('../js/deals.js', () => ({
   dealScore: vi.fn(() => 10),
   cutBucketClass: vi.fn(() => ''),
   isStealDeal: vi.fn(() => false),
+  isWishlistOnSale: vi.fn((g) => !!(g._deal && (g._deal.cut || 0) > 0)),
+  effectiveDiscountPercent: vi.fn((g) => g._deal?.cut || 0),
   parsePriceLike: vi.fn((v) => {
     if (v == null) return null;
     if (typeof v === 'number') return v;

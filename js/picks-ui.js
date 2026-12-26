@@ -22,8 +22,10 @@ import {
   dealScore,
   dealDroppedBadgeHtml,
   isOwnedByTitle,
+  isWishlistOnSale,
+  effectiveDiscountPercent,
 } from './deals.js';
-import { isItadDealsAvailable } from './itad-deal-gate.js';
+import { isWishlistDealSurfacesAvailable } from './itad-deal-gate.js';
 import { getPersonal, filterOutHidden, wishlistGamesBase } from './personal-storage.js';
 import { getPicksLimitForView, setPicksLimitForView } from './prefs.js';
 import { syncCoverFits } from './covers.js';
@@ -66,8 +68,8 @@ export function dealCardHtml(g) {
   const cover = libraryCoverFor(g);
   const d = getDealInfo(g);
   const priceLabel = d && d.price != null ? `$${d.price.toFixed(2)}` : " - ";
-  const cutLabel = d && d.cut ? `-${d.cut}%` : "";
-  const cutValue = d && d.cut ? d.cut : 0;
+  const cutValue = effectiveDiscountPercent(g);
+  const cutLabel = cutValue ? `-${cutValue}%` : "";
   const cutClass = cutValue >= 75
     ? "deal-flag-cut deal-flag-cut--huge"
     : cutValue >= 50
@@ -148,7 +150,7 @@ export function applyPicksCollapsedState() {
 export function effectivePicksTab() {
   const view = state.activeView;
   if (view === "wishlist") {
-    if (!isItadDealsAvailable()) return "topRated";
+    if (!isWishlistDealSurfacesAvailable()) return "topRated";
     return "wishlistDeals";
   }
   if (view === "itch") {
@@ -187,8 +189,7 @@ export function renderPicks() {
   const wishlistDeals = wishlistGamesBase()
     .filter(g => {
       const d = getDealInfo(g);
-      if (!d) return false;
-      return (d.cut || 0) > 0 || d.isHistoricalLow;
+      return isWishlistOnSale(g) || !!(d && d.isHistoricalLow);
     })
     .sort((a, b) => {
       const pa = getDealInfo(a)?.price;
@@ -209,7 +210,7 @@ export function renderPicks() {
     default:
       if (customIdx >= 0 && pickView === "library") {
         data = resolveCustomListGames(getCustomLists()[customIdx]);
-      } else if (pickView === "wishlist" && !isItadDealsAvailable()) {
+      } else if (pickView === "wishlist" && !isWishlistDealSurfacesAvailable()) {
         data = [];
       } else {
         data = pickView === "wishlist" ? wishlistDeals : backlogRated;
@@ -237,13 +238,13 @@ export function renderPicks() {
   const emptyMsg = isCustomTab
     ? 'Select games in the table, then use Add to list in the bulk bar.'
     : tab === "wishlistDeals"
-    ? (!isItadDealsAvailable()
-      ? "Connect ITAD in Connections, then run the deal price fetcher to see wishlist deals here."
+    ? (!isWishlistDealSurfacesAvailable()
+      ? "Connect a store and run its wishlist fetcher from Fetcher health to see store sales here."
       : state.wishlistGames.length === 0
-      ? "No deals on your wishlist yet. Connect a store and run the wishlist and deal price fetchers from Fetcher health."
+      ? "No deals on your wishlist yet. Connect a store and run the wishlist fetcher from Fetcher health."
       : "No wishlist deals on sale right now. Refresh prices from Fetcher health, or check back after the next sale.")
-    : pickView === "wishlist" && !isItadDealsAvailable()
-    ? "Connect ITAD in Connections, then run the deal price fetcher to see wishlist deals here."
+    : pickView === "wishlist" && !isWishlistDealSurfacesAvailable()
+    ? "Connect a store and run its wishlist fetcher from Fetcher health to see store sales here."
     : pickView === "itch" && tab === "nextUp"
       ? "No itch.io games marked as Next up yet."
     : pickView === "itch"

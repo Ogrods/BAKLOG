@@ -2,12 +2,15 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 vi.mock('../js/personal-storage.js', () => ({
   getPersonal: vi.fn((g) => g._personal || { status: 'backlog' }),
+  wishlistGamesBase: vi.fn(() => []),
 }));
 
 vi.mock('../js/deals.js', () => ({
   getDealInfo: vi.fn(() => null),
   dealScore: vi.fn(() => 0),
   isStealDeal: vi.fn(() => false),
+  isWishlistOnSale: vi.fn(() => false),
+  effectiveDiscountPercent: vi.fn(() => 0),
   cutBucketClass: vi.fn(() => 'cut-low'),
   computeWishlistWoba: vi.fn(() => null),
   isCleanupCandidate: vi.fn(() => false),

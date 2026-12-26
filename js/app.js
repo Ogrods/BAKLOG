@@ -119,7 +119,7 @@ import {
 } from "./dashboard-drilldown.js";
 import { drillWishlistDealFilter } from "./deals.js";
 import { applyColumnVisibility } from "./table-columns.js";
-import { isItadDealsAvailable, syncItadDealSurfaces } from "./itad-deal-gate.js";
+import { isItadDealsAvailable, isWishlistDealSurfacesAvailable, syncItadDealSurfaces } from "./itad-deal-gate.js";
 import {
   getAuthStatusSnapshot,
   setAuthStatusSnapshot,
@@ -321,7 +321,7 @@ async function bootstrap() {
   }
   if (
     state.activeView === "wishlist" &&
-    isItadDealsAvailable() &&
+    isWishlistDealSurfacesAvailable() &&
     state.prefs.picksTab !== "wishlistDeals"
   ) {
     state.prefs.picksTab = "wishlistDeals";

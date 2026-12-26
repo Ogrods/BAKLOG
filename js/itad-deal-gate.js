@@ -1,6 +1,6 @@
 /**
- * ITAD still gates historical lows, steals, radar, and the Wishlist Deals tab.
- * Native store prices can show the wishlist Price column without ITAD.
+ * Native store sales can power deal cards, steals, picks, and spotlight.
+ * ITAD still gates historical lows and the cross-store Price line.
  */
 import { isItadDealsAvailable } from './connections-status.js';
 import { state } from './state.js';
@@ -17,15 +17,11 @@ export function _resetItadDealGateForTests() {
   _lastItadAvailable = null;
 }
 
-/** Clear ITAD-only deal filters. Native On sale / price prefs stay. */
+/** Clear ITAD-only deal filters. Native On sale, steals, and price prefs stay. */
 export function clearItadDealPrefs() {
   let changed = false;
   if (state.prefs.dealHistoricalLowOnly) {
     state.prefs.dealHistoricalLowOnly = false;
-    changed = true;
-  }
-  if (state.prefs.dealStealsOnly) {
-    state.prefs.dealStealsOnly = false;
     changed = true;
   }
   if (changed) savePrefs();
@@ -47,6 +43,11 @@ export function isWishlistPriceColumnAvailable() {
   return wishlistGamesBase().some(wishlistRowHasNativePrice);
 }
 
+/** Deal radar, picks, and spotlight: ITAD or any native store price. */
+export function isWishlistDealSurfacesAvailable() {
+  return isWishlistPriceColumnAvailable();
+}
+
 /**
  * Reconcile DOM + prefs when ITAD connect state changes.
  * Reloads itad_prices.json when ITAD becomes connected (or meta is still null)
@@ -59,11 +60,12 @@ export async function syncItadDealSurfaces(options = {}) {
   _lastItadAvailable = available;
 
   if (typeof document !== 'undefined') {
+    const dealSurfaces = isWishlistDealSurfacesAvailable();
     document.documentElement.dataset.itadDeals = available ? '1' : '0';
-    document.getElementById('dashboardWishlistStats')?.classList.toggle('hidden', !available);
+    document.getElementById('dashboardWishlistStats')?.classList.toggle('hidden', !dealSurfaces);
     // Wishlist Deals is a wishlist-only pick tab. Never unhide it on library/itch
     // (updateViewChrome awaits this after updatePickTabsVisibility).
-    const showWishlistDeals = available && state.activeView === 'wishlist';
+    const showWishlistDeals = dealSurfaces && state.activeView === 'wishlist';
     document.querySelector('[data-tab="wishlistDeals"]')?.classList.toggle('hidden', !showWishlistDeals);
     document.getElementById('wishlistItadCta')?.classList.toggle('hidden', available);
   }

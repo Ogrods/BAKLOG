@@ -16,6 +16,7 @@ from auth import mark_invalid, resolve_env
 from clients.hltb_client import HltbClient
 from clients.steam_client import SteamClient
 from clients.steam_metadata import backfill_from_cached_details, enrichment_from_appdetails
+from clients.steam_prices import fetch_steam_prices
 from fetchers._base import (
     STEAM_CREDENTIALS_HINT,
     add_allow_empty_arg,
@@ -23,8 +24,10 @@ from fetchers._base import (
     add_refresh_arg,
     apply_fx_before_wishlist_write,
     configure_stdout,
+    live_wishlist_price_usable,
     load_existing_games,
     overlay_wishlist_prices,
+    preserve_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -193,6 +196,16 @@ def main() -> int:
             )
         }
 
+    batch_prices: dict[int, dict] = {}
+    if args.only_new and not args.refresh:
+        cached_ids = []
+        for item in items:
+            appid = int(item.get("appid") or item.get("app_id") or 0)
+            if appid and str(appid) in existing:
+                cached_ids.append(appid)
+        if cached_ids:
+            batch_prices = fetch_steam_prices(steam, cached_ids)
+
     loop_hb = HeartbeatTimer(interval=25.0)
     for i, item in enumerate(items, 1):
         appid = int(item.get("appid") or item.get("app_id") or 0)
@@ -212,8 +225,11 @@ def main() -> int:
                     mark_review_checked(cached_row)
                     print("  Review refresh warning: kept the cached score", flush=True)
             try:
-                details = steam.get_app_details(appid, refresh=True)
-                data = (details or {}).get("data") if details else None
+                data = batch_prices.get(appid)
+                if data == {}:
+                    metadata = steam.cached_app_details(appid)
+                    if isinstance(metadata, dict) and metadata.get("is_free"):
+                        data = {"is_free": True}
                 cached_row = overlay_wishlist_prices(
                     cached_row, _steam_wishlist_price_fields(data if isinstance(data, dict) else None)
                 )
@@ -301,6 +317,8 @@ def main() -> int:
             "discount_percent": price_fields["discount_percent"],
             "currency": price_fields["currency"],
         }
+        if existing_row and not live_wishlist_price_usable(row):
+            row = preserve_wishlist_prices(row, existing_row)
         games_out.append(row)
         loop_hb.tick_progress(i, len(items), "Steam wishlist", name[:40])
 

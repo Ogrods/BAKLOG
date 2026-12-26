@@ -190,6 +190,7 @@ def _load_fetchers() -> dict[str, dict[str, Any]]:
             "platforms": [str(p) for p in platforms],
             "maxRunSeconds": max_run_seconds,
             "pausedReason": paused_reason,
+            "autoFetch": entry.get("autoFetch") is not False,
         }
     return fetchers
 

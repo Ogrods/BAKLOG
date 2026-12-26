@@ -42,6 +42,7 @@ from fetchers._base import (
     catalog_file,
     configure_stdout,
     overlay_wishlist_prices,
+    refreshed_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -1422,7 +1423,7 @@ def main() -> int:
                     hltb = hltb_client.lookup(item.title)
                 except Exception as exc:  # noqa: BLE001
                     print(f"  HLTB warning: {exc}", flush=True)
-        rows.append(carry_catalog_fields(_build_row(item, hltb), cached))
+        rows.append(refreshed_wishlist_prices(carry_catalog_fields(_build_row(item, hltb), cached), cached))
 
     rows = carry_enrichment_from_catalog(rows, GAMES_NINTENDO_WISHLIST_JSON)
     payload = {

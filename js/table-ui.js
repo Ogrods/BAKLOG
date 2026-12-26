@@ -10,6 +10,7 @@ import {
   queryGamesAsync,
   buildQueryContext,
   querySourceForView,
+  storeFilteredBaseRows,
 } from './table-query.js';
 import { safeCoverAttrUrl, safeCoverCssUrl } from './covers.js';
 import { buildStatusSelect } from './row-templates.js';
@@ -60,8 +61,9 @@ import {
 import { getCoopFilterMode } from './prefs.js';
 import { switchView, hideViewLoading } from './filters-ui.js';
 import { buildTableEmptyStateHtml } from './table-empty-state.js';
-import { visibleItchGames } from './connections-status.js';
+import { isItadDealsAvailable, visibleItchGames } from './connections-status.js';
 import { formatPrice } from './table-price-format.js';
+import { registerItadTableInvalidation } from './itad-deal-gate.js';
 
 export { formatPrice };
 import { effectivePicksTab } from './picks-ui.js';
@@ -904,6 +906,7 @@ export function tableFingerprint() {
   const sp = state.sessionPrefs || {};
   return JSON.stringify({
     v: state.activeView,
+    itad: isItadDealsAvailable(),
     sk: state.sortKey, sd: state.sortDir,
     // The 6 live-filter controls live in state.sessionPrefs (single source of
     // truth — DOM mirrors state). Reading them here means the fingerprint
@@ -970,9 +973,18 @@ export function invalidateTableCacheInPlace() {
 /** Survives invalidateTableCache so a drill-back-to-library doesn't re-query 1700 rows. */
 const _queryResultCache = new Map();
 const QUERY_CACHE_MAX = 4;
+let _queryCacheGen = 0;
 export function clearQueryResultCache() {
   _queryResultCache.clear();
+  _queryCacheGen++;
 }
+
+/** ITAD connect/disconnect changes which prices and deal rows are visible. */
+export function invalidateTableForItadChange() {
+  clearQueryResultCache();
+  invalidateTableCache({ keepDom: true });
+}
+registerItadTableInvalidation(invalidateTableForItadChange);
 function rememberQueryResult(fp, list) {
   if (!fp) return;
   if (_queryResultCache.has(fp)) _queryResultCache.delete(fp);
@@ -987,6 +999,7 @@ function rememberQueryResult(fp, list) {
 export async function prewarmTableQueryForView(view) {
   if (!state.dashboardDataReady || state.activeView === view) return;
   const prev = state.activeView;
+  const cacheGen = _queryCacheGen;
   try {
     state.activeView = view;
     const fp = tableFingerprint();
@@ -1007,7 +1020,7 @@ export async function prewarmTableQueryForView(view) {
         },
       });
     }
-    if (Array.isArray(list)) rememberQueryResult(fp, list);
+    if (Array.isArray(list) && cacheGen === _queryCacheGen) rememberQueryResult(fp, list);
   } finally {
     state.activeView = prev;
   }
@@ -1652,6 +1665,16 @@ export function renderSortIndicators() {
   });
 }
 
+function rowCountTotal(view) {
+  const storeRows = storeFilteredBaseRows(state, view);
+  if (view === "wishlist") {
+    if (storeRows) return storeRows.length;
+    return Math.max(0, state.wishlistGames.length - state.wishlistCrossStoreHiddenKeys.size - countUserHiddenWishlist());
+  }
+  if (storeRows) return storeRows.filter(countsInLibraryTotal).length;
+  return countedLibraryDenominator();
+}
+
 export function formatRowCountText(view, list) {
   const rows = list || [];
   let base;
@@ -1662,7 +1685,7 @@ export function formatRowCountText(view, list) {
     if (onSale) dealBits.push(`${onSale} on sale`);
     if (lows) dealBits.push(`${lows} at historical low`);
     const tail = dealBits.length ? ` · ${dealBits.join(", ")}` : "";
-    base = `Wishlist: ${rows.length} of ${Math.max(0, state.wishlistGames.length - state.wishlistCrossStoreHiddenKeys.size - countUserHiddenWishlist())}${tail}`;
+    base = `Wishlist: ${rows.length} of ${rowCountTotal("wishlist")}${tail}`;
   } else if (view === "itch") {
     const itchGames = visibleItchGames();
     const total = itchGames.length;
@@ -1670,7 +1693,7 @@ export function formatRowCountText(view, list) {
     const suffix = state.sessionPrefs.itchHideNonGames && gamesOnly !== total ? ` (${gamesOnly} games of ${total} items)` : "";
     base = `Itch.io: ${rows.length} of ${total}${suffix}`;
   } else {
-    base = `Showing ${rows.filter(countsInLibraryTotal).length} of ${countedLibraryDenominator()} games`;
+    base = `Showing ${rows.filter(countsInLibraryTotal).length} of ${rowCountTotal("library")} games`;
   }
   const extra = state.cleanupModeActive && view === "library" ? " · cleanup mode" : "";
   return base + extra;
@@ -1699,7 +1722,7 @@ export function renderRowCountEl(el, view, list) {
   if (!el) return;
   const rows = list || [];
   if (view === "library") {
-    const total = countedLibraryDenominator();
+    const total = rowCountTotal("library");
     const extra = state.cleanupModeActive ? " · cleanup mode" : "";
     el.innerHTML = `Showing <span class="library-count-host" data-libcount-host><span data-count-target="rowcount-library">${rows.filter(countsInLibraryTotal).length}</span></span> of ${total} games${escapeHtml(extra)}`;
     return;
@@ -1711,7 +1734,7 @@ export function renderRowCountEl(el, view, list) {
     if (onSale) dealBits.push(`${onSale} on sale`);
     if (lows) dealBits.push(`${lows} at historical low`);
     const tail = dealBits.length ? ` · ${escapeHtml(dealBits.join(", "))}` : "";
-    const total = Math.max(0, state.wishlistGames.length - state.wishlistCrossStoreHiddenKeys.size - countUserHiddenWishlist());
+    const total = rowCountTotal("wishlist");
     el.innerHTML = `Wishlist: <span class="library-count-host" data-libcount-host><span data-count-target="rowcount-wishlist">${rows.length}</span></span> of ${total}${tail}`;
     return;
   }

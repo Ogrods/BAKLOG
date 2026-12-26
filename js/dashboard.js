@@ -23,8 +23,9 @@ import {
   hltbClearByYearsTitle,
 } from './game-core.js';
 import { getPersonal, wishlistGamesBase } from './personal-storage.js';
-import { getDealInfo, isWishlistOnSale, effectiveDiscountPercent } from './deals.js';
-import { isWishlistDealSurfacesAvailable } from './itad-deal-gate.js';
+import { dealRenderSignature, isWishlistOnSale } from './deals.js';
+import { displayCurrency } from './currency.js';
+import { isItadDealsAvailable, isWishlistDealSurfacesAvailable } from './itad-deal-gate.js';
 import { ensureChartJs } from './chart-loader.js';
 import { animateCount, countUpDurationForDelta, dashboardLibraryGames, heroCounterAction, sortStoresByDisplayOrder } from './dashboard-shared.js';
 import { isSurfaceAnimating } from './library-count-animation.js';
@@ -116,12 +117,12 @@ export function dashboardFingerprint() {
       if (at > recentMax) recentMax = at;
     }
   }
-  let dealSig = 0;
   const wishlistBase = wishlistGamesBase();
+  const dealParts = [];
   for (const g of wishlistBase) {
-    const d = getDealInfo(g);
-    dealSig += effectiveDiscountPercent(g) + (d?.isHistoricalLow ? 1000 : 0);
+    dealParts.push([gameKey(g), dealRenderSignature(g)]);
   }
+  const dealSig = JSON.stringify(dealParts);
   // Hash score inputs so a score-only enrichment repaints the dashboard.
   let scoreA = 2166136261;
   let scoreB = 5381;
@@ -149,6 +150,8 @@ export function dashboardFingerprint() {
     rc: recentCount,
     rm: recentMax,
     ds: dealSig,
+    dc: displayCurrency(),
+    itad: isItadDealsAvailable(),
     // Wishlist size: a no-discount add leaves dealSig unchanged but still moves
     // the scoreboard's "of N" total.
     wl: wishlistBase.length,

@@ -105,11 +105,26 @@ function formatWishlistPrice(g) {
   const itad = getItadForGame(g);
   const hasItad = itad?.price != null || itad?.price_str;
   const nativeLine = nativePriceLineHtml(g);
-  if (!nativeLine && !hasItad) return ' - ';
   const d = getDealInfo(g);
-  const lowStar = hasItad && d ? priceLowStarHtml(d) : '';
+  let crossLine = '';
+  if (d?.crossStoreOffer) {
+    const other = d.crossStoreOffer;
+    const shop = d.shop || '';
+    const base = other.price || (d.price != null ? formatMoney(d.price) : 'N/A');
+    const cut = Number(d.cut) || 0;
+    const inner = `<span class="price-cut font-semibold ${cutBucketClass(cut)}">${escapeHtml(base)} (-${cut}%)${currencyMismatchTagForGame(other)}</span>&nbsp;<span class="deal-price-shop text-[10px] text-slate-400" title="${escapeAttr(shop)}">@ ${escapeHtml(dealShopShort(shop) || shop)}</span>`;
+    const line = `<span class="deal-price-line whitespace-nowrap">${inner}</span>`;
+    const rawUrl = other.store_url ? affiliateUrl(other.store_url) : null;
+    crossLine = isSafeHttpUrl(rawUrl)
+      ? `<a href="${escapeAttr(rawUrl)}" target="_blank" rel="noopener" class="deal-price-link deal-price-native-link" title="Open this store listing">${line}</a>`
+      : line;
+  } else if (d?.crossStoreItad) {
+    crossLine = itadPriceBlockHtml(g, d.crossStoreItad, { compactDrop: true });
+  }
+  if (!nativeLine && !hasItad && !crossLine) return ' - ';
+  const lowStar = (hasItad || crossLine) && d ? priceLowStarHtml(d) : '';
   const itadBlock = hasItad ? itadPriceBlockHtml(g, itad, { compactDrop: true }) : '';
-  return `<div class="deal-price-native deal-price-row flex items-start justify-end gap-1">${lowStar}<div class="deal-price-stack flex flex-col items-end leading-tight">${nativeLine}${itadBlock}</div></div>`;
+  return `<div class="deal-price-native deal-price-row flex items-start justify-end gap-1">${lowStar}<div class="deal-price-stack flex flex-col items-end leading-tight">${nativeLine}${crossLine}${itadBlock}</div></div>`;
 }
 
 export function formatPrice(g, opts = {}) {

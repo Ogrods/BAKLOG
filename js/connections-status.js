@@ -6,6 +6,7 @@ import { state } from './state.js';
 
 let authStatus = [];
 let _authStatusLoaded = false;
+let _itadConnectionEpoch = 0;
 
 /** Read-only snapshot for connections.js rendering. */
 export function getAuthStatusSnapshot() {
@@ -14,8 +15,15 @@ export function getAuthStatusSnapshot() {
 
 /** @param {Array<object>} providers */
 export function setAuthStatusSnapshot(providers) {
+  const wasConnected = isItadDealsAvailable();
   authStatus = providers || [];
   _authStatusLoaded = true;
+  if (wasConnected !== isItadDealsAvailable()) _itadConnectionEpoch++;
+}
+
+/** Changes on every ITAD connect/disconnect, including changes between syncs. */
+export function itadConnectionEpoch() {
+  return _itadConnectionEpoch;
 }
 
 /** Cache provider rows from GET /api/auth/status (dashboard poll + refresh). */

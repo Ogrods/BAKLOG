@@ -4,6 +4,7 @@
  */
 
 import { stopBootTipRotation } from "./tips.js";
+import { setBackendDisplayCurrency } from "./currency.js";
 import {
   setCapabilitiesFromConfig,
   setProSettingsFromConfig,
@@ -306,6 +307,7 @@ export function showAuthGatePanel(panel = "signin") {
 
 function applyConfigEntitlement(config) {
   if (!config || typeof config !== "object") return;
+  if ("display_currency" in config) setBackendDisplayCurrency(config.display_currency);
   if (typeof config.plan === "string" && config.plan) setPlan(config.plan);
   _adminMode = !!config.admin;
   _licenseActivation = !!config.licenseActivation;

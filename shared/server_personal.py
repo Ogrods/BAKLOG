@@ -8,6 +8,7 @@ import threading
 import time
 from typing import Any
 
+from shared.personal_lock import personal_file_lock
 from shared.profile_paths import personal_backup_dir, personal_dir, personal_path
 from shared.safe_write import atomic_write_text
 
@@ -97,7 +98,7 @@ def _restore_personal_from_backup() -> dict[str, Any] | None:
 
 
 def load_personal_doc() -> dict[str, Any]:
-    with _personal_lock:
+    with _personal_lock, personal_file_lock(personal_path(), create=False):
         path = personal_path()
         if not path.exists():
             return _empty_personal_doc()
@@ -178,10 +179,52 @@ def _rebind_after_save() -> None:
     mod._refresh_personal_paths()
 
 
+DROPPED_IDS_KEY = "__dropped_ids_v1"
+
+
+def _dropped_sets(raw: Any) -> dict[str, list[str]]:
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(store): [str(i) for i in ids if i not in (None, "")]
+        for store, ids in raw.items()
+        if isinstance(ids, list)
+    }
+
+
+def merge_dropped_ids(base: Any, incoming: Any, current: Any) -> dict[str, list[str]]:
+    """Three-way merge of removal records: apply the client's changes to disk state."""
+    b, inc, cur = (_dropped_sets(x) for x in (base, incoming, current))
+    out: dict[str, list[str]] = {}
+    for store in dict.fromkeys([*cur, *inc, *b]):
+        bs, ins, cs = set(b.get(store, [])), set(inc.get(store, [])), set(cur.get(store, []))
+        kept: list[str] = []
+        for i in dict.fromkeys([*cur.get(store, []), *inc.get(store, [])]):
+            if (i in ins) != (i in bs):
+                keep = i in ins
+            else:
+                keep = i in cs
+            if keep:
+                kept.append(i)
+        if kept:
+            out[store] = kept
+    return out
+
+
 def save_personal_doc(payload: dict[str, Any], *, allow_empty: bool = False) -> dict[str, Any]:
     """Atomic write: fsync'd temp file + os.replace(). Never partial; never corrupted."""
-    with _personal_lock:
+    with _personal_lock, personal_file_lock(personal_path()):
         validated = _validate_personal_payload(payload)
+        base = payload.get("base_dropped_ids")
+        if isinstance(base, dict):
+            current = load_personal_doc().get("personal") or {}
+            incoming = validated["personal"]
+            if DROPPED_IDS_KEY in incoming or DROPPED_IDS_KEY in current or base:
+                merged = merge_dropped_ids(
+                    base, incoming.get(DROPPED_IDS_KEY), current.get(DROPPED_IDS_KEY)
+                )
+                if merged != _dropped_sets(incoming.get(DROPPED_IDS_KEY)):
+                    validated["personal"] = {**incoming, DROPPED_IDS_KEY: merged}
         if not allow_empty and _personal_payload_is_empty(validated):
             existing = load_personal_doc()
             if _personal_doc_is_meaningful(existing):

@@ -31,8 +31,8 @@ def library_authoritative(*extra: str) -> frozenset[str]:
     return _COMMON_LIBRARY | frozenset(extra)
 
 
-GOG = library_authoritative("gog_id", "source")
-EPIC = library_authoritative("epic_namespace", "epic_catalog_id", "acquired_at")
+GOG = library_authoritative("gog_id", "source", "store_noise")
+EPIC = library_authoritative("epic_namespace", "epic_catalog_id", "acquired_at", "store_noise")
 PSN = library_authoritative(
     "psn_id",
     "np_communication_id",

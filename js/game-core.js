@@ -7,7 +7,7 @@ import {
 import { escapeHtml, escapeAttr, isSafeHttpUrl } from './dom-util.js';
 import { isEarlyAccess } from './table-query.js';
 import { STATUS_LABELS, WISHLIST_STATUS_LABELS } from './row-templates.js';
-import { getPersonal, hasPersonalEntry } from './personal-storage.js';
+import { configureVisibilityChangeHandler, getPersonal, hasPersonalEntry } from './personal-storage.js';
 import { COOP_NAME_OVERRIDES } from './coop-overrides.js';
 import { formatMoney, displayCurrency } from './currency.js';
 import { storeLogoHtml, storeLetter } from './store-logos.js';
@@ -110,7 +110,24 @@ export function scoreEntry(g) {
   return s;
 }
 
+let _lastHiddenSignature = null;
+
+function _hiddenSignature() {
+  const keys = [];
+  for (const [key, rec] of Object.entries(state.personal || {})) {
+    if (rec && typeof rec === 'object' && rec.hidden === true) keys.push(key);
+  }
+  return keys.join('\u0000');
+}
+
+function _onVisibilityChange() {
+  if (_lastHiddenSignature === null) return;
+  if (_hiddenSignature() !== _lastHiddenSignature) recomputeCrossStoreHidden();
+}
+
 export function recomputeCrossStoreHidden() {
+  configureVisibilityChangeHandler(_onVisibilityChange);
+  _lastHiddenSignature = _hiddenSignature();
   state.crossStoreHiddenKeys = new Set();
   state.crossStoreOwnedStores = new Map();
   state.crossStorePlaytimeByKey = new Map();
@@ -135,8 +152,11 @@ export function recomputeCrossStoreHidden() {
       const s = normalizeGame(g).store;
       if (!orderedStores.includes(s)) orderedStores.push(s);
     }
+    // A hidden copy must not represent (and thereby hide) visible copies.
+    const rep = list.find((g) => !getPersonal(g).hidden) || list[0];
+    const repKey = gameKey(rep);
     if (orderedStores.length > 1) {
-      state.crossStoreOwnedStores.set(gameKey(list[0]), orderedStores);
+      state.crossStoreOwnedStores.set(repKey, orderedStores);
     }
     let groupTotal = 0;
     for (const g of list) {
@@ -147,7 +167,6 @@ export function recomputeCrossStoreHidden() {
       if (playedNorm) state.playedTitleNorms.add(playedNorm);
     }
     if (state.sessionPrefs.crossStoreDedup) {
-      const repKey = gameKey(list[0]);
       let total = 0;
       const perStore = [];
       for (const g of list) {
@@ -160,8 +179,8 @@ export function recomputeCrossStoreHidden() {
       if (total > 0) {
         state.crossStorePlaytimeByKey.set(repKey, { total, perStore });
       }
-      for (let i = 1; i < list.length; i++) {
-        state.crossStoreHiddenKeys.add(gameKey(list[i]));
+      for (const g of list) {
+        if (g !== rep) state.crossStoreHiddenKeys.add(gameKey(g));
       }
     }
   }
@@ -280,23 +299,26 @@ export function recomputeWishlistCrossStore() {
       const s = wishlistEntryStore(g);
       if (!orderedStores.includes(s)) orderedStores.push(s);
     }
+    const rep = list.find((g) => !getPersonal(g).hidden) || list[0];
     if (orderedStores.length > 1) {
-      state.wishlistCrossStoreOwnedStores.set(gameKey(list[0]), orderedStores);
+      state.wishlistCrossStoreOwnedStores.set(gameKey(rep), orderedStores);
     }
     if (state.sessionPrefs.crossStoreDedup) {
       const offers = [];
-      for (let i = 1; i < list.length; i++) {
-        state.wishlistCrossStoreHiddenKeys.add(gameKey(list[i]));
+      for (const g of list) {
+        if (g === rep) continue;
+        state.wishlistCrossStoreHiddenKeys.add(gameKey(g));
+        if (getPersonal(g).hidden) continue;
         // Keep the representative row's identity while retaining other stores' offers.
         const offer = {};
         for (const field of CROSS_STORE_PRICE_FIELDS) {
-          if (list[i][field] !== undefined) offer[field] = list[i][field];
+          if (g[field] !== undefined) offer[field] = g[field];
         }
-        offer.store = gameStore(list[i]);
-        offer.id = gameId(list[i]);
+        offer.store = gameStore(g);
+        offer.id = gameId(g);
         offers.push(offer);
       }
-      list[0]._crossStoreOffers = offers;
+      rep._crossStoreOffers = offers;
     }
   }
 }

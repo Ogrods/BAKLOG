@@ -284,9 +284,12 @@ def _build_game_row(
                 "hltb_name": hltb.get("hltb_name"),
             }
         )
-    _tag_epic_row(row)
     if _is_epic_catalog_excluded(item):
+        row["store_noise"] = True
         tag_noise_row(row)
+    else:
+        row["store_noise"] = False
+    _tag_epic_row(row)
     return row
 
 

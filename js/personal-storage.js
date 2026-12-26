@@ -162,8 +162,16 @@ export function cancelPendingPersonalSave() {
   }
 }
 
+let _visibilityChangeHandler = null;
+let _visibilitySuspendDepth = 0;
+
+export function configureVisibilityChangeHandler(fn) {
+  _visibilityChangeHandler = fn;
+}
+
 export function savePersonal() {
   if (personalStore.isProfileSwitchSaveBlocked?.()) return;
+  if (_visibilityChangeHandler && !_visibilitySuspendDepth) _visibilityChangeHandler();
   clearTimeout(_savePersonalTimer);
   _savePersonalTimer = setTimeout(() => {
     _savePersonalTimer = null;
@@ -215,6 +223,7 @@ export function removeManualGame(store, id) {
 configurePersonalStore({
   getManualGames: loadManualGames,
   setManualGames: (list) => { manualGames = list; },
+  flushLocalSave: () => flushSavePersonal(),
 });
 
 const PERSONAL_DEFAULT = { status: "backlog", notes: "", priority: 0, hltb_override: null, steam_match_override: null, hidden: false, started_at: null, finished_at: null, exclude_from_count: false, hidden_scope: null, noise_restore: false };
@@ -313,6 +322,7 @@ function saveDroppedIds(store, ids, options) {
   window._dataVersion = (window._dataVersion || 0) + 1;
   personalMemo.bump();
   savePersonal();
+  if (!options?.silent) flushSavePersonal();
   if (!options?.silent) scheduleDownstreamSync();
   return true;
 }
@@ -341,9 +351,11 @@ export function markGameClearedMissing(g, options) {
   if (!state.personal[key]) state.personal[key] = { ...PERSONAL_DEFAULT };
   state.personal[key].hidden = true;
   state.personal[key].cleared_missing = true;
+  delete state.personal[key].noise_restore;
   window._dataVersion = (window._dataVersion || 0) + 1;
   personalMemo.bump();
   savePersonal();
+  if (!options?.silent) flushSavePersonal();
   if (!options?.silent) scheduleDownstreamSync();
 }
 
@@ -755,6 +767,17 @@ function mirrorHiddenToKeys(keys, hidden, options) {
   for (const key of keys) {
     if (isMetaPersonalKey(key)) continue;
     if (!state.personal[key]) state.personal[key] = { ...PERSONAL_DEFAULT };
+    if (!flag && options?.restoreNoise) {
+      const copy = findGameByKey(key);
+      if (
+        copy &&
+        (isCatalogNoiseRow(copy) || shouldAutoHideLibraryRow(copy, { itchIsGameFn: itchIsGame })) &&
+        state.personal[key].noise_restore !== true
+      ) {
+        state.personal[key].noise_restore = true;
+        changed = true;
+      }
+    }
     if (state.personal[key].hidden === flag) continue;
     state.personal[key].hidden = flag;
     if (flag) {
@@ -1022,7 +1045,11 @@ export function setPersonal(g, field, value, options) {
     const norm = normalizeNameForDedup(g?.name);
     const hideOpts = flag
       ? options
-      : { ...options, noiseRestore: isCatalogNoiseRow(g) || shouldAutoHideLibraryRow(g) };
+      : {
+          ...options,
+          restoreNoise: true,
+          noiseRestore: isCatalogNoiseRow(g) || shouldAutoHideLibraryRow(g),
+        };
     if (!norm) {
       mirrorHiddenToKeys(realmKeys, flag, hideOpts);
       return;
@@ -1125,6 +1152,16 @@ function hideStoreScopedNoise(g, options) {
 
 /** Auto-hide catalog noise rows (streaming apps, vouchers, etc.) via personal.hidden. */
 export function seedNoiseAutoHidden(games, { itchIsGameFn } = {}) {
+  _visibilitySuspendDepth++;
+  try {
+    return _seedNoiseAutoHidden(games, { itchIsGameFn });
+  } finally {
+    _visibilitySuspendDepth--;
+    if (!_visibilitySuspendDepth && _visibilityChangeHandler) _visibilityChangeHandler();
+  }
+}
+
+function _seedNoiseAutoHidden(games, { itchIsGameFn } = {}) {
   let changed = false;
   for (const g of games || []) {
     if (!g || !String(g.name || "").trim()) continue;

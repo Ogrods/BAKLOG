@@ -79,7 +79,17 @@ def handle_auth_disconnect(handler: SimpleHTTPRequestHandler, provider: str) -> 
     try:
         from auth.manager import disconnect
 
-        disconnect(provider)
+        if provider == "ea":
+            from shared.profile_paths import get_active_profile_id
+
+            getter = getattr(s, "get_active_profile_id", None)
+            profile_id = str(getter() if callable(getter) else get_active_profile_id())
+            disconnect(provider)
+            for run in s.MANAGER._in_flight_targets(profile_id):
+                if run.key == "ea":
+                    s.MANAGER.cancel(run.id)
+        else:
+            disconnect(provider)
         s._send_json(handler, HTTPStatus.OK, {"ok": True})
     except KeyError:
         s._send_json(handler, HTTPStatus.NOT_FOUND, {"error": f"unknown provider: {provider}"})

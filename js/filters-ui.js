@@ -912,6 +912,11 @@ export function renderSummary() {
   // the chip overcount vs. the staleOnly filter, which drops both. See
   // tests/stale-sync-count.test.js.
   const staleCount = visibleAll.filter(g => g.stale).length;
+  const missingDuplicateCount = staleCount
+    ? 0
+    : filterOutHidden(
+        state.allGames.filter(g => g.stale && !g.manual && state.crossStoreHiddenKeys.has(gameKey(g))),
+      ).length;
   const staleActive = !!state.sessionPrefs.staleOnly;
   const sourceCount = storeCounts.filter(s => s.count > 0).length;
   const activeStore = state.prefs.storeFilter || "";
@@ -933,8 +938,10 @@ export function renderSummary() {
   const statusChips = renderStatusChipsHtml(visible);
   const staleChip = staleCount
     ? `<button type="button" class="summary-stale-chip${staleActive ? " active" : ""}" data-stale-filter="1" title="${staleActive ? "Show all library games again" : "Show only games the latest store sync did not return"}">Missing from last sync <span class="text-amber-200 font-semibold ml-1">${staleCount}</span></button>` +
-      `<button type="button" class="summary-stale-clear" title="Remove these ${staleCount} game${staleCount === 1 ? "" : "s"} from your library. Undo is available.">Clear</button>`
-    : "";
+      `<button type="button" class="summary-stale-clear" title="Remove these ${staleCount} game${staleCount === 1 ? "" : "s"} and any duplicate copies missing from the last sync. Undo is available.">Clear</button>`
+    : missingDuplicateCount
+      ? `<button type="button" class="summary-stale-clear" title="Remove duplicate store copies that are missing from the last sync. Undo is available.">Clear ${missingDuplicateCount} missing duplicate ${missingDuplicateCount === 1 ? "copy" : "copies"}</button>`
+      : "";
   const noiseCount = countHiddenLibraryNoiseGames(state.allGames);
   const noiseChip = noiseCount
     ? `<button type="button" class="summary-noise-chip" data-open-noise-hidden="1" title="View auto-filtered non-games (library noise) and restore or report mistakes">Filtered <span class="text-violet-200 font-semibold ml-1">${noiseCount}</span> non-games</button>`

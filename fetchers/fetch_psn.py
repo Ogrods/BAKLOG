@@ -22,6 +22,7 @@ from fetchers._base import (
     catalog_file,
     configure_stdout,
     filter_user_dropped_rows,
+    load_dropped_ids,
     merge_cached_row,
     refuse_drift_result,
     refuse_empty_result,
@@ -275,7 +276,18 @@ def main() -> int:
         refresh=args.refresh,
         has_existing=bool(existing),
     ):
-        kept_rows, pruned = filter_user_dropped_rows(existing.values(), key_fn=row_key_by_id)
+        dropped_ids = load_dropped_ids()
+        kept_rows = []
+        pruned = 0
+        for row in existing.values():
+            if row.get(STALE_FIELD):
+                _, count = filter_user_dropped_rows(
+                    [row], key_fn=row_key_by_id, dropped=dropped_ids
+                )
+                if count:
+                    pruned += count
+                    continue
+            kept_rows.append(row)
         if pruned:
             print(
                 f"  Dropped {pruned} game(s) you removed while missing from the store.",

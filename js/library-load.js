@@ -506,9 +506,11 @@ async function applyMergedLibraryUnlocked(mergeKey = null) {
   state._lastNewlyAddedCount = recordLibraryFirstSeen();
   canonicalizeNotesAcrossTitles();
   applyHiddenTitleNorms({ silent: true });
-  seedNoiseAutoHidden([...state.allGames, ...(state.itchGames || [])], {
+  if (seedNoiseAutoHidden([...state.allGames, ...(state.itchGames || [])], {
     itchIsGameFn: itchIsGame,
-  });
+  })) {
+    recomputeCrossStoreHidden();
+  }
   state.dashboardDataReady = true;
   buildOwnedNormNames();
   const banner = document.getElementById("bootErrorBanner");

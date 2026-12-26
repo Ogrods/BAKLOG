@@ -264,6 +264,7 @@ export function shouldAutoHideLibraryRow(g, { itchIsGameFn, store } = {}) {
   if (!g) return false;
   if (isCatalogNoiseRow(g)) return true;
   const storeKey = String(store || g.store || "").toLowerCase();
+  if ((storeKey === "epic" || storeKey === "gog") && g.store_noise === true) return true;
   if (storeKey === "itch" && typeof itchIsGameFn === "function" && !itchIsGameFn(g)) {
     return true;
   }

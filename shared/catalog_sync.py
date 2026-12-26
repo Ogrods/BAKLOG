@@ -17,6 +17,7 @@ _MISSING = object()
 _states: dict[str, _State] = {}
 _thread_lock = threading.RLock()
 _role: str | None = None
+_IS_WINDOWS = sys.platform == "win32"
 
 _REVIEW_GROUP = (
     "steam_review_percent",
@@ -214,7 +215,7 @@ def catalog_lock(path: Path, timeout: float = 30.0) -> Iterator[None]:
             deadline = time.monotonic() + timeout
             while not acquired:
                 try:
-                    if sys.platform == "win32":
+                    if _IS_WINDOWS:
                         import msvcrt
 
                         handle.seek(0)
@@ -232,7 +233,7 @@ def catalog_lock(path: Path, timeout: float = 30.0) -> Iterator[None]:
         finally:
             try:
                 if acquired:
-                    if sys.platform == "win32":
+                    if _IS_WINDOWS:
                         import msvcrt
 
                         handle.seek(0)
@@ -398,17 +399,28 @@ def _merge(state: _State, output: dict) -> dict:
     return result
 
 
-def write_merged(path: Path, text: str, writer: Callable[[Path, str], Any]) -> None:
+def write_merged(
+    path: Path,
+    text: str,
+    writer: Callable[[Path, str], Any],
+    transform: Callable[[str], str] | None = None,
+) -> None:
     """Write ``text``, merging changes made to the catalog since this run read it."""
+    def write_final(p: Path, t: str) -> str:
+        if transform is not None:
+            t = transform(t)
+        writer(p, t)
+        return t
+
     if not _is_catalog(path):
-        writer(path, text)
+        write_final(path, text)
         return
     key = _key(path)
     with catalog_lock(path):
         state = _states.get(key)
         output = _parse(text)
         if state is None or output is None:
-            writer(path, text)
+            write_final(path, text)
             return
 
         if path.exists():
@@ -429,7 +441,9 @@ def write_merged(path: Path, text: str, writer: Callable[[Path, str], Any]) -> N
         if state.changed:
             final_doc = _merge(state, output)
             final_text = json.dumps(final_doc, indent=2, ensure_ascii=False)
-        writer(path, final_text)
+        written_text = write_final(path, final_text)
+        if written_text != final_text:
+            final_doc = _parse(written_text) or final_doc
         state.expected = final_doc
         state.previous_output = output
         state.written = True

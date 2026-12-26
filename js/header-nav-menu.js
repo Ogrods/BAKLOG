@@ -136,9 +136,6 @@ function measureNeedsSheet() {
   const { row, brand, nav, actions, toggle, panel } = els();
   if (!row || !brand || !nav || !actions) return isTabletMq();
 
-  const wasOpen = isHeaderNavMenuOpen();
-  if (wasOpen) closeHeaderNavMenu();
-
   const html = document.documentElement;
   const wasSheet = html.classList.contains(SHEET_CLASS);
   parkExtrasInActions();
@@ -205,8 +202,17 @@ function applySheetMode(on) {
 function syncSheetMode() {
   if (isSyncing) return;
   isSyncing = true;
+  const focused = document.activeElement;
   try {
     applySheetMode(measureNeedsSheet());
+    if (
+      isHeaderNavMenuOpen()
+      && focused
+      && focused !== document.activeElement
+      && els().panel?.contains(focused)
+    ) {
+      focused.focus({ preventScroll: true });
+    }
   } finally {
     // Discard mutations caused by our own parkExtras / class toggles.
     mutationObserver?.takeRecords();

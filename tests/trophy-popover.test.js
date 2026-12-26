@@ -255,6 +255,34 @@ describe('trophy popover', () => {
       expect(pop.hidden).toBe(true);
     });
 
+    it('stays open when the pointer leaves while keyboard focus is inside the popover', () => {
+      vi.useFakeTimers();
+      const pill = proPill();
+      hover(pill);
+      const pop = document.getElementById('trophyPop');
+      const btn = pop.querySelector('[data-deep-sync]');
+      mouseout(pill, document.body);
+      btn.focus();
+      vi.advanceTimersByTime(500);
+      expect(pop.hidden).toBe(false);
+
+      mouseout(pop, document.body);
+      vi.advanceTimersByTime(500);
+      expect(pop.hidden).toBe(false);
+      expect(document.activeElement).toBe(btn);
+
+      const other = proPill({ key: 'psn:2' });
+      hover(other);
+      expect(pop.hidden).toBe(false);
+      expect(document.activeElement).toBe(btn);
+
+      window.dispatchEvent(new Event('scroll'));
+      expect(pop.hidden).toBe(false);
+
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(pop.hidden).toBe(true);
+    });
+
     it('closes when focus leaves both the pill and the popover', () => {
       const pill = proPill();
       pill.focus();

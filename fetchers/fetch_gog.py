@@ -229,10 +229,13 @@ def _build_game_row(
         )
 
     if non_game_media:
+        row["store_noise"] = True
         tags = list(row.get("tags") or [])
         if "noise" not in tags:
             tags.append("noise")
         row["tags"] = tags
+    elif media_type is not None:
+        row["store_noise"] = False
     maybe_tag_library_noise_row(row, "gog")
     return row
 
@@ -802,6 +805,7 @@ def main() -> int:
     if drift_exit is not None:
         return stats.finish("fetch_gog", t0, exit_code=drift_exit)
 
+    carried_rows, _ = filter_user_dropped_rows(carried_rows, key_fn=_match_key)
     games_out = merge_gog_sources(current_rows, carried_rows, source)
     before_merge = len(games_out)
     games_out = filter_gog_game_rows(games_out)
@@ -817,6 +821,7 @@ def main() -> int:
         existing,
         key_fn=_match_key,
         no_carry=args.no_carry,
+        current_rows=current_rows,
     )
 
     for row in games_out:

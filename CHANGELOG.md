@@ -61,6 +61,13 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- Clearing and restoring games during a library refresh keeps your changes, including for GOG, Amazon, and itch.io
+- Hiding or clearing a game now shows another owned copy from a different store, and bulk Clear includes missing duplicate copies
+- Undo only reverses the removals or restores from that action
+- Disconnecting the EA App stops its running refresh, and an earlier refresh cannot overwrite a newly connected EA account
+- Epic and GOG non-game items stay filtered, and restored copies remain visible after restarting
+- The header menu stays open when the window layout is rechecked
+- Trophy and achievement popups stay open while keyboard focus is inside them
 - Correcting or clearing a Steam match removes the previous match's metadata, ProtonDB data, and covers, including for games saved by older versions
 - Steam review enrichment stops without changing matches when personal data cannot be read
 - GOG wishlist covers use the saved Steam match, and the wishlist reloads after Steam review and co-op enrichment

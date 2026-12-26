@@ -659,6 +659,7 @@ def main() -> int:
         existing,
         key_fn=_match_key,
         no_carry=args.no_carry,
+        current_rows=current_rows,
     )
 
     drift_exit = refuse_itch_source_drift(

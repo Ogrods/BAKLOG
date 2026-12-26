@@ -11,6 +11,7 @@ import { STATUS_LABELS } from './row-templates.js';
 import {
   setPersonal,
   savePersonal,
+  flushSavePersonal,
   bumpPersonalMemo,
   removeManualGame,
   loadManualGames,
@@ -27,6 +28,7 @@ import {
   HIDDEN_TITLE_NORMS_WISHLIST_KEY,
 } from './personal-storage.js';
 import { libraryLoadApi } from './library-load-api.js';
+import { mergeDroppedChanges, mergeListChanges } from './personal-visibility-merge.js';
 import { renderSummary } from './filters-ui.js';
 import { renderPicks } from './picks-ui.js';
 import { scheduleDashboardRender } from './dashboard.js';
@@ -82,14 +84,19 @@ function pushUndo({ label, undo }) {
 /** Snapshot personal keys, push undo that restores them (for hidden-panel restore, etc.). */
 export function pushPersonalUndo({ label, keys, afterUndo }) {
   const snap = snapshotPersonalForKeys(keys);
+  let removalChanges = null;
+  const seal = () => {
+    if (!removalChanges) removalChanges = captureRemovalChanges(snap);
+  };
   pushUndo({
     label,
     undo: () => {
-      restorePersonalFromSnapshot(snap);
+      restorePersonalFromSnapshot(snap, removalChanges);
       if (typeof window.updateHiddenGamesMenuCount === "function") window.updateHiddenGamesMenuCount();
       afterUndo?.();
     },
   });
+  return seal;
 }
 
 export function performUndo() {
@@ -135,14 +142,43 @@ function snapshotPersonalForKeys(keys) {
   return snap;
 }
 
-function restorePersonalFromSnapshot(snap) {
+function cloneValue(v) {
+  return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+}
+
+/** Record the removal records an action changed, so undo leaves later changes alone. */
+function captureRemovalChanges(snap) {
+  const changes = {};
+  for (const key of [DROPPED_IDS_KEY, NINTENDO_DROPPED_KEY]) {
+    if (snap.has(key)) changes[key] = cloneValue(state.personal[key]) ?? null;
+  }
+  return changes;
+}
+
+function undoRemovalChanges(key, before, after) {
+  const current = state.personal[key];
+  let restored;
+  if (key === NINTENDO_DROPPED_KEY) {
+    restored = mergeListChanges(after, before, current);
+  } else {
+    restored = mergeDroppedChanges(after, before, current);
+  }
+  const empty = Array.isArray(restored) ? restored.length === 0 : Object.keys(restored).length === 0;
+  if (empty && before === null) delete state.personal[key];
+  else state.personal[key] = restored;
+}
+
+function restorePersonalFromSnapshot(snap, removalChanges = null) {
   for (const [key, prev] of snap) {
-    if (prev === null) delete state.personal[key];
+    if (removalChanges && Object.prototype.hasOwnProperty.call(removalChanges, key)) {
+      undoRemovalChanges(key, prev, removalChanges[key]);
+    } else if (prev === null) delete state.personal[key];
     else state.personal[key] = prev;
   }
   window._dataVersion = (window._dataVersion || 0) + 1;
   bumpPersonalMemo();
   savePersonal();
+  flushSavePersonal();
   invalidateTableCacheInPlace();
   recomputeCrossStoreHidden();
   renderTable();
@@ -193,8 +229,8 @@ function snapshotRemoveState(keys) {
   return { personalSnap, manualSnap };
 }
 
-function restoreRemoveSnapshot({ personalSnap, manualSnap }) {
-  restorePersonalFromSnapshot(personalSnap);
+function restoreRemoveSnapshot({ personalSnap, manualSnap, removalChanges }) {
+  restorePersonalFromSnapshot(personalSnap, removalChanges);
   const manual = loadManualGames();
   const restored = [...manualSnap];
   const restoredKeys = new Set(manualSnap.map(g => `${g.store}:${g.id}`));
@@ -226,14 +262,23 @@ export function bulkRemove() {
   });
 }
 
-/** Remove every visible game missing from the latest store sync (summary chip action). */
+/** Remove every game missing from the latest store sync, including cross-store duplicates. */
 export function clearMissingFromSync() {
   const keys = listMissingFromSyncKeys();
-  if (!keys.length) return;
-  removeGameKeys(keys, {
+  const duplicates = filterOutHidden(
+    state.allGames.filter(
+      (g) => g.stale && !g.manual && state.crossStoreHiddenKeys.has(gameKey(g)),
+    ),
+  ).map((g) => gameKey(g));
+  const all = [...new Set([...keys, ...duplicates])];
+  if (!all.length) return;
+  removeGameKeys(all, {
     verb: "Clear",
     clearMissingOnly: true,
     note:
+      (duplicates.length
+        ? `Includes ${duplicates.length} duplicate ${duplicates.length === 1 ? "copy" : "copies"} from other stores that ${duplicates.length === 1 ? "is" : "are"} also missing from the last sync. `
+        : "") +
       "These games were not returned by the latest sync of their store. They are hidden now and dropped from " +
       "your library on that store's next sync. If a store lists a game again, it comes back. " +
       "Undo or the kebab menu restores them until then.",
@@ -274,7 +319,9 @@ function removeGameKeys(affectedKeys, { verb = "Remove", note = "", clearMissing
       else setGameHidden(g, true, { silent: true });
     }
   }
+  snap.removalChanges = captureRemovalChanges(snap.personalSnap);
   savePersonal();
+  flushSavePersonal();
   bumpPersonalMemo();
   state.selectedKeys.clear();
   updateBulkBar();

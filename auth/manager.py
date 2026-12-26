@@ -233,6 +233,9 @@ def subprocess_env_for_profile(
         if allow is not None:
             creds = {k: v for k, v in creds.items() if k in allow}
     env.update(creds)
+    if fetcher_key == "ea":
+        with _with_profile_secrets(profile_id):
+            env["BAKLOG_EA_CONNECTION_GENERATION"] = connection_generation(get_provider_blob("ea"))
     from shared.install_paths import bundle_root, data_root
 
     env["BAKLOG_DATA_DIR"] = str(data_root().resolve())
@@ -438,12 +441,61 @@ def get_status() -> list[dict[str, Any]]:
     return rows
 
 
-def mark_invalid(provider: str, *, error: str | None = None) -> None:
-    blob = get_provider_blob(provider)
-    blob["status"] = "expired"
-    blob["last_error"] = error or "Session rejected by provider"
-    blob["expired_at"] = _now_iso()
-    set_provider_blob(provider, blob)
+def _can_update_connection_status(provider: str, blob: dict[str, Any]) -> bool:
+    if blob.get("disabled"):
+        return False
+    if blob:
+        return True
+    # Legacy .env credentials and Epic sessions live outside the provider blob.
+    spec = PROVIDERS.get(provider)
+    if spec is None:
+        return False
+    if _env_fallback(spec.env_keys):
+        return True
+    if provider == "battlenet" and _env_fallback(("BATTLENET_COOKIE",)):
+        return True
+    if provider == "nintendo" and _env_fallback(("NINTENDO_COOKIE",)):
+        return True
+    if provider == "epic":
+        return bool(get_provider_blob("epic_session").get("refresh_token")) or epic_cache_dir().joinpath(
+            "session.json"
+        ).exists()
+    return False
+
+
+def mark_invalid(
+    provider: str, *, error: str | None = None, generation: str | None = None
+) -> None:
+    def _mutate(blob: dict[str, Any]) -> dict[str, Any] | None:
+        if generation is not None and connection_generation(blob) != generation:
+            return None
+        if not _can_update_connection_status(provider, blob):
+            return None
+        blob["status"] = "expired"
+        blob["last_error"] = error or "Session rejected by provider"
+        blob["expired_at"] = _now_iso()
+        return blob
+
+    update_provider_blob(provider, _mutate)
+
+
+def connection_generation(blob: dict[str, Any]) -> str:
+    return str(blob.get("connection_generation") or "")
+
+
+def ea_connection_guard(generation: str):
+    """Hold the credential lock while committing data for one EA connection."""
+    from contextlib import contextmanager
+
+    import auth.secrets as _secrets
+
+    @contextmanager
+    def _cm():
+        with _secrets._interprocess_lock():
+            blob = get_provider_blob("ea")
+            yield not blob.get("disabled") and connection_generation(blob) == generation
+
+    return _cm()
 
 
 def mark_connected(
@@ -455,9 +507,12 @@ def mark_connected(
 ) -> None:
     """``profile_id`` must be passed when writing another profile's secrets, so the
     probe strike is cleared on that profile rather than the active one."""
-    blob = get_provider_blob(provider)
-    _apply_connected(blob, creds, clear_error=clear_error)
-    set_provider_blob(provider, blob)
+
+    def _mutate(blob: dict[str, Any]) -> dict[str, Any]:
+        _apply_connected(blob, creds, clear_error=clear_error)
+        return blob
+
+    update_provider_blob(provider, _mutate)
     _clear_probe_strike(provider, profile_id)
 
 
@@ -467,6 +522,7 @@ def mark_connected_if_enabled(
     *,
     extra: dict[str, Any] | None = None,
     profile_id: str | None = None,
+    generation: str | None = None,
 ) -> bool:
     """``mark_connected`` unless the user has disconnected this local provider.
 
@@ -477,6 +533,8 @@ def mark_connected_if_enabled(
 
     def _mutate(blob: dict[str, Any]) -> dict[str, Any] | None:
         if blob.get("disabled"):
+            return None
+        if generation is not None and connection_generation(blob) != generation:
             return None
         if extra:
             blob.update(extra)
@@ -511,9 +569,13 @@ def _clear_probe_strike(provider: str, profile_id: str | None) -> None:
 
 def mark_verified(provider: str) -> None:
     """Bump ``last_verified`` without changing connection status or running a fetch."""
-    blob = get_provider_blob(provider)
-    blob["last_verified"] = _now_iso()
-    set_provider_blob(provider, blob)
+    def _mutate(blob: dict[str, Any]) -> dict[str, Any] | None:
+        if not _can_update_connection_status(provider, blob):
+            return None
+        blob["last_verified"] = _now_iso()
+        return blob
+
+    update_provider_blob(provider, _mutate)
 
 
 def has_active_sessions() -> bool:
@@ -745,28 +807,39 @@ def enable_local(provider: str) -> None:
         # cannot write the token into a different profile's secrets.
         profile_id = get_active_profile_id()
         with _with_profile_secrets(profile_id):
+            before = connection_generation(get_provider_blob("ea"))
             try:
                 token, _diag = extract_ea_desktop_token()
             except (EaAuthError, EaCaptureError) as exc:
                 raise ValueError(str(exc)) from exc
             account = juno_account_key(token) or ""
-            blob = get_provider_blob("ea")
-            blob.pop("disabled", None)
-            blob["enabled"] = True
-            if account:
-                blob["EA_JUNO_SUB"] = account
-            set_provider_blob("ea", blob)
-            mark_connected(
-                "ea",
-                {"EA_BEARER_TOKEN": token, "enabled": "1"},
-                profile_id=profile_id,
-            )
+
+            def _connect(blob: dict[str, Any]) -> dict[str, Any] | None:
+                if connection_generation(blob) != before:
+                    return None
+                blob.pop("disabled", None)
+                if account:
+                    blob["EA_JUNO_SUB"] = account
+                else:
+                    blob.pop("EA_JUNO_SUB", None)
+                _apply_connected(
+                    blob, {"EA_BEARER_TOKEN": token, "enabled": "1"}, clear_error=True
+                )
+                blob["connection_generation"] = uuid.uuid4().hex
+                return blob
+
+            if update_provider_blob("ea", _connect) is None:
+                raise ValueError("EA App connection changed while connecting. Try Connect again.")
+            _clear_probe_strike("ea", profile_id)
         return
-    blob = get_provider_blob(provider)
-    blob.pop("disabled", None)
-    if provider == "itch_local":
-        blob["enabled"] = True
-    set_provider_blob(provider, blob)
+
+    def _enable(blob: dict[str, Any]) -> dict[str, Any]:
+        blob.pop("disabled", None)
+        if provider == "itch_local":
+            blob["enabled"] = True
+        return blob
+
+    update_provider_blob(provider, _enable)
 
 
 def clear_browser_session(provider: str) -> None:
@@ -811,6 +884,7 @@ def disconnect(provider: str) -> None:
             if provider in ("itch_local", "ea"):
                 blob.pop("enabled", None)
             if provider == "ea":
+                blob["connection_generation"] = uuid.uuid4().hex
                 blob.pop("EA_BEARER_TOKEN", None)
                 blob.pop("EA_JUNO_SUB", None)
                 blob.pop("status", None)

@@ -39,7 +39,8 @@ concurrency:
     ${{ (inputs.dry_run || inputs.dry_run_approve)
         && format('claims-ingest-dry-{0}-{1}', inputs.dry_run, inputs.dry_run_approve)
         || 'claims-ingest' }}
-  cancel-in-progress: true
+  # Let an active run finish publishing; subsequent runs wait in the queue.
+  cancel-in-progress: false
 
 jobs:
   approve-dry-run:
@@ -115,7 +116,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
+          pip install -c requirements-lock.txt -e .
 
       # The runner starts clean, so seed the previous scrape from the private repo:
       # it keeps first_seen (14-day default end dates) and last_seen stable across
@@ -275,8 +276,18 @@ jobs:
             exit 0
           fi
           git commit -m "claims: autopilot decisions + scrape${APPROVED_MSG}"
+          BRANCH="$(git branch --show-current)"
+          if [ -z "$BRANCH" ]; then
+            echo "::error::Private decisions checkout is not on a branch"
+            exit 1
+          fi
           for attempt in 1 2 3; do
-            if authgit pull --rebase -q && authgit push -q; then exit 0; fi
+            # Fetch and rebase onto one explicit branch, independent of FETCH_HEAD.
+            if authgit fetch -q origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" \
+               && git rebase -q "refs/remotes/origin/$BRANCH" \
+               && authgit push -q origin "HEAD:refs/heads/$BRANCH"; then
+              exit 0
+            fi
             git rebase --abort 2>/dev/null || true
             sleep $((attempt * 5))
           done

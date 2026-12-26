@@ -24,6 +24,9 @@ from shared.claims_paths import (
 Runner = Callable[..., subprocess.CompletedProcess]
 
 GIT_TIMEOUT_SEC = 60
+# Feed pushes run pre-push hooks (leak checks and related tests).
+FEED_PUSH_TIMEOUT_SEC = 600
+FEED_WORKTREE_TIMEOUT_SEC = 180
 
 
 class ClaimsSyncError(RuntimeError):
@@ -60,11 +63,18 @@ def run_utf8_subprocess(
         return runner(cmd, **kwargs)
 
 
-def _git(runner: Runner, repo: Path, *args: str) -> subprocess.CompletedProcess:
+def _git(
+    runner: Runner,
+    repo: Path,
+    *args: str,
+    timeout: float | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
     return run_utf8_subprocess(
         runner,
         ["git", "-C", str(repo), *args],
-        timeout=GIT_TIMEOUT_SEC,
+        timeout=GIT_TIMEOUT_SEC if timeout is None else timeout,
+        env=env,
     )
 
 

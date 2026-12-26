@@ -20,8 +20,8 @@ if (-not (Test-Path $VenvPythonw)) {
 }
 
 Write-Host "Installing Python dependencies (dev venv)..."
-& $VenvPython -m pip install -r requirements.txt
-& $VenvPython -m pip install pystray Pillow
+& $VenvPython -m pip install -c requirements-lock.txt -r requirements.txt
+& $VenvPython -m pip install -c requirements-lock.txt pystray Pillow
 
 Write-Host "Verifying tray dependencies..."
 & $VenvPython -c "import pystray; from PIL import Image"
@@ -99,8 +99,8 @@ Write-Host "Creating portable venv in output..."
 $OutPython = Join-Path $Out ".venv\Scripts\python.exe"
 $OutPythonw = Join-Path $Out ".venv\Scripts\pythonw.exe"
 & $VenvPython -m venv (Join-Path $Out ".venv")
-& $OutPython -m pip install -r (Join-Path $Out "requirements.txt")
-& $OutPython -m pip install pystray Pillow
+& $OutPython -m pip install -c (Join-Path $Root "requirements-lock.txt") -r (Join-Path $Out "requirements.txt")
+& $OutPython -m pip install -c (Join-Path $Root "requirements-lock.txt") pystray Pillow
 & $OutPython -c "import pystray; from PIL import Image"
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Output venv: pystray/Pillow failed to import."

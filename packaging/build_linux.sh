@@ -26,8 +26,8 @@ else
 fi
 
 echo "Installing Python dependencies..."
-"${PYTHON}" -m pip install -r requirements.txt
-"${PYTHON}" -m pip install pyinstaller secretstorage jeepney
+"${PYTHON}" -m pip install -c requirements-lock.txt -r requirements.txt
+"${PYTHON}" -m pip install -c requirements-lock.txt pyinstaller secretstorage jeepney
 
 if ! command -v npm >/dev/null 2>&1; then
   echo "npm not found - install Node.js 22+ before building the frozen bundle" >&2

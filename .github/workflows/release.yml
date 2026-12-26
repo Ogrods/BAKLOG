@@ -141,7 +141,7 @@ jobs:
 
       # Gate: never publish a release from a commit whose tests do not pass.
       - name: Install Python deps
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -c requirements-lock.txt -e ".[dev]"
 
       - name: Run Python tests
         run: python -m pytest -q -m "not integration and not slow and not release_smoke"

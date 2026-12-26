@@ -53,13 +53,25 @@ Write-Host ""
 
 # --- Refresh base + create the worktree -----------------------------------
 Write-Host "--- Fetching origin ---" -ForegroundColor Cyan
-git fetch origin --prune 2>$null
+# Windows PowerShell 5.1 treats redirected native stderr as an error under Stop.
+$previousErrorAction = $ErrorActionPreference
+try {
+    $ErrorActionPreference = "Continue"
+    git fetch origin --prune 2>$null
+    $fetchFailed = $LASTEXITCODE -ne 0
+} finally {
+    $ErrorActionPreference = $previousErrorAction
+}
 
 # Local branches like main go stale when nobody checks them out; base on the
 # just-fetched remote ref instead, without tracking it (push -u sets upstream).
 $base = $From
 git rev-parse --verify --quiet "refs/remotes/origin/$From" *> $null
 if ($LASTEXITCODE -eq 0) { $base = "origin/$From" }
+
+if ($fetchFailed) {
+    Write-Warning "Could not fetch origin. Creating the worktree from local base '$base', which may be out of date."
+}
 
 Write-Host "--- Creating worktree (base $base) ---" -ForegroundColor Cyan
 git worktree add --no-track -b $Branch $WorktreePath $base

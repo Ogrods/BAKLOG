@@ -108,6 +108,70 @@ def test_changed_files_uses_remote_sha_and_skips_deletes(tmp_path: Path) -> None
     assert hook.changed_files(repo, lines) == ["auth/b.py", "js/a.js"]
 
 
+def test_deleted_and_renamed_files_run_remaining_related_tests(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    for rel in (
+        "auth/gone.py",
+        "auth/old_name.py",
+        "js/removed.js",
+        "js/widget.js",
+        "tests/test_deleted.py",
+    ):
+        _write(repo, rel)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "add files")
+    base = _git(repo, "rev-parse", "HEAD")
+
+    (repo / "auth/gone.py").unlink()
+    (repo / "js/removed.js").unlink()
+    (repo / "js/widget.js").unlink()
+    (repo / "tests/test_deleted.py").unlink()
+    (repo / "auth/old_name.py").rename(repo / "auth/new_name.py")
+    _write(repo, "tests/test_gone.py")
+    _write(repo, "tests/test_old_name.py")
+    _write(repo, "tests/test_new_name.py")
+    _write(repo, "tests/test_consumer.py", "from auth import gone\n")
+    _write(repo, "tests/removed.test.js")
+    _write(repo, "tests/consumer.test.js", "import '../js/widget.js';\n")
+    _write(repo, "tests/unrelated.test.js", "import '../js/other.js';\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "delete and rename")
+    head = _git(repo, "rev-parse", "HEAD")
+
+    files = hook.changed_files(repo, [f"refs/heads/main {head} refs/heads/main {base}"])
+    assert {"auth/gone.py", "auth/old_name.py", "js/removed.js", "js/widget.js", "tests/test_deleted.py"} <= set(files)
+
+    ruff, pytest_targets, vitest = hook.plan(files, repo)
+    assert "auth/gone.py" not in ruff
+    assert "tests/test_deleted.py" not in ruff
+    assert "tests/test_deleted.py" not in pytest_targets
+    assert {
+        "tests/test_gone.py",
+        "tests/test_old_name.py",
+        "tests/test_new_name.py",
+        "tests/test_consumer.py",
+    } <= set(pytest_targets)
+    assert "tests/removed.test.js" in vitest
+    assert "tests/consumer.test.js" in vitest
+    assert "js/removed.js" not in vitest
+
+def test_deleted_js_does_not_select_unrelated_tests(tmp_path: Path) -> None:
+    _write(tmp_path, "tests/removed.test.js")
+    _write(tmp_path, "tests/unrelated.test.js", "import '../js/other.js';\n")
+    assert hook.plan(["js/removed.js"], tmp_path) == ([], [], ["tests/removed.test.js"])
+
+
+def test_pre_push_hook_is_executable_in_git() -> None:
+    proc = subprocess.run(
+        ["git", "ls-files", "-s", "scripts/hooks/pre-push"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert proc.stdout.startswith("100755 "), proc.stdout
+
+
 def test_changed_files_preserves_non_ascii_paths_via_nul_delimiter(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
     base = _git(repo, "rev-parse", "HEAD")

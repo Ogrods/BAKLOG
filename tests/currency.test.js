@@ -4,6 +4,7 @@
 
 import { describe, expect, it, beforeEach } from 'vitest';
 import { state } from '../js/state.js';
+import { setAuthStatusSnapshot } from '../js/connections-status.js';
 import {
   countryToCurrency,
   normalizeCurrencyCode,
@@ -15,6 +16,7 @@ import {
 
 beforeEach(() => {
   state.libraryMeta = { itad: null };
+  setAuthStatusSnapshot([{ key: 'itad', status: 'connected' }]);
 });
 
 describe('countryToCurrency', () => {

@@ -4,6 +4,7 @@ marketing/
 docs/
 audit/
 admin/
+# Private-repo-owned: never copied from public checkouts; direct private edits are committed.
 tracker.html
 tracker-git.html
 favicon.svg

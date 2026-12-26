@@ -47,16 +47,28 @@ if (Test-Path $syncManifest) {
     }
 }
 
+function Test-PrivateTrackerPath([string]$Path) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    foreach ($name in @("tracker.html", "tracker-git.html")) {
+        if ($full -ieq [System.IO.Path]::GetFullPath((Join-Path $RepoRoot $name))) {
+            return $true
+        }
+    }
+    return $false
+}
+
 $needsSync = $false
 if (-not $lastSync) {
     $needsSync = $true
 } else {
     foreach ($rel in $paths) {
         $src = Join-Path $RepoRoot $rel
+        if (Test-PrivateTrackerPath $src) { continue }
         if (-not (Test-Path $src)) { continue }
         $item = Get-Item $src
         $newest = if ($item.PSIsContainer) {
             (Get-ChildItem $src -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { -not (Test-PrivateTrackerPath $_.FullName) } |
                 Sort-Object LastWriteTime -Descending |
                 Select-Object -First 1).LastWriteTime
         } else {
@@ -65,6 +77,67 @@ if (-not $lastSync) {
         if ($newest -and $newest -gt $lastSync) {
             $needsSync = $true
             break
+        }
+    }
+}
+
+# Direct edits to the canonical private trackers must also trigger a sync.
+if (-not $needsSync -and (Test-Path -LiteralPath (Join-Path $InternalRepo ".git"))) {
+    $trackerPaths = @()
+    foreach ($rel in $paths) {
+        if (Test-PrivateTrackerPath (Join-Path $RepoRoot $rel)) {
+            $trackerPaths += [System.IO.Path]::GetFileName([System.IO.Path]::GetFullPath((Join-Path $RepoRoot $rel)))
+        }
+    }
+    @(
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_COMMON_DIR",
+        "GIT_PREFIX", "GIT_SUPER_PREFIX"
+    ) | ForEach-Object {
+        if (Test-Path "Env:$_") { Remove-Item "Env:$_" }
+    }
+
+    function Invoke-HookGit([string[]]$GitArgs) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $out = & git -C $InternalRepo @GitArgs 2>&1
+            $code = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+        return [pscustomobject]@{
+            Code = $code
+            Text = (($out | ForEach-Object { "$_" }) -join "`n").Trim()
+        }
+    }
+
+    $unmerged = Invoke-HookGit @("ls-files", "--unmerged")
+    if ($unmerged.Code -ne 0) {
+        Write-Host "[pre-push] Could not inspect internal repo. Push aborted. $($unmerged.Text)" -ForegroundColor Red
+        exit 1
+    }
+    if ($unmerged.Text) { $needsSync = $true }
+
+    if (-not $needsSync -and $trackerPaths.Count -gt 0) {
+        $status = Invoke-HookGit (@("status", "--porcelain", "--") + $trackerPaths)
+        if ($status.Code -ne 0) {
+            Write-Host "[pre-push] Could not inspect private tracker changes. Push aborted. $($status.Text)" -ForegroundColor Red
+            exit 1
+        }
+        if ($status.Text) { $needsSync = $true }
+    }
+
+    # Retry tracker commits left unpushed by an earlier failed sync.
+    if (-not $needsSync -and $trackerPaths.Count -gt 0) {
+        $upstream = Invoke-HookGit @("rev-parse", "--verify", "--quiet", "@{upstream}")
+        if ($upstream.Code -eq 0) {
+            $pending = Invoke-HookGit (@("log", "-1", "--format=%H", "@{upstream}..HEAD", "--") + $trackerPaths)
+            if ($pending.Code -ne 0) {
+                Write-Host "[pre-push] Could not inspect unpushed tracker commits. Push aborted. $($pending.Text)" -ForegroundColor Red
+                exit 1
+            }
+            if ($pending.Text) { $needsSync = $true }
         }
     }
 }

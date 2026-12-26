@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
-from shared.claims_feed_publish import FEED_FALLBACK, FEED_WEB, STICKY_BRANCH, publish_public_feed
-from shared.claims_sync import ClaimsSyncError
+from shared.claims_feed_publish import FEED_FALLBACK, FEED_PATHS, FEED_WEB, STICKY_BRANCH, publish_public_feed
+from shared.claims_sync import (
+    FEED_PUSH_TIMEOUT_SEC,
+    FEED_WORKTREE_TIMEOUT_SEC,
+    GIT_TIMEOUT_SEC,
+    ClaimsSyncError,
+)
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 
@@ -193,3 +200,230 @@ def test_publish_soft_fails_auto_merge_after_push(public_clone) -> None:
     assert any(c[1:3] == ["pr", "merge"] and "--auto" in c for c in calls)
     files = _git(origin, "ls-tree", "-r", "--name-only", STICKY_BRANCH).splitlines()
     assert FEED_WEB.as_posix() in files
+
+
+def _change_feed(repo: Path) -> str:
+    _write_feed(repo, [{"id": "z", "title": "Z", "claim_url": "https://example.com/z"}])
+    return (repo / FEED_WEB).read_text(encoding="utf-8")
+
+
+def _git_args(cmd) -> list[str]:
+    if cmd and cmd[0] == "git" and len(cmd) > 3 and cmd[1] == "-C":
+        return list(cmd[3:])
+    return []
+
+
+def test_publish_uses_separate_timeouts_and_keeps_push_hooks(public_clone, monkeypatch) -> None:
+    repo, _origin = public_clone
+    _change_feed(repo)
+    monkeypatch.delenv("BAKLOG_SKIP_INTERNAL_SYNC", raising=False)
+    monkeypatch.delenv("BAKLOG_SKIP_PRE_PUSH_TESTS", raising=False)
+    base = _gh_recorder([])
+    seen: list[tuple[list[str], dict]] = []
+
+    def runner(cmd, **kwargs):
+        args = _git_args(cmd)
+        if args:
+            seen.append((args, kwargs))
+        return base(cmd, **kwargs)
+
+    result = publish_public_feed(repo, runner=runner)
+    assert result["pushed"] is True
+    assert FEED_PUSH_TIMEOUT_SEC > GIT_TIMEOUT_SEC
+    assert FEED_WORKTREE_TIMEOUT_SEC > GIT_TIMEOUT_SEC
+
+    pushes = [(args, kw) for args, kw in seen if args[0] == "push"]
+    assert len(pushes) == 1
+    args, kw = pushes[0]
+    assert kw["timeout"] == FEED_PUSH_TIMEOUT_SEC
+    assert "--no-verify" not in args and "-n" not in args
+    assert kw["env"]["BAKLOG_SKIP_INTERNAL_SYNC"] == "1"
+    assert "BAKLOG_SKIP_PRE_PUSH_TESTS" not in kw["env"]
+    assert "BAKLOG_SKIP_INTERNAL_SYNC" not in os.environ
+
+    worktree_calls = [
+        kw for args, kw in seen if args[0] == "worktree" or args[:2] == ["branch", "-D"]
+    ]
+    assert len(worktree_calls) == 3
+    assert all(kw["timeout"] == FEED_WORKTREE_TIMEOUT_SEC for kw in worktree_calls)
+    for args, other in seen:
+        if args[0] != "push":
+            assert "BAKLOG_SKIP_INTERNAL_SYNC" not in (other.get("env") or {})
+        if args[0] in ("fetch", "add", "commit"):
+            assert other["timeout"] == GIT_TIMEOUT_SEC
+
+
+@pytest.mark.parametrize("existing_pr", [False, True])
+def test_push_timeout_continues_when_remote_has_exact_commit(public_clone, existing_pr) -> None:
+    repo, origin = public_clone
+    saved = _change_feed(repo)
+    calls: list[list[str]] = []
+    base = _gh_recorder(calls)
+    local_heads: list[str] = []
+
+    def runner(cmd, **kwargs):
+        args = _git_args(cmd)
+        if args[:1] == ["push"]:
+            local_heads.append(_git(Path(cmd[2]), "rev-parse", "HEAD"))
+            base(cmd, **kwargs)
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        if existing_pr and cmd[:3] == ["gh", "pr", "list"]:
+            calls.append(cmd)
+            out = json.dumps({"number": 42, "url": "https://github.com/o/BAKLOG/pull/42"})
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        return base(cmd, **kwargs)
+
+    result = publish_public_feed(repo, runner=runner)
+    assert result["pushed"] is True
+    assert result["pr_url"].endswith("/pull/42")
+    assert _git(origin, "rev-parse", STICKY_BRANCH) == local_heads[0]
+    assert (repo / FEED_WEB).read_text(encoding="utf-8") == saved
+    action = ["pr", "edit"] if existing_pr else ["pr", "create"]
+    assert any(c[1:3] == action for c in calls)
+    assert len(_git(repo, "worktree", "list").splitlines()) == 1
+
+
+@pytest.mark.parametrize(
+    "remote_state",
+    ["missing", "different", "different_ref", "lookup_error", "lookup_timeout", "lookup_oserror"],
+)
+def test_push_timeout_raises_when_remote_commit_unconfirmed(public_clone, remote_state) -> None:
+    repo, origin = public_clone
+    saved = _change_feed(repo)
+    if remote_state == "different":
+        _git(origin, "update-ref", f"refs/heads/{STICKY_BRANCH}", "refs/heads/main")
+    calls: list[list[str]] = []
+    base = _gh_recorder(calls)
+    worktrees: list[Path] = []
+
+    def runner(cmd, **kwargs):
+        args = _git_args(cmd)
+        if args[:1] == ["push"]:
+            worktrees.append(Path(cmd[2]))
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        if args[:1] == ["ls-remote"]:
+            if remote_state == "lookup_error":
+                return subprocess.CompletedProcess(cmd, 128, "", "remote unavailable")
+            if remote_state == "lookup_timeout":
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+            if remote_state == "lookup_oserror":
+                raise OSError("git unavailable")
+            if remote_state == "different_ref":
+                local = _git(Path(cmd[2]), "rev-parse", "HEAD")
+                out = f"{local}\trefs/other/refs/heads/{STICKY_BRANCH}\n"
+                return subprocess.CompletedProcess(cmd, 0, out, "")
+        return base(cmd, **kwargs)
+
+    with pytest.raises(ClaimsSyncError) as exc:
+        publish_public_feed(repo, runner=runner)
+    message = str(exc.value)
+    assert "timed out" in message
+    assert "saved locally" in message
+    assert "retry Publish" in message
+    assert isinstance(exc.value.__cause__, subprocess.TimeoutExpired)
+    assert not any(c[1:3] in (["pr", "create"], ["pr", "edit"]) for c in calls)
+    assert (repo / FEED_WEB).read_text(encoding="utf-8") == saved
+    assert (repo / FEED_FALLBACK).read_text(encoding="utf-8") == saved
+    assert not worktrees[0].parent.exists()
+    assert len(_git(repo, "worktree", "list").splitlines()) == 1
+
+
+def test_rejected_push_does_not_open_pr(public_clone) -> None:
+    repo, _origin = public_clone
+    _change_feed(repo)
+    calls: list[list[str]] = []
+    base = _gh_recorder(calls)
+    lookups: list[list[str]] = []
+
+    def runner(cmd, **kwargs):
+        args = _git_args(cmd)
+        if args[:1] == ["push"]:
+            return subprocess.CompletedProcess(cmd, 1, "", "pre-push leak check failed")
+        if args[:1] == ["ls-remote"]:
+            lookups.append(cmd)
+        return base(cmd, **kwargs)
+
+    with pytest.raises(ClaimsSyncError, match="pre-push leak check failed"):
+        publish_public_feed(repo, runner=runner)
+    assert not lookups
+    assert not any(c[1:3] == ["pr", "create"] for c in calls)
+
+
+@pytest.mark.parametrize("push_fails", [True, False])
+@pytest.mark.parametrize("remove_outcome", ["timeout", "error"])
+def test_cleanup_timeouts_preserve_publish_outcome(public_clone, caplog, push_fails, remove_outcome) -> None:
+    repo, _origin = public_clone
+    _change_feed(repo)
+    base = _gh_recorder([])
+    cleanup_calls: list[list[str]] = []
+    worktrees: list[Path] = []
+
+    def runner(cmd, **kwargs):
+        args = _git_args(cmd)
+        if args[:1] == ["push"] and push_fails:
+            return subprocess.CompletedProcess(cmd, 1, "", "original push failure")
+        if args[:2] == ["worktree", "add"]:
+            worktrees.append(Path(args[3]))
+        if args[:2] in (["worktree", "remove"], ["worktree", "prune"]) or args[:2] == ["branch", "-D"]:
+            cleanup_calls.append(args)
+            if args[:2] == ["worktree", "remove"] and remove_outcome == "error":
+                return subprocess.CompletedProcess(cmd, 1, "", "remove failed")
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        return base(cmd, **kwargs)
+
+    if push_fails:
+        with pytest.raises(ClaimsSyncError, match="original push failure"):
+            publish_public_feed(repo, runner=runner)
+    else:
+        result = publish_public_feed(repo, runner=runner)
+        assert result["pushed"] is True
+        assert result["pr_url"].endswith("/pull/42")
+
+    assert [args[:2] for args in cleanup_calls] == [
+        ["worktree", "remove"],
+        ["worktree", "prune"],
+        ["branch", "-D"],
+    ]
+    assert not worktrees[0].parent.exists()
+    assert "Feed worktree cleanup" in caplog.text
+
+
+@pytest.mark.parametrize("push_fails", [True, False])
+def test_publish_same_size_feed_with_matching_timestamp_seconds(public_clone, push_fails) -> None:
+    repo, origin = public_clone
+    _change_feed(repo)
+    expected = {rel: (repo / rel).read_bytes() for rel in FEED_PATHS}
+    calls: list[list[str]] = []
+    base = _gh_recorder(calls)
+
+    def runner(cmd, **kwargs):
+        args = _git_args(cmd)
+        if args[:2] == ["checkout", "-B"]:
+            worktree = Path(cmd[2])
+            for rel in FEED_PATHS:
+                # Same byte length and whole-second mtime as the checked-out file.
+                checked_out = (worktree / rel).stat()
+                assert (repo / rel).stat().st_size == checked_out.st_size
+                ns = (checked_out.st_mtime_ns // 1_000_000_000) * 1_000_000_000
+                os.utime(repo / rel, ns=(ns, ns))
+            # Write the index in a later second so Git trusts its cached stat data.
+            time.sleep(1.05)
+        if args[:1] == ["push"] and push_fails:
+            return subprocess.CompletedProcess(cmd, 1, "", "original push failure")
+        return base(cmd, **kwargs)
+
+    if push_fails:
+        with pytest.raises(ClaimsSyncError, match="original push failure"):
+            publish_public_feed(repo, runner=runner)
+        assert not _git(origin, "branch", "--list", STICKY_BRANCH)
+        assert not any(c[1:3] in (["pr", "create"], ["pr", "edit"]) for c in calls)
+    else:
+        result = publish_public_feed(repo, runner=runner)
+        assert result["changed"] is True
+        assert result["pushed"] is True
+        for rel in FEED_PATHS:
+            published = _git(origin, "show", f"{STICKY_BRANCH}:{rel.as_posix()}")
+            assert json.loads(published) == json.loads(expected[rel])
+
+    for rel in FEED_PATHS:
+        assert (repo / rel).read_bytes() == expected[rel]

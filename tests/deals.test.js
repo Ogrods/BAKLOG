@@ -62,6 +62,7 @@ function resetState() {
 
 beforeEach(() => {
   resetState();
+  setAuthStatusSnapshot([{ key: 'itad', status: 'connected' }]);
 });
 
 describe('parsePriceLike', () => {

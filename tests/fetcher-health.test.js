@@ -32,6 +32,8 @@ import {
   syncReconnectFromAuthStatus,
   processAuthStatusTransitions,
   noteAuthCooldownStrike,
+  clearAuthCooldown,
+  authCooldownRemainingMs,
   authCooldownDurationMs,
   refreshChipAgesInPlace,
   ensureAgeTicker,
@@ -56,7 +58,7 @@ import {
   dismissStickyFailedState,
   resetAuthStatusTransitionsForTest,
 } from '../js/fetcher-health.js';
-import { lastRunFailedByKey } from '../js/fetcher-health-shared.js';
+import { lastRunFailedByKey, lastRunErrorByKey } from '../js/fetcher-health-shared.js';
 import { state } from '../js/state.js';
 
 const connMock = vi.hoisted(() => ({
@@ -67,10 +69,12 @@ const connMock = vi.hoisted(() => ({
 vi.mock('../js/connections.js', () => ({
   FETCHER_AUTH_PROVIDER: {
     gog: 'gog',
+    wishlistGog: 'gog',
     psn: 'psn',
     itad: 'itad',
     steam: 'steam',
     amazon: 'amazon',
+    xbox: 'xbox',
     wishlistXbox: 'xbox_wishlist',
   },
   isProviderConnected: vi.fn(() => false),
@@ -85,7 +89,7 @@ vi.mock('../js/connections.js', () => ({
 }));
 
 import { isProviderConnected, showReconnectBanner, reconnectProvider } from '../js/connections.js';
-import { handleGlobalStatusClick } from '../js/bind-events-fetcher.js';
+import { bindFetcherHealthEvents, handleGlobalStatusClick } from '../js/bind-events-fetcher.js';
 
 describe('isFetcherDisconnected', () => {
   beforeEach(() => {
@@ -150,6 +154,20 @@ describe('isFetcherDisconnected', () => {
     markReconnectRequired('gog');
     expect(isFetcherReconnectRequired('gog')).toBe(true);
     expect(connectionsNavigateProvider('gog')).toBe('gog');
+  });
+
+  it('sticky failure on a connected store does not route to Connections', () => {
+    connMock.statuses.steam = 'connected';
+    lastRunFailedByKey.set('steam', Date.now());
+    expect(connectionsNavigateProvider('steam')).toBe(null);
+    lastRunFailedByKey.delete('steam');
+  });
+
+  it('auth cooldown still routes to Connections', () => {
+    connMock.statuses.steam = 'connected';
+    noteAuthCooldownStrike('steam');
+    expect(connectionsNavigateProvider('steam')).toBe('steam');
+    clearAuthCooldown('steam');
   });
 
   it('itch not disconnected when itch_local is connected', () => {
@@ -1663,6 +1681,40 @@ describe('failed chip routes to Connections', () => {
     // Still visibly failed while the run-state flash lingers.
     expect(chip.classList.contains('fh-chip-failed')).toBe(true);
   });
+
+  it('connected sticky failure chip does not route to Connections and opens the log', async () => {
+    stubFetchers([{
+      key: 'steam',
+      label: 'Steam',
+      metaKey: 'steam',
+      group: 'library',
+      color: '#1b2838',
+      cmd: 'fetch_games.py',
+      available: true,
+    }]);
+    await fetcherRunner.probeApi(true);
+    connMock.statuses.steam = 'connected';
+    fetcherRunner.markRunFailedForTest('steam');
+    renderDashboardFetcherHealth();
+
+    const chip = document.querySelector('.fh-chip[data-fetcher-key="steam"]');
+    expect(chip).not.toBeNull();
+    expect(chip.getAttribute('data-fetcher-connect')).toBeNull();
+    expect(chip.getAttribute('title')).toMatch(/Click: Open the fetcher log/);
+
+    const { bindFetcherHealthEvents } = await import('../js/bind-events-fetcher.js');
+    bindFetcherHealthEvents();
+    const openSpy = vi.spyOn(fetcherRunner, 'openFetcherLog');
+    const runSpy = vi.spyOn(fetcherRunner, 'run').mockResolvedValue(false);
+    chip.click();
+    expect(openSpy).toHaveBeenCalledWith({ focusPanel: false });
+    expect(runSpy).not.toHaveBeenCalled();
+    expect(reconnectProvider).not.toHaveBeenCalled();
+    expect(fetcherRunner.isRunFailedForTest('steam')).toBe(true);
+    openSpy.mockRestore();
+    runSpy.mockRestore();
+    fetcherRunner.clearRunFailedForTest('steam');
+  });
 });
 
 describe('global failure nav', () => {
@@ -1783,7 +1835,8 @@ describe('global failure nav', () => {
     clearReconnectRequired('xbox_wishlist');
   });
 
-  it('pill click clears sticky failed even when already connected', () => {
+  it('pill click keeps sticky failed when already connected', () => {
+    const openSpy = vi.spyOn(fetcherRunner, 'openFetcherLog');
     processAuthStatusTransitions([{ key: 'xbox_wishlist', status: 'connected' }]);
     connMock.statuses.xbox_wishlist = 'connected';
     fetcherRunner.markRunFailedForTest('wishlistXbox');
@@ -1793,9 +1846,12 @@ describe('global failure nav', () => {
 
     handleGlobalStatusClick({ shiftKey: false });
 
-    expect(fetcherRunner.isRunFailedForTest('wishlistXbox')).toBe(false);
+    expect(reconnectProvider).not.toHaveBeenCalled();
+    expect(openSpy).toHaveBeenCalledWith({ focusPanel: false });
+    expect(fetcherRunner.isRunFailedForTest('wishlistXbox')).toBe(true);
     fetcherRunner.refreshGlobalIndicator();
-    expect(pill?.classList.contains('fh-global-status-failed')).toBe(false);
+    expect(pill?.classList.contains('fh-global-status-failed')).toBe(true);
+    openSpy.mockRestore();
   });
 
   it('shift+click pill opens log even when auth failure would route to Connections', async () => {
@@ -1819,6 +1875,7 @@ describe('global failure nav', () => {
 
     expect(openSpy).toHaveBeenCalledWith({ focusPanel: false });
     expect(reconnectProvider).not.toHaveBeenCalled();
+    expect(fetcherRunner.isRunFailedForTest('wishlistXbox')).toBe(true);
     openSpy.mockRestore();
     clearReconnectRequired('xbox_wishlist');
   });
@@ -1827,13 +1884,57 @@ describe('global failure nav', () => {
     const openSpy = vi.spyOn(fetcherRunner, 'openFetcherLog');
     fetcherRunner.markRunFailedForTest('hltb');
     fetcherRunner.refreshGlobalIndicator();
+    const pill = document.getElementById('fetcherGlobalStatus');
 
     handleGlobalStatusClick({ shiftKey: false });
 
     expect(reconnectProvider).not.toHaveBeenCalled();
     expect(openSpy).toHaveBeenCalledWith({ focusPanel: false });
-    expect(fetcherRunner.isRunFailedForTest('hltb')).toBe(false);
+    expect(fetcherRunner.isRunFailedForTest('hltb')).toBe(true);
+    fetcherRunner.refreshGlobalIndicator();
+    expect(pill?.classList.contains('fh-global-status-failed')).toBe(true);
     openSpy.mockRestore();
+  });
+
+  it('auth pill click clears only that fetcher when another non-auth fail remains', async () => {
+    stubFetchers([
+      {
+        key: 'steam',
+        label: 'Steam',
+        metaKey: 'steam',
+        group: 'library',
+        color: '#1b2838',
+        cmd: 'fetch_games.py',
+        available: true,
+      },
+      {
+        key: 'hltb',
+        label: 'HLTB',
+        metaKey: 'hltb',
+        group: 'enrich',
+        color: '#000',
+        cmd: 'enrich_hltb.py',
+        available: true,
+      },
+    ]);
+    await fetcherRunner.probeApi(true);
+    connMock.statuses.steam = 'expired';
+    markReconnectRequired('steam');
+    fetcherRunner.markRunFailedForTest('steam');
+    fetcherRunner.markRunFailedForTest('hltb');
+    lastRunFailedByKey.set('hltb', Date.now() + 5_000);
+    fetcherRunner.refreshGlobalIndicator();
+
+    handleGlobalStatusClick({ shiftKey: false });
+
+    expect(reconnectProvider).toHaveBeenCalledWith('steam', { autoStart: false });
+    expect(fetcherRunner.isRunFailedForTest('steam')).toBe(false);
+    expect(fetcherRunner.isRunFailedForTest('hltb')).toBe(true);
+    fetcherRunner.refreshGlobalIndicator();
+    const pill = document.getElementById('fetcherGlobalStatus');
+    expect(pill?.classList.contains('fh-global-status-failed')).toBe(true);
+    clearReconnectRequired('steam');
+    fetcherRunner.clearRunFailedForTest('hltb');
   });
 });
 
@@ -2546,5 +2647,246 @@ describe('tryPatchFetcherHealthDashboard', () => {
     expect(chip).toBe(slot.querySelector('[data-fetcher-key="steam"]'));
     expect(chip.classList.contains('fh-chip-stale')).toBe(true);
     expect(chip.querySelector('.fh-chip-age').textContent).toBe('2d');
+  });
+});
+
+
+describe('selected fetcher dismissal and failed chip retry', () => {
+  const keys = ['gog', 'wishlistGog', 'hltb', 'steam'];
+  let savedLibrary;
+
+  const chip = (key) => document.querySelector(`.fh-chip[data-fetcher-key="${key}"]`);
+  const click = (key, shiftKey = false) => {
+    chip(key).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey }));
+  };
+  const fail = (key, message = 'network error') => {
+    fetcherRunner.markRunFailedForTest(key, message);
+    fetcherRunner.clearFailedChipFlash([key]);
+  };
+  const cleanup = () => {
+    for (const key of keys) {
+      fetcherRunner.clearRunFailedForTest(key);
+      clearAuthCooldown(key);
+    }
+    for (const p of ['gog', 'gog_galaxy', 'steam']) clearReconnectRequired(p);
+  };
+
+  beforeEach(async () => {
+    cleanup();
+    connMock.loaded = true;
+    connMock.statuses = { gog: 'connected', gog_galaxy: 'disconnected', steam: 'connected' };
+    isProviderConnected.mockReturnValue(false);
+    reconnectProvider.mockClear();
+    savedLibrary = {
+      libraryMeta: state.libraryMeta,
+      allGames: state.allGames,
+      steamGames: state.steamGames,
+    };
+    const fetchers = keys.map(key => ({
+      key,
+      label: key,
+      metaKey: key,
+      group: key === 'hltb' ? 'enrich' : 'library',
+      color: '#000000',
+      cmd: `fetch_${key}.py`,
+      available: true,
+      supports_refresh: true,
+    }));
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('/api/runs')) {
+        return { ok: true, json: async () => ({ active: null, queue: [], history: [] }) };
+      }
+      if (u.includes('/api/fetchers')) {
+        return { ok: true, json: async () => ({ fetchers }) };
+      }
+      if (u.includes('manifest.json')) {
+        return { ok: true, json: async () => ({ fetchers: [] }) };
+      }
+      return { ok: false };
+    }));
+    document.body.innerHTML = `
+      <div id="dashboardFetcherHealth"></div>
+      <button type="button" id="fetcherGlobalStatus" class="fh-global-status fh-global-status-idle"></button>
+      <div id="fetcherRunLog"></div>`;
+    await fetcherRunner.probeApi(true);
+    bindFetcherHealthEvents();
+  });
+
+  afterEach(() => {
+    cleanup();
+    Object.assign(state, savedLibrary);
+    document.getElementById('hltbEstimateModal')?.remove();
+    vi.restoreAllMocks();
+    isProviderConnected.mockReturnValue(false);
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '';
+  });
+
+  it.each([
+    ['pill', 'connected'],
+    ['pill', 'expired'],
+    ['pill', 'disconnected'],
+    ['chip', 'connected'],
+    ['chip', 'expired'],
+    ['chip', 'disconnected'],
+  ])('%s auth jump with GOG %s dismisses only the selected fetcher', (surface, status) => {
+    fail('wishlistGog', 'network error');
+    fetcherRunner.markRunFailedForTest('gog', 'auth failed');
+    lastRunFailedByKey.set('gog', Date.now() + 5_000);
+    connMock.statuses.gog = status;
+    if (status !== 'disconnected') markReconnectRequired('gog');
+    noteAuthCooldownStrike('gog');
+    renderDashboardFetcherHealth();
+    fetcherRunner.refreshGlobalIndicator();
+
+    if (surface === 'pill') handleGlobalStatusClick({ shiftKey: false });
+    else click('gog');
+
+    expect(reconnectProvider).toHaveBeenCalledWith('gog', { autoStart: false });
+    expect(lastRunFailedByKey.has('gog')).toBe(false);
+    expect(lastRunErrorByKey.has('gog')).toBe(false);
+    expect(fetcherRunner.stateFor('gog')).toBe(null);
+    expect(authCooldownRemainingMs('gog')).toBe(0);
+    expect(chip('gog').classList.contains('fh-chip-failed')).toBe(false);
+
+    expect(lastRunFailedByKey.has('wishlistGog')).toBe(true);
+    expect(lastRunErrorByKey.get('wishlistGog')?.message).toBe('network error');
+    if (status === 'disconnected') {
+      expect(chip('wishlistGog').classList.contains('fh-chip-failed')).toBe(true);
+    } else {
+      // Reconnect styling takes precedence while the shared provider needs auth.
+      expect(chip('wishlistGog').classList.contains('fh-chip-reconnect')).toBe(true);
+    }
+    expect(document.getElementById('fetcherGlobalStatus').classList.contains('fh-global-status-failed')).toBe(true);
+  });
+
+  it.each(['pill', 'chip'])('%s auth jump preserves sibling cooldown and failed flash', (surface) => {
+    connMock.statuses.gog = 'connected';
+    fetcherRunner.markRunFailedForTest('wishlistGog');
+    fetcherRunner.markRunFailedForTest('gog');
+    lastRunFailedByKey.set('gog', Date.now() + 5_000);
+    noteAuthCooldownStrike('gog');
+    noteAuthCooldownStrike('wishlistGog');
+    renderDashboardFetcherHealth();
+    fetcherRunner.refreshGlobalIndicator();
+
+    if (surface === 'pill') handleGlobalStatusClick({ shiftKey: false });
+    else click('gog');
+
+    expect(lastRunFailedByKey.has('gog')).toBe(false);
+    expect(authCooldownRemainingMs('gog')).toBe(0);
+    expect(lastRunFailedByKey.has('wishlistGog')).toBe(true);
+    expect(authCooldownRemainingMs('wishlistGog')).toBeGreaterThan(0);
+    expect(fetcherRunner.stateFor('wishlistGog')).toBe('failed');
+  });
+
+  it('dismissing a selected fetcher takes precedence over its provider', () => {
+    fail('gog');
+    fail('wishlistGog');
+    dismissStickyFailedState({ fetcherKey: 'gog', provider: 'gog' });
+    expect(lastRunFailedByKey.has('gog')).toBe(false);
+    expect(lastRunFailedByKey.has('wishlistGog')).toBe(true);
+  });
+
+  it('keeps Retry failed for a non-auth sibling after the red pill auth jump', () => {
+    fail('gog', 'auth failed');
+    fail('wishlistGog', 'network error');
+    lastRunFailedByKey.set('gog', Date.now() + 5_000);
+    markReconnectRequired('gog');
+    renderDashboardFetcherHealth();
+    fetcherRunner.refreshGlobalIndicator();
+
+    handleGlobalStatusClick({ shiftKey: false });
+    // Once the provider is usable again, the preserved sibling can be retried.
+    clearReconnectRequired('gog');
+    renderDashboardFetcherHealth();
+    const retry = document.querySelector('.fh-run-failed');
+    expect(retry?.textContent).toBe('Retry failed (1)');
+    expect(retry?.disabled).toBe(false);
+  });
+
+  it.each(['steam', 'hltb'])('Shift+click force-refreshes only the failed %s chip', (key) => {
+    state.libraryMeta = {};
+    fail(key);
+    fail('wishlistGog');
+    renderDashboardFetcherHealth();
+    const openSpy = vi.spyOn(fetcherRunner, 'openFetcherLog');
+    const runSpy = vi.spyOn(fetcherRunner, 'run').mockResolvedValue(true);
+
+    expect(chip(key).getAttribute('title')).toMatch(/Click: Open the fetcher log/);
+    expect(chip(key).getAttribute('title')).toMatch(/Shift\+click: (?!not supported)/);
+    click(key);
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(runSpy).not.toHaveBeenCalled();
+    expect(lastRunFailedByKey.has(key)).toBe(true);
+
+    openSpy.mockClear();
+    click(key, true);
+    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect(runSpy).toHaveBeenCalledWith(key, { refresh: true });
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(lastRunFailedByKey.has('wishlistGog')).toBe(true);
+  });
+
+  it('Shift+click on a failed HLTB chip keeps the large-run confirmation', async () => {
+    state.allGames = Array.from({ length: 60 }, (_, i) => ({ id: String(i + 1), store: 'steam' }));
+    state.steamGames = state.allGames;
+    state.libraryMeta = {
+      hltb: Object.fromEntries(state.allGames.map(g => [`steam:${g.id}`, false])),
+    };
+    const { pendingForEnrich } = await import('../js/fetcher/source-meta.js');
+    expect(pendingForEnrich('hltb').noMatch).toBeGreaterThanOrEqual(50);
+    fail('hltb');
+    renderDashboardFetcherHealth();
+    const runSpy = vi.spyOn(fetcherRunner, 'run').mockResolvedValue(true);
+
+    click('hltb', true);
+    const modal = document.getElementById('hltbEstimateModal');
+    expect(modal).not.toBeNull();
+    expect(runSpy).not.toHaveBeenCalled();
+    modal.querySelector('.hltb-estimate-cancel').click();
+    await Promise.resolve();
+    expect(runSpy).not.toHaveBeenCalled();
+    expect(lastRunFailedByKey.has('hltb')).toBe(true);
+
+    click('hltb', true);
+    document.querySelector('#hltbEstimateModal .hltb-estimate-run').click();
+    await Promise.resolve();
+    expect(runSpy).toHaveBeenCalledWith('hltb', { refresh: true });
+  });
+
+  it('Shift+click keeps auth chips on Connections and disabled chips inactive', () => {
+    fail('gog');
+    markReconnectRequired('gog');
+    fail('steam');
+    renderDashboardFetcherHealth();
+    const runSpy = vi.spyOn(fetcherRunner, 'run').mockResolvedValue(true);
+    const openSpy = vi.spyOn(fetcherRunner, 'openFetcherLog');
+
+    click('gog', true);
+    expect(reconnectProvider).toHaveBeenCalledWith('gog', { autoStart: false });
+    chip('steam').disabled = true;
+    click('steam', true);
+    expect(runSpy).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it('Shift+click on the red pill opens the log without dismissing failures', () => {
+    fail('gog');
+    fail('wishlistGog');
+    markReconnectRequired('gog');
+    fetcherRunner.refreshGlobalIndicator();
+    const runSpy = vi.spyOn(fetcherRunner, 'run').mockResolvedValue(true);
+    const openSpy = vi.spyOn(fetcherRunner, 'openFetcherLog');
+
+    document.getElementById('fetcherGlobalStatus').dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }),
+    );
+    expect(openSpy).toHaveBeenCalledWith({ focusPanel: false });
+    expect(runSpy).not.toHaveBeenCalled();
+    expect(reconnectProvider).not.toHaveBeenCalled();
+    expect(lastRunFailedByKey.has('gog')).toBe(true);
+    expect(lastRunFailedByKey.has('wishlistGog')).toBe(true);
   });
 });

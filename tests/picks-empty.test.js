@@ -6,6 +6,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { state } from '../js/state.js';
 import { renderPicks, effectivePicksTab } from '../js/picks-ui.js';
 import { setAuthStatusSnapshot } from '../js/connections-status.js';
+import { formatMoney } from '../js/currency.js';
 
 function setupPicksDom() {
   document.body.innerHTML = `
@@ -117,11 +118,10 @@ describe('renderPicks empty library', () => {
     state.wishlistGames = [sale];
     renderPicks();
     const grid = document.getElementById('picksGrid');
-    expect(grid?.innerHTML).toContain('$12.00');
+    expect(grid?.querySelector('.text-slate-100')?.textContent).toBe(formatMoney(12, 'USD'));
     state.wishlistGames = [{ ...sale, price: '$10.00' }];
     renderPicks();
-    expect(grid?.innerHTML).toContain('$10.00');
-    expect(grid?.innerHTML).not.toContain('$12.00');
+    expect(grid?.querySelector('.text-slate-100')?.textContent).toBe(formatMoney(10, 'USD'));
   });
 
   it('keeps the wishlist deals tab when ITAD is off but a native sale exists', () => {

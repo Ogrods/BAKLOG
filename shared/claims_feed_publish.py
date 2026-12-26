@@ -10,6 +10,7 @@ would rebuild from scratch and race the sticky branch).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -20,6 +21,8 @@ from pathlib import Path
 from shared.claims_paths import resolve_approved_path, resolve_auto_decisions_path
 from shared.claims_sync import (
     DEFAULT_PUBLIC_REPO,
+    FEED_PUSH_TIMEOUT_SEC,
+    FEED_WORKTREE_TIMEOUT_SEC,
     GIT_TIMEOUT_SEC,
     PUBLIC_REPO_ENV,
     ClaimsSyncError,
@@ -36,6 +39,8 @@ STICKY_BRANCH = "chore/claims-feed-refresh"
 FEED_COMMIT_MSG = "Refresh free-claims feed"
 PR_TITLE = "Refresh free-claims feed"
 MANUAL_INPUT = Path("free-claims.input.json")
+
+LOG = logging.getLogger(__name__)
 
 
 def _public_repo_slug() -> str:
@@ -382,6 +387,60 @@ def _configure_worktree_identity(runner: Runner, worktree: Path) -> None:
         _check(_git(runner, worktree, "config", key, val), f"git config {key}")
 
 
+def _remote_has_local_commit(runner: Runner, worktree: Path) -> bool:
+    """Query origin directly; local remote-tracking refs may be out of date."""
+    ref = f"refs/heads/{STICKY_BRANCH}"
+    try:
+        local = _git(runner, worktree, "rev-parse", "--verify", "HEAD")
+        _check(local, "git rev-parse HEAD")
+        local_sha = (local.stdout or "").strip()
+        if not local_sha:
+            return False
+        remote = _git(runner, worktree, "ls-remote", "origin", ref)
+        _check(remote, "git ls-remote sticky branch")
+    except (ClaimsSyncError, subprocess.TimeoutExpired, OSError) as exc:
+        LOG.warning("Could not verify %s after push timeout: %s", STICKY_BRANCH, exc)
+        return False
+    for line in (remote.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1] == ref and parts[0] == local_sha:
+            return True
+    return False
+
+
+def _push_sticky_branch(runner: Runner, worktree: Path) -> None:
+    # This temporary worktree only publishes feed data. Skip unrelated internal
+    # doc sync while keeping the pre-push leak checks, trailer checks, and tests.
+    env = os.environ.copy()
+    env["BAKLOG_SKIP_INTERNAL_SYNC"] = "1"
+    try:
+        pushed = _git(
+            runner,
+            worktree,
+            "push",
+            "-u",
+            "origin",
+            f"HEAD:{STICKY_BRANCH}",
+            "--force",
+            timeout=FEED_PUSH_TIMEOUT_SEC,
+            env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        if _remote_has_local_commit(runner, worktree):
+            LOG.warning(
+                "Feed push timed out after %s seconds, but %s is at the local commit; continuing with the PR",
+                FEED_PUSH_TIMEOUT_SEC,
+                STICKY_BRANCH,
+            )
+            return
+        raise ClaimsSyncError(
+            f"Pushing the free-claims feed to {STICKY_BRANCH} timed out after "
+            f"{FEED_PUSH_TIMEOUT_SEC} seconds, and the remote branch could not be confirmed "
+            "to contain this commit. The feed was saved locally; retry Publish."
+        ) from exc
+    _check(pushed, "git push sticky branch")
+
+
 def publish_public_feed(
     repo_root: Path,
     *,
@@ -436,7 +495,16 @@ def publish_public_feed(
         worktree = wt_parent / "tree"
         # Detached worktree from origin/main so the maintainer worktree is untouched.
         _check(
-            _git(runner, root, "worktree", "add", "--detach", str(worktree), "origin/main"),
+            _git(
+                runner,
+                root,
+                "worktree",
+                "add",
+                "--detach",
+                str(worktree),
+                "origin/main",
+                timeout=FEED_WORKTREE_TIMEOUT_SEC,
+            ),
             "git worktree add",
         )
         _configure_worktree_identity(runner, worktree)
@@ -448,7 +516,10 @@ def publish_public_feed(
         for rel in FEED_PATHS:
             dest = worktree / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / rel, dest)
+            # Give the copied file a fresh mtime. Preserving the source mtime can
+            # make Git miss a same-size change when both files fall in the same
+            # second, causing Publish to return a false no-op.
+            shutil.copy(root / rel, dest)
 
         _check(
             _git(runner, worktree, "add", "--", *[p.as_posix() for p in FEED_PATHS]),
@@ -490,18 +561,7 @@ def publish_public_feed(
         pr_url = None
         pushed = False
         if push:
-            _check(
-                _git(
-                    runner,
-                    worktree,
-                    "push",
-                    "-u",
-                    "origin",
-                    f"HEAD:{STICKY_BRANCH}",
-                    "--force",
-                ),
-                "git push sticky branch",
-            )
+            _push_sticky_branch(runner, worktree)
             pushed = True
             pr_meta = _open_or_update_sticky_pr(
                 runner,
@@ -525,11 +585,26 @@ def publish_public_feed(
     finally:
         shutil.rmtree(before_dir, ignore_errors=True)
         if worktree is not None:
-            remove = _git(runner, root, "worktree", "remove", "--force", str(worktree))
-            if remove.returncode != 0:
-                # Best-effort: prune leftovers so the next Publish is not blocked.
-                _git(runner, root, "worktree", "prune")
-            parent = worktree.parent
-            shutil.rmtree(parent, ignore_errors=True)
-            # Drop the local sticky branch name created by checkout -B in the worktree.
-            _git(runner, root, "branch", "-D", STICKY_BRANCH)
+            _cleanup_worktree(runner, root, worktree)
+
+
+def _cleanup_worktree(runner: Runner, root: Path, worktree: Path) -> None:
+    """Best-effort cleanup that preserves the publish result or original error."""
+
+    def cleanup(*args: str) -> subprocess.CompletedProcess | None:
+        try:
+            return _git(runner, root, *args, timeout=FEED_WORKTREE_TIMEOUT_SEC)
+        except Exception as exc:
+            LOG.warning("Feed worktree cleanup (git %s) failed: %s", " ".join(args), exc)
+            return None
+
+    remove = cleanup("worktree", "remove", "--force", str(worktree))
+    try:
+        shutil.rmtree(worktree.parent, ignore_errors=True)
+    except Exception as exc:
+        LOG.warning("Could not remove temporary feed directory: %s", exc)
+    if remove is None or remove.returncode != 0:
+        # Best-effort: prune leftovers so the next Publish is not blocked.
+        cleanup("worktree", "prune")
+    # Drop the local sticky branch name created by checkout -B in the worktree.
+    cleanup("branch", "-D", STICKY_BRANCH)

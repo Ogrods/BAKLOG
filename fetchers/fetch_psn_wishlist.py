@@ -33,6 +33,7 @@ from fetchers._base import (
     catalog_file,
     configure_stdout,
     overlay_wishlist_prices,
+    refreshed_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -189,7 +190,7 @@ def main() -> int:
                     hltb = hltb_client.lookup(entry.name)
                 except Exception as exc:
                     print(f"  HLTB warning: {exc}")
-        rows.append(_build_row(entry, hltb))
+        rows.append(refreshed_wishlist_prices(_build_row(entry, hltb), cached))
 
     rows = carry_enrichment_from_catalog(rows, GAMES_WISHLIST_PSN_JSON)
     payload = {

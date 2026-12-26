@@ -119,6 +119,9 @@ class ItadClient:
 
     def prices_for_ids(self, game_ids: list[str]) -> dict[str, dict]:
         """Batch current prices. Returns game id -> best deal info."""
+        # Only an explicit empty deals list confirms that a game has no deal.
+        # Omitted entries and malformed responses retain previously stored data.
+        self.no_deal_ids: set[str] = set()
         if not game_ids:
             return {}
         out: dict[str, dict] = {}
@@ -134,6 +137,8 @@ class ItadClient:
             for entry in entries:
                 gid = entry.get("id")
                 deals = entry.get("deals") or []
+                if gid and isinstance(entry.get("deals"), list) and not entry["deals"]:
+                    self.no_deal_ids.add(gid)
                 if not gid or not deals:
                     continue
                 best = min(deals, key=lambda d: d.get("price", {}).get("amount", 999999))

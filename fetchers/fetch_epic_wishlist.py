@@ -46,7 +46,9 @@ from fetchers._base import (
     carry_enrichment_from_catalog,
     catalog_file,
     configure_stdout,
+    live_wishlist_price_usable,
     overlay_wishlist_prices,
+    preserve_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -548,6 +550,8 @@ def main() -> int:
         row = _build_row(el, hltb)
         if row is None:
             continue
+        if cached and not live_wishlist_price_usable(row):
+            row = preserve_wishlist_prices(row, cached)
         rows.append(row)
 
     rows = carry_enrichment_from_catalog(rows, GAMES_WISHLIST_EPIC_JSON)

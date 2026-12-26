@@ -80,6 +80,7 @@ WISHLIST_FX_FIELDS = (
     "price_native",
     "price_initial_native",
     "fx_converted",
+    "fx_price_parser",
 )
 
 
@@ -128,6 +129,29 @@ def overlay_wishlist_prices(cached: dict[str, Any], live: dict[str, Any] | None)
     for key in WISHLIST_FX_FIELDS:
         row.pop(key, None)
     return row
+
+
+def preserve_wishlist_prices(
+    fresh: dict[str, Any], cached: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Keep the previous price, including its FX snapshot, after a failed price lookup."""
+    if not cached or not live_wishlist_price_usable(cached):
+        return fresh
+    row = dict(fresh)
+    for key in (*WISHLIST_PRICE_FIELDS, *WISHLIST_FX_FIELDS):
+        if key in cached:
+            row[key] = cached[key]
+        else:
+            row.pop(key, None)
+    return row
+
+
+def refreshed_wishlist_prices(
+    fresh: dict[str, Any], cached: dict[str, Any] | None
+) -> dict[str, Any]:
+    if cached and not live_wishlist_price_usable(fresh):
+        return preserve_wishlist_prices(fresh, cached)
+    return fresh
 
 
 def apply_fx_before_wishlist_write(payload: dict[str, Any]) -> dict[str, Any]:

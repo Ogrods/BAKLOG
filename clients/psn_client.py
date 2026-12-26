@@ -298,10 +298,12 @@ def _wishlist_store_url(product_id: str) -> str:
     return f"https://store.playstation.com/en-us/product/{pid}"
 
 
-def _parse_usd_price(value: str | None) -> float | None:
-    if not value:
+def _parse_usd_price(value: str | int | float | None) -> float | None:
+    if value is None or value == "":
         return None
-    s = value.strip().replace("$", "").replace(",", "")
+    s = str(value).strip().replace("$", "").replace(",", "")
+    if s.lower() == "free":
+        return 0.0
     try:
         return float(s)
     except ValueError:
@@ -312,13 +314,20 @@ def _parse_wishlist_price(price_obj: dict | None) -> tuple[str | None, str | Non
     if not price_obj:
         return None, None, None
     base = _parse_usd_price(price_obj.get("basePrice"))
-    final = _parse_usd_price(price_obj.get("discountedPrice"))
-    price_str = price_obj.get("discountedPrice") or price_obj.get("basePrice")
+    discounted = price_obj.get("discountedPrice")
+    final = _parse_usd_price(discounted)
+    if discounted is not None and discounted != "":
+        price_str = discounted
+    else:
+        price_str = price_obj.get("basePrice")
     if price_obj.get("isFree"):
+        price_str = "Free"
+        final = 0.0
+    elif isinstance(discounted, (int, float)) and discounted == 0:
         price_str = "Free"
     price_initial_str = price_obj.get("basePrice")
     discount = None
-    if base and final and base > 0 and final < base:
+    if base is not None and final is not None and base > 0 and 0 <= final < base:
         discount = round(100 * (1 - final / base))
     return price_str, price_initial_str, discount
 

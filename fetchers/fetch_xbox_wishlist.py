@@ -52,6 +52,7 @@ from fetchers._base import (
     catalog_file,
     configure_stdout,
     overlay_wishlist_prices,
+    refreshed_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -279,8 +280,12 @@ def _pick_price(product: dict) -> tuple[str | None, str | None, int | None, str 
     def _scan(obj: Any) -> None:
         nonlocal list_price, msrp, currency
         if isinstance(obj, dict):
-            lp = obj.get("listPrice") or obj.get("ListPrice")
-            mp = obj.get("msrp") or obj.get("MSRP")
+            lp = obj.get("listPrice")
+            if lp is None or lp == "":
+                lp = obj.get("ListPrice")
+            mp = obj.get("msrp")
+            if mp is None or mp == "":
+                mp = obj.get("MSRP")
             cc = obj.get("currencyCode") or obj.get("CurrencyCode") or obj.get("currency")
             if isinstance(lp, (int, float)) and list_price is None:
                 list_price = float(lp)
@@ -551,7 +556,7 @@ def main() -> int:
                     hltb = hltb_client.lookup(item.title)
                 except Exception as exc:  # noqa: BLE001
                     print(f"  HLTB warning: {exc}", flush=True)
-        rows.append(_build_row(item, hltb))
+        rows.append(refreshed_wishlist_prices(_build_row(item, hltb), cached))
 
     rows = carry_enrichment_from_catalog(rows, GAMES_XBOX_WISHLIST_JSON)
     payload = {

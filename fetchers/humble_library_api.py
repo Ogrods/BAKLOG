@@ -466,19 +466,34 @@ def library_action_form_fields(
     request_id: str,
     prev_state: str = EMPTY_LIBRARY_ACTION_STATE,
 ) -> dict[str, str]:
-    """Form fields for ``POST /home/library`` filterUserLibrary."""
+    """Form fields for ``POST /home/library`` filterUserLibrary.
+
+    Matches the live UserLibraryList client: unprefixed names, ``limit=50``,
+    ``cursor=50*page``. Field ``0`` stays the empty useActionState blob;
+    chaining a prior payload now returns HTTP 500.
+    """
     return {
-        "_1_requestId": request_id,
-        "_1_query": "",
-        "_1_sort": "mostRecent",
-        "_1_cursor": str(cursor),
-        "_1_page": str(page),
-        "_1_limit": str(limit),
-        "_1_hideRevealed": "false",
-        "_1_hideExpired": "false",
-        "_1_dateExpires": "",
+        "requestId": request_id,
+        "query": "",
+        "sort": "mostRecent",
+        "cursor": str(cursor),
+        "page": str(page),
+        "limit": str(limit),
+        "hideRevealed": "false",
+        "hideExpired": "false",
+        "dateExpires": "",
         "0": prev_state,
     }
+
+
+def clip_library_action_body(text: str, limit: int = 240) -> str:
+    """Short, secret-scrubbed action body for error logs."""
+    blob = re.sub(r'"keyFormatted"\s*:\s*"[^"]*"', '"keyFormatted":"<redacted>"', text or "")
+    blob = re.sub(r'"userId"\s*:\s*"[^"]*"', '"userId":"<redacted>"', blob)
+    blob = " ".join(blob.split())
+    if len(blob) <= limit:
+        return blob
+    return blob[:limit] + "..."
 
 
 def library_action_headers(action_id: str) -> dict[str, str]:

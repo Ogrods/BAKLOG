@@ -63,6 +63,7 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 - Humble library sync gets past the first page again
 - Incomplete Humble library syncs keep existing games without marking them as missing from the last sync
+- Publishing the free-claims feed no longer skips some changes when the updated feed has the same file size
 - A failed store chip or red status pill opens the fetcher log unless the store needs reconnect or is not connected, in which case it still opens Connections. Opening the log leaves Retry failed available until a successful run
 - Opening Connections from a failed chip or the red status pill dismisses only that fetcher's failure, keeping other failures from the same store available for Retry failed
 - Shift+click a failed chip to force-refresh it or retry missed titles when that fetcher supports it

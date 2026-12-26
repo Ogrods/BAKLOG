@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -389,3 +390,256 @@ def test_sync_push_aborts_rebase_cleanly_on_real_tracker_conflict(
     assert not (internal_b / ".git" / "rebase-merge").exists()
     assert not (internal_b / ".git" / "rebase-apply").exists()
 
+
+
+@pytest.fixture
+def guard_repos(tmp_path: Path) -> dict[str, Path]:
+    remote = tmp_path / "baklog-internal-remote.git"
+    _init_bare_remote(remote)
+    public = tmp_path / "public"
+    internal = tmp_path / "internal"
+    _init_repo(public, origin="https://github.com/Ogrods/BAKLOG.git")
+    _init_repo(internal, origin=str(remote))
+    (public / "keep.txt").write_text("public\n", encoding="utf-8")
+    _git(public, "add", "-A")
+    _git(public, "commit", "-m", "public base")
+
+    (internal / "README.md").write_text("internal\n", encoding="utf-8")
+    (internal / "tracker.html").write_text("canonical tracker\n", encoding="utf-8")
+    (internal / "tracker-git.html").write_text("canonical git snapshot\n", encoding="utf-8")
+    (internal / "notes.txt").write_text("original notes\n", encoding="utf-8")
+    (internal / "draft.txt").write_text("base draft\n", encoding="utf-8")
+    _git(internal, "add", "-A")
+    _git(internal, "commit", "-m", "internal base")
+    _git(internal, "push", "-u", "origin", "main")
+
+    manifest = tmp_path / "manifest.txt"
+    manifest.write_text("notes.txt\ntracker.html\ntracker-git.html\ndocs/\n", encoding="utf-8")
+    return {
+        "public": public,
+        "internal": internal,
+        "remote": remote,
+        "manifest": manifest,
+    }
+
+
+def _sync_guard(repos: dict[str, Path], **kwargs) -> subprocess.CompletedProcess[str]:
+    return _run_sync(
+        repo_root=repos["public"],
+        internal=repos["internal"],
+        manifest=repos["manifest"],
+        **kwargs,
+    )
+
+
+def _snapshot(repo: Path) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(repo)): p.read_bytes()
+        for p in repo.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(repo).parts
+    }
+
+
+def _ok(proc: subprocess.CompletedProcess[str]) -> None:
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="PowerShell sync script")
+
+
+@windows_only
+@pytest.mark.parametrize("public_content", ["stale public copy\n", ""])
+def test_sync_preserves_private_trackers_and_pushes_direct_edits(
+    guard_repos: dict[str, Path], public_content: str
+) -> None:
+    public, internal, remote = (guard_repos[k] for k in ("public", "internal", "remote"))
+    for name in ("tracker.html", "tracker-git.html"):
+        (public / name).write_text(public_content, encoding="utf-8")
+    (public / "notes.txt").write_text("new notes\n", encoding="utf-8")
+
+    _ok(_sync_guard(guard_repos, push=True))
+    assert _git(remote, "show", "main:tracker.html") == "canonical tracker"
+    assert _git(remote, "show", "main:tracker-git.html") == "canonical git snapshot"
+    assert _git(remote, "show", "main:notes.txt") == "new notes"
+
+    (internal / "tracker.html").write_text("direct tracker edit\n", encoding="utf-8")
+    (internal / "tracker-git.html").write_text("direct snapshot edit\n", encoding="utf-8")
+    _ok(_sync_guard(guard_repos, push=True, message="tracker: direct edits"))
+    assert _git(remote, "show", "main:tracker.html") == "direct tracker edit"
+    assert _git(remote, "show", "main:tracker-git.html") == "direct snapshot edit"
+    assert _git(internal, "status", "--porcelain") == ""
+
+
+@windows_only
+def test_sync_does_not_create_private_trackers_from_public_copies(
+    guard_repos: dict[str, Path],
+) -> None:
+    public, internal = guard_repos["public"], guard_repos["internal"]
+    _git(internal, "rm", "tracker.html", "tracker-git.html")
+    _git(internal, "commit", "-m", "remove private trackers")
+    (public / "tracker.html").write_text("public tracker\n", encoding="utf-8")
+    (public / "tracker-git.html").write_text("", encoding="utf-8")
+    guard_repos["manifest"].write_text("./tracker.html\nTRACKER-GIT.html\n", encoding="utf-8")
+
+    _ok(_sync_guard(guard_repos))
+    assert not (internal / "tracker.html").exists()
+    assert not (internal / "tracker-git.html").exists()
+
+
+@windows_only
+@pytest.mark.parametrize(
+    ("location", "empty_path"),
+    [
+        ("public", "z-empty.txt"),
+        ("public", "docs/nested/.hidden.txt"),
+        ("internal", "tracker.html"),
+        ("internal", "tracker-git.html"),
+    ],
+)
+def test_sync_rejects_empty_files_before_any_copy(
+    guard_repos: dict[str, Path], location: str, empty_path: str
+) -> None:
+    public, internal, remote = (guard_repos[k] for k in ("public", "internal", "remote"))
+    (public / "notes.txt").write_text("changed notes\n", encoding="utf-8")
+    (public / "docs" / "nested").mkdir(parents=True)
+    (public / "docs" / "nested" / "a.txt").write_text("valid doc\n", encoding="utf-8")
+    empty = guard_repos[location] / empty_path
+    empty.parent.mkdir(parents=True, exist_ok=True)
+    empty.write_bytes(b"")
+    guard_repos["manifest"].write_text(
+        "notes.txt\ndocs/\nz-empty.txt\ntracker.html\ntracker-git.html\n",
+        encoding="utf-8",
+    )
+    before = _snapshot(internal)
+    head = _git(internal, "rev-parse", "HEAD")
+
+    proc = _sync_guard(guard_repos, push=True)
+    assert proc.returncode != 0
+    assert "empty file" in f"{proc.stdout}\n{proc.stderr}"
+    assert _snapshot(internal) == before
+    assert _git(internal, "rev-parse", "HEAD") == head
+    assert _git(remote, "rev-parse", "main") == head
+
+
+@windows_only
+def test_sync_allows_empty_directories(guard_repos: dict[str, Path]) -> None:
+    public, internal = guard_repos["public"], guard_repos["internal"]
+    (public / "docs" / "empty-directory").mkdir(parents=True)
+    (public / "docs" / "valid.txt").write_text("valid doc\n", encoding="utf-8")
+    (public / "notes.txt").write_text("changed notes\n", encoding="utf-8")
+    _ok(_sync_guard(guard_repos))
+    assert (internal / "notes.txt").read_text(encoding="utf-8") == "changed notes\n"
+
+
+@windows_only
+@pytest.mark.parametrize("manifest_conflict", [False, True])
+def test_sync_stops_before_push_on_autostash_conflict(
+    guard_repos: dict[str, Path], tmp_path: Path, manifest_conflict: bool
+) -> None:
+    public, internal, remote = (guard_repos[k] for k in ("public", "internal", "remote"))
+    (internal / "SYNC-MANIFEST.txt").write_text("base sync metadata\n", encoding="utf-8")
+    _git(internal, "add", "SYNC-MANIFEST.txt")
+    _git(internal, "commit", "-m", "seed sync metadata")
+    _git(internal, "push", "origin", "main")
+
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-b", "main", str(remote), str(other))
+    _git(other, "config", "user.email", "baklog-test@example.com")
+    _git(other, "config", "user.name", "baklog-test")
+    (other / "draft.txt").write_text("remote draft\n", encoding="utf-8")
+    if manifest_conflict:
+        (other / "SYNC-MANIFEST.txt").write_text("remote sync metadata\n", encoding="utf-8")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-m", "remote change")
+    _git(other, "push", "origin", "main")
+    remote_head = _git(remote, "rev-parse", "main")
+
+    (internal / "draft.txt").write_text("local uncommitted draft\n", encoding="utf-8")
+    (public / "notes.txt").write_text("local notes\n", encoding="utf-8")
+
+    proc = _sync_guard(guard_repos, push=True)
+    assert proc.returncode != 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+    assert "unresolved conflicts" in f"{proc.stdout}\n{proc.stderr}"
+    assert _git(remote, "rev-parse", "main") == remote_head
+    assert "draft.txt" in _git(internal, "ls-files", "--unmerged")
+    assert "autostash" in _git(internal, "stash", "list")
+
+    # A later run must not copy over or stage the unresolved conflict.
+    before = _snapshot(internal)
+    (public / "notes.txt").write_text("another local change\n", encoding="utf-8")
+    retry = _sync_guard(guard_repos, push=True)
+    assert retry.returncode != 0
+    assert "unresolved conflicts" in f"{retry.stdout}\n{retry.stderr}"
+    assert _snapshot(internal) == before
+    assert _git(remote, "rev-parse", "main") == remote_head
+
+
+def _run_hook(repos: dict[str, Path]) -> subprocess.CompletedProcess[str]:
+    public = repos["public"]
+    scripts = public / "scripts"
+    (scripts / "hooks").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SYNC_PS1, scripts / "sync-internal-repo.ps1")
+    shutil.copyfile(HOOK_PS1, scripts / "hooks" / "pre-push-internal.ps1")
+    shutil.copyfile(repos["manifest"], scripts / "internal-manifest.txt")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.pop("BAKLOG_SKIP_INTERNAL_SYNC", None)
+    env["GIT_DIR"] = str(public / ".git")
+    return subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(scripts / "hooks" / "pre-push-internal.ps1"),
+            "-InternalRepo",
+            str(repos["internal"]),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=public,
+    )
+
+
+@windows_only
+def test_pre_push_ignores_public_trackers_and_syncs_private_edits(
+    guard_repos: dict[str, Path],
+) -> None:
+    public, internal, remote = (guard_repos[k] for k in ("public", "internal", "remote"))
+    _ok(_sync_guard(guard_repos, push=True))
+    public_head = _git(public, "rev-parse", "HEAD")
+
+    # Make the recorded sync older than any subsequent file writes.
+    sync_manifest = internal / "SYNC-MANIFEST.txt"
+    sync_manifest.write_text("Synced:   2020-01-01T00:00:00\n", encoding="utf-8")
+    _git(internal, "add", "SYNC-MANIFEST.txt")
+    _git(internal, "commit", "-m", "age sync metadata")
+    _git(internal, "push", "origin", "main")
+    initial = _git(remote, "rev-parse", "main")
+
+    (public / "tracker.html").write_text("", encoding="utf-8")
+    (public / "tracker-git.html").write_text("stale snapshot\n", encoding="utf-8")
+    skipped = _run_hook(guard_repos)
+    _ok(skipped)
+    assert "unchanged since last sync" in skipped.stdout
+    assert _git(remote, "rev-parse", "main") == initial
+
+    (internal / "tracker.html").write_text("private edit via hook\n", encoding="utf-8")
+    _ok(_run_hook(guard_repos))
+    assert _git(remote, "show", "main:tracker.html") == "private edit via hook"
+
+    (internal / "tracker-git.html").write_text("committed private snapshot\n", encoding="utf-8")
+    _git(internal, "add", "tracker-git.html")
+    _git(internal, "commit", "-m", "private snapshot")
+    _ok(_run_hook(guard_repos))
+    assert _git(remote, "show", "main:tracker-git.html") == "committed private snapshot"
+
+    (public / "notes.txt").write_bytes(b"")
+    before = _git(remote, "rev-parse", "main")
+    failed = _run_hook(guard_repos)
+    assert failed.returncode != 0
+    assert "empty file" in f"{failed.stdout}\n{failed.stderr}"
+    assert _git(remote, "rev-parse", "main") == before
+    assert _git(public, "rev-parse", "HEAD") == public_head

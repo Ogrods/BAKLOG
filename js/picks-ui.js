@@ -1,4 +1,5 @@
 import { state } from './state.js';
+import { displayCurrency, formatMoney } from './currency.js';
 import { escapeHtml, escapeAttr } from './dom-util.js';
 import {
   gameKey,
@@ -19,6 +20,7 @@ import { safeCoverAttrUrl } from './covers.js';
 import { storeLogoHtml } from './store-logos.js';
 import {
   getDealInfo,
+  dealRenderSignature,
   dealScore,
   dealDroppedBadgeHtml,
   isOwnedByTitle,
@@ -62,12 +64,22 @@ export function pickCardHtml(g, opts = {}) {
     </div>`;
 }
 
+function dealCardRenderSig(g) {
+  return dealRenderSignature(g);
+}
+
 export function dealCardHtml(g) {
   const key = gameKey(g);
   const headerFallback = coverFallbackFor(g);
   const cover = libraryCoverFor(g);
   const d = getDealInfo(g);
-  const priceLabel = d && d.price != null ? `$${d.price.toFixed(2)}` : " - ";
+  const priceLabel = !d
+    ? " - "
+    : d.price != null
+      ? formatMoney(d.price, d.currency || displayCurrency())
+      : d.originalPrice != null
+        ? formatMoney(d.originalPrice, d.originalCurrency)
+        : " - ";
   const cutValue = effectiveDiscountPercent(g);
   const cutLabel = cutValue ? `-${cutValue}%` : "";
   const cutClass = cutValue >= 75
@@ -83,8 +95,9 @@ export function dealCardHtml(g) {
   const ownedTxt = isOwnedByTitle(g.name) ? '<span class="text-amber-400/80 shrink-0">own</span>' : "";
   const shop = d && d.shop ? d.shop : "";
   const wishlistTarget = g.wishlist_store || g.store_target || (g.manual ? "manual" : "steam");
+  const dealSig = dealCardRenderSig(g);
   return `
-    <div class="pick-card relative rounded p-2 cursor-pointer" data-game-key="${escapeAttr(key)}" data-pick-context="wishlist" title="${escapeAttr(g.name)}${cutLabel ? ` · ${cutLabel}` : ""}${shop ? ` @ ${shop}` : ""}">
+    <div class="pick-card relative rounded p-2 cursor-pointer" data-game-key="${escapeAttr(key)}" data-deal-sig="${escapeAttr(dealSig)}" data-pick-context="wishlist" title="${escapeAttr(g.name)}${cutLabel ? ` · ${cutLabel}` : ""}${shop ? ` @ ${shop}` : ""}">
       <span class="pick-store" title="Wishlist · ${wishlistTarget.toUpperCase()}">${storeLogoHtml(wishlistTarget, { size: 'sm' })}</span>
       <div class="cover-wrap w-full block${window.coverLandscapeAttr(cover)}">
         <img class="pick-cover${window.coverLandscapeAttr(cover)}" src="${safeCoverAttrUrl(cover)}" data-fallback="${escapeAttr(headerFallback)}" data-name="${escapeAttr(g.name)}" alt="" loading="lazy" onload="window.markLandscape(this)" onerror="window.coverFallback(this)" />
@@ -277,7 +290,10 @@ export function renderPicks() {
     if (sameRenderer && !sponsorSlot && hasSponsorNode && existingKeys.length === limit - 1) {
       const expectedKeys = data.slice(0, limit - 1).map(g => gameKey(g));
       const keysMatch = expectedKeys.every((k, i) => existingKeys[i] === k);
-      if (keysMatch && data.length >= limit) {
+      const dealsMatch = rendererTag !== "deal" || existingCards.every(
+        (card, i) => (card.dataset.dealSig || "") === dealCardRenderSig(data[i]),
+      );
+      if (keysMatch && dealsMatch && data.length >= limit) {
         picksGrid.querySelector(".sponsored-pick-card")?.remove();
         picksGrid.insertAdjacentHTML("beforeend", renderCardForGrid(data[limit - 1]));
         document.getElementById("pickMeta").textContent = `${limit} of ${data.length}`;
@@ -290,6 +306,10 @@ export function renderPicks() {
       const overlap = Math.min(existingKeys.length, newKeys.length);
       for (let i = 0; i < overlap; i++) {
         if (existingKeys[i] !== newKeys[i]) { canIncremental = false; break; }
+        if (rendererTag === "deal" && (existingCards[i].dataset.dealSig || "") !== dealCardRenderSig(slice[i])) {
+          canIncremental = false;
+          break;
+        }
       }
     }
     if (canIncremental) {

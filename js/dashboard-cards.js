@@ -455,7 +455,11 @@ export function buildWishlistStatsHtml(slot = 'wishlist') {
 }
 
 export function renderDashboardWishlistStats() {
-  if (!isWishlistDealSurfacesAvailable()) return;
+  const available = isWishlistDealSurfacesAvailable();
+  // Boot can hide this target before wishlist prices land. Auth-status sync
+  // does not rerun after that merge, so visibility has to follow the catalog.
+  document.getElementById("dashboardWishlistStats")?.classList.toggle("hidden", !available);
+  if (!available) return;
   // Re-used by both the dashboard mega-grid and the standalone wishlist deal
   // radar shown above the table on the Wishlist view. The three organic deal
   // cards share one builder; only the 4th ad slot varies per target.

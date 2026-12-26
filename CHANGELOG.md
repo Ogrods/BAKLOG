@@ -61,14 +61,6 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
-- Saving library changes times out if the server stops responding, and an empty save no longer erases existing notes
-- Undoing a removal during a library refresh keeps the restored game
-- Steam match changes and resets are retried after a failed save, and resets from another browser are kept
-- Hidden-game changes made in another browser stay in effect after restarting
-- Refresh waits for browser-only data to be uploaded and does not start after cancellation or during a profile switch
-- Clearing and restoring many games at once is faster
-- Free game claims recognize owned Steam games when another store's copy is displayed
-- EA refreshes no longer stall while library changes are saved, and disconnecting EA does not cancel a refresh started after reconnecting
 - Clearing and restoring games during a library refresh keeps your changes, including for GOG, Amazon, and itch.io
 - Hiding or clearing a game now shows another owned copy from a different store, and bulk Clear includes missing duplicate copies
 - Undo only reverses the removals or restores from that action
@@ -125,6 +117,14 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Full wishlist refreshes keep the previous price when an individual price request fails
 - ITAD removes ended deals and saved prices in a different currency
 - Deal alerts notify once per game across ITAD and store prices, and skip ended sales or games removed from the wishlist
+- Saving library changes can be retried if the server stops responding, and an empty save no longer erases existing notes
+- Undoing a removal during a library refresh keeps the restored game
+- Steam match changes and resets are retried after a failed save, and resets from another browser are kept
+- Hidden-game changes made in another browser stay in effect after restarting
+- Refresh waits for browser-only data to be uploaded and does not start after cancellation or during a profile switch
+- Clearing and restoring many games at once is faster
+- Free game claims recognize owned Steam games when another store's copy is displayed
+- EA refreshes no longer stall while library changes are saved, and disconnecting EA does not cancel a refresh started after reconnecting
 
 ## [0.9.36] - 2026-12-01
 

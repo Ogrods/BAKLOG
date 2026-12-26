@@ -1,6 +1,7 @@
 """Steam store batch appdetails client tests."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,7 +34,15 @@ def test_get_app_details_batch_fetches_each_appid(
 
 
 def test_get_app_details_batch_uses_cache(steam_client: SteamClient) -> None:
-    steam_client._write_cache("appdetails", "7", {"success": True, "data": {"name": "Cached"}})
+    steam_client._write_cache(
+        "appdetails",
+        "7",
+        {
+            "success": True,
+            "fetched_at": datetime.now(UTC).isoformat(),
+            "data": {"name": "Cached"},
+        },
+    )
     with patch.object(steam_client, "get_app_details") as mock_get:
         out = steam_client.get_app_details_batch([7])
     mock_get.assert_not_called()

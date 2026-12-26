@@ -3,6 +3,7 @@
  */
 
 import {
+  state,
   ITCH_NON_GAME_CLASSIFICATIONS,
   isCleanupCandidateFromParts,
 } from './state.js';
@@ -12,6 +13,7 @@ import {
 import { gameMatchesGenreFilters } from './genres.js';
 import { isItadDealsAvailable, visibleItchGames } from './connections-status.js';
 import { mcOffsetFor, scoreInfo, scoreValue } from './score.js';
+import { countryToCurrency, displayCurrency as currentDisplayCurrency } from './currency.js';
 
 const HLTB_BUCKETS_QUERY = [
   { minExclusive: null, maxInclusive: 2 },
@@ -178,6 +180,7 @@ function matchesReleaseYearFilter(g, filterVal) {
 function parsePriceLike(v) {
   if (v == null) return null;
   if (typeof v === 'number') return v;
+  if (/^\s*free\s*$/i.test(String(v))) return 0;
   // Mirror deals.parsePriceLike: drop grouping commas so ¥9,000 compares as 9000.
   const normalized = String(v).replace(/,(?=\d{3}(?:\D|$))/g, '');
   const m = normalized.match(/-?\d+(?:\.\d+)?/);
@@ -235,17 +238,34 @@ export function itadDiscountPercent(itadByKey, g) {
   return Number(itad.cut) || 0;
 }
 
+/** Display-only amounts when the store currency could not be converted. */
+export function originalCurrencyPrice(g, price, displayCcy) {
+  if (!g || price != null) return null;
+  const cur = normalizeRowCurrency(g.currency);
+  const disp = normalizeRowCurrency(displayCcy);
+  if (!cur || !disp || cur === disp) return null;
+  const original = parsePriceLike(g.price);
+  if (original == null || !Number.isFinite(original)) return null;
+  return {
+    originalPrice: original,
+    originalRegular: parsePriceLike(g.price_initial),
+    originalCurrency: cur,
+  };
+}
+
 export function getNativeDealInfo(g, displayCcy) {
   if (!g) return null;
   const price = comparableStorePrice(g, displayCcy);
   const cut = nativeDiscountPercent(g);
   const hasPrice = g.price != null && String(g.price).trim() !== '';
   if (price == null && !cut && !hasPrice && g.discount_percent == null) return null;
-  return { price, cut, isHistoricalLow: false };
+  return { price, cut, isHistoricalLow: false, ...originalCurrencyPrice(g, price, displayCcy) };
 }
 
 export function isWishlistOnSale(itadByKey, g) {
-  return nativeDiscountPercent(g) > 0 || itadDiscountPercent(itadByKey, g) > 0;
+  if (nativeDiscountPercent(g) > 0 || itadDiscountPercent(itadByKey, g) > 0) return true;
+  return visibleCrossStoreOffers(g).some(o =>
+    nativeDiscountPercent(o) > 0 || itadDiscountPercent(itadByKey, o) > 0);
 }
 
 function cheaperDealPrice(a, b) {
@@ -256,48 +276,149 @@ function cheaperDealPrice(a, b) {
   return Math.min(left, right);
 }
 
-function nativeSaleUsable(native) {
-  return !!(native && (native.price != null || native.cut));
+export function nativeSaleUsable(native) {
+  return !!(native && (native.price != null || native.cut || native.originalPrice != null));
+}
+
+function finiteAmount(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Shared by display and worker queries. First candidate wins exact ties. */
+export function selectBestDeal(candidates, displayCcy) {
+  const list = candidates.filter(Boolean);
+  if (!list.length) return null;
+  const sales = list.filter(d => Number(d.cut) > 0);
+  const pool = sales.length ? sales : list;
+  let best = pool[0];
+  for (let i = 1; i < pool.length; i++) {
+    if (dealBeats(pool[i], best, displayCcy)) best = pool[i];
+  }
+  return best;
+}
+
+function dealBeats(a, b, displayCcy) {
+  const aCur = normalizeRowCurrency(a.currency || displayCcy);
+  const bCur = normalizeRowCurrency(b.currency || displayCcy);
+  const aPrice = finiteAmount(a.price);
+  const bPrice = finiteAmount(b.price);
+  const aCut = Number(a.cut) || 0;
+  const bCut = Number(b.cut) || 0;
+
+  if (aPrice != null && bPrice != null && (!aCur || !bCur || aCur === bCur)) {
+    if (aPrice !== bPrice) return aPrice < bPrice;
+    return aCut > bCut;
+  }
+  // Prefer a price in the display currency over an unconverted one.
+  const disp = normalizeRowCurrency(displayCcy);
+  const aComparable = aPrice != null && (!aCur || !disp || aCur === disp);
+  const bComparable = bPrice != null && (!bCur || !disp || bCur === disp);
+  if (aComparable !== bComparable) return aComparable;
+
+  const aOriginal = finiteAmount(a.originalPrice);
+  const bOriginal = finiteAmount(b.originalPrice);
+  if (aOriginal != null && bOriginal != null && a.originalCurrency === b.originalCurrency) {
+    if (aOriginal !== bOriginal) return aOriginal < bOriginal;
+  }
+  return aCut > bCut;
+}
+
+/** Historical-low flags for a native price, based on the price actually displayed. */
+export function qualifiedHistoricalLows(native, itad, displayCcy) {
+  const none = { isHistoricalLow: false, isHistoricalLowYear: false, lowKind: null };
+  if (!native || !itad) return none;
+  const price = finiteAmount(native.price);
+  if (price == null) return none;
+  const nativeCur = normalizeRowCurrency(native.currency || displayCcy);
+  const itadCur = normalizeRowCurrency(itad.currency || displayCcy);
+  if (nativeCur && itadCur && nativeCur !== itadCur) return none;
+
+  const allLow = finiteAmount(itad.historyLowAll);
+  const yearLow = finiteAmount(itad.historyLowYear);
+  const itadPrice = finiteAmount(itad.price);
+  const notAboveItad = itadPrice != null && price <= itadPrice + 0.009;
+
+  const itadAll = itad.lowKind === 'all' || (itad.isHistoricalLow && !itad.isHistoricalLowYear);
+  const isAll = allLow != null ? price <= allLow + 0.01 : !!(itadAll && notAboveItad);
+  const isYear = !isAll && (yearLow != null
+    ? price <= yearLow + 0.01
+    : !!(itad.isHistoricalLowYear && notAboveItad));
+  return {
+    isHistoricalLow: isAll || isYear,
+    isHistoricalLowYear: isYear,
+    lowKind: isAll ? 'all' : isYear ? 'year' : null,
+  };
+}
+
+let _ignoreCrossStoreOffers = false;
+
+function crossStoreOffers(g) {
+  if (_ignoreCrossStoreOffers || !g?._crossStoreOffers) return [];
+  return g._crossStoreOffers;
+}
+
+let _queryPersonal = null;
+
+export function visibleCrossStoreOffers(g) {
+  const offers = crossStoreOffers(g);
+  if (!offers.length) return offers;
+  if (!_queryPersonal && state.activeView === 'wishlist' && state.prefs?.wishlistStoreFilter) return [];
+  const personal = _queryPersonal || state.personal || {};
+  return offers.filter(o => !getPersonalRecord(personal, o).hidden);
 }
 
 export function getDealInfo(itadByKey, g, displayCcy) {
   const itad = getItadForGame(itadByKey, g);
-  const itadDeal = itad && itad.price != null
+  const toItadDeal = (entry) => entry && entry.price != null
     ? {
-        price: itad.price,
-        cut: itad.cut || 0,
+        source: 'itad',
+        price: entry.price,
+        currency: entry.currency || undefined,
+        cut: entry.cut || 0,
         // Mirror deals.js getDealInfo: a 1-year low counts as a historical low for
         // the wishlist "historical low only" filter and sort, so the worker/table
         // path agrees with the dashboard steals card.
-        isHistoricalLow: !!itad.is_historical_low || !!itad.is_historical_low_year,
+        isHistoricalLow: !!entry.is_historical_low || !!entry.is_historical_low_year,
+        isHistoricalLowYear: !!entry.is_historical_low_year,
+        lowKind: entry.is_historical_low ? 'all' : entry.is_historical_low_year ? 'year' : null,
+        historyLowAll: entry.history_low_all ?? null,
+        historyLowYear: entry.history_low_year ?? null,
       }
     : null;
+  const itadDeal = toItadDeal(itad);
   const native = getNativeDealInfo(g, displayCcy);
   const nativeOk = nativeSaleUsable(native);
-  if (itadDeal && nativeOk) {
-    const nativeCut = native.cut || 0;
-    const itadCut = itadDeal.cut || 0;
-    const nativeWins = nativeCut > itadCut
-      || (nativeCut === itadCut && native.price != null && itadDeal.price != null && native.price < itadDeal.price);
-    if (nativeWins) {
-      return {
-        price: native.price,
-        cut: nativeCut,
-        isHistoricalLow: itadDeal.isHistoricalLow,
-      };
-    }
-    return itadDeal;
+  const candidates = [itadDeal, nativeOk ? native : null];
+  for (const offer of visibleCrossStoreOffers(g)) {
+    const other = getNativeDealInfo(offer, displayCcy);
+    if (nativeSaleUsable(other) && other.cut > 0) candidates.push(other);
+    const otherItad = toItadDeal(getItadForGame(itadByKey, offer));
+    if (otherItad && otherItad.cut > 0) candidates.push(otherItad);
   }
-  if (itadDeal) return itadDeal;
-  if (!nativeOk) return null;
-  return native;
+  const best = selectBestDeal(candidates, displayCcy);
+  if (!best) return null;
+  if (best.source === 'itad') return best;
+  const history = itadDeal || candidates.find(d => d?.source === 'itad') || null;
+  if (!history) return best;
+  return { ...best, ...qualifiedHistoricalLows(best, history, displayCcy) };
 }
 
 export function wishlistFilterPrice(itadByKey, g, displayCcy) {
   if (isWishlistRow(g)) {
     const native = comparableStorePrice(g, displayCcy);
     const itad = getItadForGame(itadByKey, g);
-    const cheapest = cheaperDealPrice(native, itad?.price);
+    let cheapest = cheaperDealPrice(native, itad?.price);
+    for (const offer of visibleCrossStoreOffers(g)) {
+      if (nativeDiscountPercent(offer) > 0) {
+        cheapest = cheaperDealPrice(cheapest, comparableStorePrice(offer, displayCcy));
+      }
+      const otherItad = getItadForGame(itadByKey, offer);
+      if (otherItad && Number(otherItad.cut) > 0) {
+        cheapest = cheaperDealPrice(cheapest, otherItad.price);
+      }
+    }
     if (cheapest != null) return cheapest;
   }
   const d = getDealInfo(itadByKey, g, displayCcy);
@@ -401,22 +522,40 @@ function passesSearchQuery(g, p, q) {
   return false;
 }
 
+function matchesStoreFilter(view, g, store) {
+  if (view === 'wishlist') {
+    const target = g.wishlist_store || g.store_target || (g.manual ? 'manual' : 'steam');
+    return target === store;
+  }
+  return gameStore(g) === store;
+}
+
+/** Rows belonging to the selected store, before other table filters.
+ *  Store-specific views include rows hidden by cross-store deduplication. */
+export function storeFilteredBaseRows(state, view) {
+  const store = view === 'wishlist'
+    ? state.prefs?.wishlistStoreFilter
+    : view === 'library' ? state.prefs?.storeFilter : '';
+  if (!store) return null;
+  const source = (view === 'wishlist' ? state.wishlistGames : state.allGames) || [];
+  const personal = state.personal || {};
+  return source.filter(g =>
+    !getPersonalRecord(personal, g).hidden && matchesStoreFilter(view, g, store));
+}
+
 function passesFilter(ctx, g) {
   const { view, prefs, params, personal, hiddenKeys } = ctx;
   const ng = normalizeGame(g);
   const p = getPersonalRecord(personal, g);
   if (p.hidden) return false;
   if (view === 'library') {
-    if (prefs.storeFilter && ng.store !== prefs.storeFilter) return false;
+    if (prefs.storeFilter && !matchesStoreFilter('library', g, prefs.storeFilter)) return false;
     if (prefs.releaseYearFilter && !matchesReleaseYearFilter(g, prefs.releaseYearFilter)) return false;
     if (!prefs.storeFilter && hiddenKeys.has(gameKey(g))) return false;
     if (ctx.customListKeySet && !ctx.customListKeySet.has(gameKey(g))) return false;
   }
   if (view === 'wishlist') {
-    if (prefs.wishlistStoreFilter) {
-      const target = g.wishlist_store || g.store_target || (g.manual ? 'manual' : 'steam');
-      if (target !== prefs.wishlistStoreFilter) return false;
-    }
+    if (prefs.wishlistStoreFilter && !matchesStoreFilter('wishlist', g, prefs.wishlistStoreFilter)) return false;
     if (!prefs.wishlistStoreFilter && hiddenKeys && hiddenKeys.has(gameKey(g))) return false;
     if (!passesDealFilters(ctx, g)) return false;
   }
@@ -501,14 +640,12 @@ function customListFilterKeysFromPrefs(prefs) {
 export function buildQueryContext(state, params) {
   const itadAvailable = isItadDealsAvailable();
   const itadMeta = itadAvailable ? state.libraryMeta?.itad : null;
-  let displayCurrency = 'USD';
+  let displayCurrency = currentDisplayCurrency();
   if (itadMeta?.currency) {
     const c = String(itadMeta.currency).trim().toUpperCase();
     if (/^[A-Z]{3}$/.test(c)) displayCurrency = c;
   } else if (itadMeta?.country) {
-    const cc = String(itadMeta.country).trim().toUpperCase();
-    const map = { US: 'USD', GB: 'GBP', UK: 'GBP', CA: 'CAD', AU: 'AUD', DE: 'EUR', FR: 'EUR' };
-    displayCurrency = map[cc] || 'USD';
+    displayCurrency = countryToCurrency(itadMeta.country);
   }
   return {
     view: state.activeView,
@@ -553,6 +690,20 @@ export function querySourceForView(state) {
 }
 
 export function queryGames(payload) {
+  const ctx = payload.ctx;
+  const prevIgnore = _ignoreCrossStoreOffers;
+  const prevPersonal = _queryPersonal;
+  _ignoreCrossStoreOffers = ctx.view === 'wishlist' && !!ctx.prefs?.wishlistStoreFilter;
+  _queryPersonal = ctx.personal || {};
+  try {
+    return runQueryGames(payload);
+  } finally {
+    _ignoreCrossStoreOffers = prevIgnore;
+    _queryPersonal = prevPersonal;
+  }
+}
+
+function runQueryGames(payload) {
   const ctx = payload.ctx;
   if (ctx.customListFilterKeys != null && !ctx.customListKeySet) {
     ctx.customListKeySet = new Set(ctx.customListFilterKeys);

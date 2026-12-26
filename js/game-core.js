@@ -249,11 +249,19 @@ export function wishlistEntryStore(g) {
   return g.wishlist_store || g.store_target || (g.manual ? "manual" : "steam");
 }
 
+const CROSS_STORE_PRICE_FIELDS = [
+  "store", "id", "appid", "name", "wishlist_store", "store_target", "manual",
+  "price", "price_initial", "price_amount", "price_amount_initial",
+  "currency", "currency_native", "price_native", "price_initial_native",
+  "fx_converted", "discount_percent", "store_url",
+];
+
 export function recomputeWishlistCrossStore() {
   state.wishlistCrossStoreHiddenKeys = new Set();
   state.wishlistCrossStoreOwnedStores = new Map();
   const groups = new Map();
   for (const g of state.wishlistGames) {
+    if (g._crossStoreOffers) delete g._crossStoreOffers;
     const norm = normalizeNameForDedup(g.name);
     if (!norm) continue;
     if (!groups.has(norm)) groups.set(norm, []);
@@ -276,9 +284,19 @@ export function recomputeWishlistCrossStore() {
       state.wishlistCrossStoreOwnedStores.set(gameKey(list[0]), orderedStores);
     }
     if (state.sessionPrefs.crossStoreDedup) {
+      const offers = [];
       for (let i = 1; i < list.length; i++) {
         state.wishlistCrossStoreHiddenKeys.add(gameKey(list[i]));
+        // Keep the representative row's identity while retaining other stores' offers.
+        const offer = {};
+        for (const field of CROSS_STORE_PRICE_FIELDS) {
+          if (list[i][field] !== undefined) offer[field] = list[i][field];
+        }
+        offer.store = gameStore(list[i]);
+        offer.id = gameId(list[i]);
+        offers.push(offer);
       }
+      list[0]._crossStoreOffers = offers;
     }
   }
 }

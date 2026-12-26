@@ -1,4 +1,5 @@
 import { state } from './state.js';
+import { displayCurrency, formatMoney } from './currency.js';
 import { escapeHtml, escapeAttr } from './dom-util.js';
 import {
   gameKey,
@@ -72,7 +73,13 @@ export function dealCardHtml(g) {
   const headerFallback = coverFallbackFor(g);
   const cover = libraryCoverFor(g);
   const d = getDealInfo(g);
-  const priceLabel = d && d.price != null ? `$${d.price.toFixed(2)}` : " - ";
+  const priceLabel = !d
+    ? " - "
+    : d.price != null
+      ? formatMoney(d.price, d.currency || displayCurrency())
+      : d.originalPrice != null
+        ? formatMoney(d.originalPrice, d.originalCurrency)
+        : " - ";
   const cutValue = effectiveDiscountPercent(g);
   const cutLabel = cutValue ? `-${cutValue}%` : "";
   const cutClass = cutValue >= 75

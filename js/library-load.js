@@ -1,4 +1,5 @@
 import { state } from "./state.js";
+import { countryToCurrency, normalizeCurrencyCode, setBackendDisplayCurrency } from "./currency.js";
 import { escapeHtml } from "./dom-util.js";
 import {
   normalizeGame,
@@ -126,6 +127,8 @@ export async function loadItadPrices() {
     const data = await fetchLibraryJson("itad_prices.json");
     if (stale()) return;
     state.libraryMeta.itad = data || null;
+    if (data?.currency) setBackendDisplayCurrency(normalizeCurrencyCode(data.currency));
+    else if (data?.country) setBackendDisplayCurrency(countryToCurrency(data.country));
     const nextByKey = data?.by_key || {};
     applyItadPriceSnapshot(prevByKey, nextByKey);
     state.itadByKey = nextByKey;

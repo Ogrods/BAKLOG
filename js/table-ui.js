@@ -10,6 +10,7 @@ import {
   queryGamesAsync,
   buildQueryContext,
   querySourceForView,
+  storeFilteredBaseRows,
 } from './table-query.js';
 import { safeCoverAttrUrl, safeCoverCssUrl } from './covers.js';
 import { buildStatusSelect } from './row-templates.js';
@@ -1664,6 +1665,16 @@ export function renderSortIndicators() {
   });
 }
 
+function rowCountTotal(view) {
+  const storeRows = storeFilteredBaseRows(state, view);
+  if (view === "wishlist") {
+    if (storeRows) return storeRows.length;
+    return Math.max(0, state.wishlistGames.length - state.wishlistCrossStoreHiddenKeys.size - countUserHiddenWishlist());
+  }
+  if (storeRows) return storeRows.filter(countsInLibraryTotal).length;
+  return countedLibraryDenominator();
+}
+
 export function formatRowCountText(view, list) {
   const rows = list || [];
   let base;
@@ -1674,7 +1685,7 @@ export function formatRowCountText(view, list) {
     if (onSale) dealBits.push(`${onSale} on sale`);
     if (lows) dealBits.push(`${lows} at historical low`);
     const tail = dealBits.length ? ` · ${dealBits.join(", ")}` : "";
-    base = `Wishlist: ${rows.length} of ${Math.max(0, state.wishlistGames.length - state.wishlistCrossStoreHiddenKeys.size - countUserHiddenWishlist())}${tail}`;
+    base = `Wishlist: ${rows.length} of ${rowCountTotal("wishlist")}${tail}`;
   } else if (view === "itch") {
     const itchGames = visibleItchGames();
     const total = itchGames.length;
@@ -1682,7 +1693,7 @@ export function formatRowCountText(view, list) {
     const suffix = state.sessionPrefs.itchHideNonGames && gamesOnly !== total ? ` (${gamesOnly} games of ${total} items)` : "";
     base = `Itch.io: ${rows.length} of ${total}${suffix}`;
   } else {
-    base = `Showing ${rows.filter(countsInLibraryTotal).length} of ${countedLibraryDenominator()} games`;
+    base = `Showing ${rows.filter(countsInLibraryTotal).length} of ${rowCountTotal("library")} games`;
   }
   const extra = state.cleanupModeActive && view === "library" ? " · cleanup mode" : "";
   return base + extra;
@@ -1711,7 +1722,7 @@ export function renderRowCountEl(el, view, list) {
   if (!el) return;
   const rows = list || [];
   if (view === "library") {
-    const total = countedLibraryDenominator();
+    const total = rowCountTotal("library");
     const extra = state.cleanupModeActive ? " · cleanup mode" : "";
     el.innerHTML = `Showing <span class="library-count-host" data-libcount-host><span data-count-target="rowcount-library">${rows.filter(countsInLibraryTotal).length}</span></span> of ${total} games${escapeHtml(extra)}`;
     return;
@@ -1723,7 +1734,7 @@ export function renderRowCountEl(el, view, list) {
     if (onSale) dealBits.push(`${onSale} on sale`);
     if (lows) dealBits.push(`${lows} at historical low`);
     const tail = dealBits.length ? ` · ${escapeHtml(dealBits.join(", "))}` : "";
-    const total = Math.max(0, state.wishlistGames.length - state.wishlistCrossStoreHiddenKeys.size - countUserHiddenWishlist());
+    const total = rowCountTotal("wishlist");
     el.innerHTML = `Wishlist: <span class="library-count-host" data-libcount-host><span data-count-target="rowcount-wishlist">${rows.length}</span></span> of ${total}${tail}`;
     return;
   }

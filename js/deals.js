@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { displayCurrency, normalizeCurrencyCode } from './currency.js';
+import { displayCurrency, formatMoney, normalizeCurrencyCode } from './currency.js';
 import { escapeHtml, escapeAttr } from './dom-util.js';
 import {
   gameKey,
@@ -20,7 +20,14 @@ import {
   wishlistEntryStore,
 } from './game-core.js';
 import { isPlatformToken } from './genres.js';
-import { isEarlyAccess } from './table-query.js';
+import {
+  isEarlyAccess,
+  nativeSaleUsable,
+  originalCurrencyPrice,
+  qualifiedHistoricalLows,
+  selectBestDeal,
+  visibleCrossStoreOffers,
+} from './table-query.js';
 import { savePrefs } from './prefs.js';
 import { refreshFilterUI, switchView } from './filters-ui.js';
 import { affiliateUrl } from './affiliate.js';
@@ -105,20 +112,35 @@ export function drillWishlistDealFilter({ onSaleOnly, minDiscount, stealsOnly } 
   }).catch(() => { /* audit/dev only best-effort */ });
 }
 
+/** Display a deal in its original currency when no conversion is available. */
+export function formatDealPrice(d, { regular = false } = {}) {
+  if (!d) return null;
+  const unconverted = d.price == null && d.originalPrice != null;
+  const price = unconverted ? d.originalPrice : d.price;
+  if (price == null) return null;
+  const currency = unconverted ? d.originalCurrency : d.currency;
+  if (regular) {
+    const reg = unconverted ? d.originalRegular : d.regular;
+    if (reg == null || !(reg > price)) return null;
+    return currency ? formatMoney(reg, currency) : formatDollar(reg);
+  }
+  return currency ? formatMoney(price, currency) : formatDollar(price);
+}
+
 export function dealHeroCardHtml(g) {
   const d = getDealInfo(g);
   const key = gameKey(g);
   const cover = libraryCoverFor(g);
   const headerFallback = coverFallbackFor(g);
   const cut = d?.cut || 0;
-  const price = d?.price;
-  const regular = d?.regular;
+  const priceLabel = formatDealPrice(d);
+  const regularLabel = formatDealPrice(d, { regular: true });
   const shop = d?.shop ? `@ ${escapeHtml(d.shop)}` : "";
   const lowPin = dealLowBadgeHtml(d);
   const droppedPin = dealDroppedBadgeHtml(g);
   const ownedPin = ownedElsewhereBadgeHtml(g);
-  const priceHtml = price != null
-    ? `<span class="deal-hero-price">${formatDollar(price)}</span>${regular != null && regular > price ? `<span class="deal-hero-regular">${formatDollar(regular)}</span>` : ""}`
+  const priceHtml = priceLabel != null
+    ? `<span class="deal-hero-price">${priceLabel}</span>${regularLabel != null ? `<span class="deal-hero-regular">${regularLabel}</span>` : ""}`
     : `<span class="deal-hero-price">${cut > 0 ? `${cut}% off` : "On sale"}</span>`;
   const reviewPct = scoreInfoFor(g).source ? reviewScoreCellHtml(g) : null;
   const hltb = hltbMain(g);
@@ -271,7 +293,8 @@ export function dealStealsCardHtml(steals) {
     const low = d.isHistoricalLow ? `<span class="steal-row-low" title="${d.lowKind === "year" ? "1-year low" : "All-time low"}">★</span>` : "";
     const dropped = itadPriceDropped(g) ? '<span class="deal-badge-drop" title="Price dropped">↓</span>' : "";
     const owned = isOwnedByTitle(g.name) ? '<span class="owned-elsewhere-pill">own</span>' : "";
-    const price = d.price != null ? `<span class="steal-row-price">${formatDollar(d.price)}</span>` : "";
+    const priceLabel = formatDealPrice(d);
+    const price = priceLabel != null ? `<span class="steal-row-price">${priceLabel}</span>` : "";
     const shopFull = d.shop || "";
     const shopShort = dealShopShort(shopFull);
     const shopCls = `steal-row-shop steal-row-shop-${shopSlug(shopFull)}`;
@@ -448,6 +471,7 @@ export function slimItadSnapshot(byKey) {
 export function parsePriceLike(v) {
   if (v == null) return null;
   if (typeof v === "number") return v;
+  if (/^\s*free\s*$/i.test(String(v))) return 0;
   // Drop grouping commas so ¥9,000 / $1,234.56 compare as 9000 / 1234.56.
   const normalized = String(v).replace(/,(?=\d{3}(?:\D|$))/g, "");
   const m = normalized.match(/-?\d+(?:\.\d+)?/);
@@ -521,6 +545,7 @@ export function getNativeDealInfo(g) {
     isHistoricalLow: false,
     shop: nativeShopLabel(g),
     url: g.store_url ? affiliateUrl(g.store_url) : null,
+    ...originalCurrencyPrice(g, price, displayCurrency()),
   };
 }
 
@@ -535,7 +560,9 @@ export function itadDiscountPercent(g) {
 }
 
 export function isWishlistOnSale(g) {
-  return nativeDiscountPercent(g) > 0 || itadDiscountPercent(g) > 0;
+  if (nativeDiscountPercent(g) > 0 || itadDiscountPercent(g) > 0) return true;
+  return visibleCrossStoreOffers(g).some(o =>
+    nativeDiscountPercent(o) > 0 || itadDiscountPercent(o) > 0);
 }
 
 function cheaperDealPrice(a, b) {
@@ -551,7 +578,16 @@ export function wishlistFilterPrice(g) {
   if (isWishlistRow(g)) {
     const native = gameComparablePrice(g);
     const itad = getItadForGame(g);
-    const cheapest = cheaperDealPrice(native, itad?.price);
+    let cheapest = cheaperDealPrice(native, itad?.price);
+    for (const offer of visibleCrossStoreOffers(g)) {
+      if (nativeDiscountPercent(offer) > 0) {
+        cheapest = cheaperDealPrice(cheapest, gameComparablePrice(offer));
+      }
+      const otherItad = getItadForGame(offer);
+      if (otherItad && Number(otherItad.cut) > 0) {
+        cheapest = cheaperDealPrice(cheapest, otherItad.price);
+      }
+    }
     if (cheapest != null) return cheapest;
   }
   const d = getDealInfo(g);
@@ -575,47 +611,43 @@ function itadDealInfo(itad) {
     historyLowYear: itad.history_low_year ?? null,
     shop: itad.shop,
     url: itad.url,
+    ...(itad.currency ? { currency: itad.currency } : {}),
   };
-}
-
-function nativeSaleUsable(native) {
-  return !!(native && (native.price != null || native.cut));
-}
-
-function nativeWinsOverItad(native, itad) {
-  const nativeCut = native.cut || 0;
-  const itadCut = itad.cut || 0;
-  if (nativeCut > itadCut) return true;
-  if (nativeCut < itadCut) return false;
-  return native.price != null && itad.price != null && native.price < itad.price;
 }
 
 function withItadLows(native, itad) {
   return {
     ...native,
     source: "native",
-    isHistoricalLow: !!(itad && itad.isHistoricalLow),
-    isHistoricalLowYear: !!(itad && itad.isHistoricalLowYear),
-    lowKind: itad?.lowKind || null,
+    ...qualifiedHistoricalLows(native, itad, displayCurrency()),
     historyLowAll: itad?.historyLowAll ?? null,
     historyLowYear: itad?.historyLowYear ?? null,
   };
 }
 
-// Sale resolver: native store cut or ITAD cut, whichever is deeper (cheaper
-// price on a tie). Historical-low flags stay on ITAD when that match exists.
+// Sale resolver: lowest comparable price among active native and ITAD sales.
 // Manual wishlist entries can supply price/discount.
 export function getDealInfo(g) {
   const itad = itadDealInfo(getItadForGame(g));
   const native = getNativeDealInfo(g);
-  const nativeOk = nativeSaleUsable(native);
-  if (itad && nativeOk) {
-    if (nativeWinsOverItad(native, itad)) return withItadLows(native, itad);
-    return itad;
+  const candidates = [itad, nativeSaleUsable(native) ? native : null];
+  for (const offer of visibleCrossStoreOffers(g)) {
+    const other = getNativeDealInfo(offer);
+    if (nativeSaleUsable(other) && other.cut > 0) {
+      other.crossStoreOffer = offer;
+      candidates.push(other);
+    }
+    const otherItad = itadDealInfo(getItadForGame(offer));
+    if (otherItad && otherItad.cut > 0) {
+      otherItad.crossStoreItad = getItadForGame(offer);
+      candidates.push(otherItad);
+    }
   }
-  if (itad) return itad;
-  if (!nativeOk) return null;
-  return withItadLows(native, null);
+  const best = selectBestDeal(candidates, displayCurrency());
+  if (!best) return null;
+  if (best.source === "itad") return best;
+  const history = itad || candidates.find(d => d?.source === "itad") || null;
+  return withItadLows(best, history);
 }
 
 const DEAL_SHOP_SHORT = {
@@ -664,6 +696,9 @@ export function dealRenderSignature(g) {
     d?.currency || displayCurrency(),
     displayCurrency(),
     d?.regular ?? null,
+    d?.originalPrice ?? null,
+    d?.originalRegular ?? null,
+    d?.originalCurrency ?? null,
     d?.cut ?? null,
     effectiveDiscountPercent(g),
     d?.shop ?? "",

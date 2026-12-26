@@ -61,6 +61,10 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- Free games are treated as zero-price games when sorting and filtering by price
+- Combined wishlist rows show sales from other stores and choose the lowest-priced active sale; historical-low badges appear only when the displayed price qualifies
+- Wishlist prices use the configured display currency without ITAD, and show the store's original currency when conversion is unavailable
+- Store-filtered library and wishlist row counts use the selected store's games as the total
 - Connecting or disconnecting ITAD immediately refreshes wishlist prices, and dashboard and picks update when displayed prices or deal badges change
 - Restoring an auto-hidden library row keeps it visible after the next library refresh. Store-only noise such as Epic Map Pack or PlayStation NFL hides that store's row only
 - Trophy and achievement popups now close when you move away from them, switch tabs, click elsewhere, or press Escape, and the Deep sync button is easier to reach

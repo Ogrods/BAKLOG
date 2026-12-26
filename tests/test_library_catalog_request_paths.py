@@ -121,13 +121,13 @@ def test_resolved_catalog_outside_profile_is_rejected(profiles, responses, monke
     assert repaired == []
 
 
-def test_linked_profile_directory_still_serves_catalog(profiles, responses):
-    alpha = profiles / "alpha"
-    moved = profiles.parent / "moved-profile"
-    alpha.rename(moved)
-    (moved / "games_steam.json").write_text('{"games": []}', encoding="utf-8")
+def test_linked_profiles_parent_still_serves_catalog(profiles, responses, monkeypatch):
+    (profiles / "alpha" / "games_steam.json").write_text('{"games": []}', encoding="utf-8")
+    linked = profiles.parent / "linked-profiles"
     try:
-        alpha.symlink_to(moved, target_is_directory=True)
+        linked.symlink_to(profiles, target_is_directory=True)
     except OSError:
         pytest.skip("symbolic links are unavailable")
+    monkeypatch.setattr(profile_paths, "PROFILES_DIR", linked)
+    monkeypatch.setattr(profile_paths, "INDEX_FILE", linked / "index.json")
     assert server._maybe_serve_empty_library_json(Handler(), "/games_steam.json") is False

@@ -52,6 +52,8 @@ FAILURE_BACKOFF_SEC = 60 * 60
 REFUSED_BACKOFF_SEC = 6 * 60 * 60
 MAX_BACKOFF_SEC = 24 * 60 * 60
 DEFAULT_ALERT_STALE_SEC = 12 * 60 * 60
+PRICE_RETRY_SEC = 6 * 60 * 60
+PRICE_RETRY_WINDOW_SEC = 3 * 24 * 60 * 60
 # Fetcher key -> the profile file whose ``fetched_at`` marks freshness.
 ALERT_SOURCES = {
     "itad": "itad_prices.json",
@@ -137,6 +139,41 @@ def _file_age_sec(filename: str, profile_id: str, now: float) -> float | None:
     if fetched is None:
         return None
     return max(0.0, now - fetched)
+
+
+def _wishlist_price_retry_age(
+    key: str,
+    spec: dict[str, Any],
+    profile_id: str,
+    now: float,
+    age: float | None,
+    threshold: float,
+) -> float | None:
+    """Schedule an earlier refresh when a wishlist retained unverified prices."""
+    if spec.get("group") != "wishlist" or age is None:
+        return age
+    if age < PRICE_RETRY_SEC or age >= threshold:
+        return age
+    from fetchers.registry import WISHLIST_JSON_BY_KEY
+
+    filename = WISHLIST_JSON_BY_KEY.get(key)
+    if not filename:
+        return age
+    try:
+        doc = json.loads(catalog_path(filename, profile_id=profile_id).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return age
+    games = doc.get("games") if isinstance(doc, dict) else None
+    if isinstance(games, list):
+        for row in games:
+            if not isinstance(row, dict):
+                continue
+            since = _as_epoch(row.get("price_unverified_since"))
+            # Stop extra retries for prices the store has omitted for days;
+            # the normal refresh schedule still applies.
+            if since is not None and now - since < PRICE_RETRY_WINDOW_SEC:
+                return float(threshold)
+    return age
 
 
 class BackgroundScheduler:
@@ -417,6 +454,9 @@ class BackgroundScheduler:
             if now - self._load_state(profile_id, _alert_attempt_field(key)) < cfg["alert_stale_sec"]:
                 continue
             age = _file_age_sec(filename, profile_id, now)
+            age = _wishlist_price_retry_age(
+                key, spec, profile_id, now, age, cfg["alert_stale_sec"]
+            )
             eff_age = float("inf") if age is None else age
             if eff_age < cfg["alert_stale_sec"]:
                 continue
@@ -451,6 +491,9 @@ class BackgroundScheduler:
             if key in cooldown:
                 continue
             age = _refresh_catalog_age_sec(key, spec, profile_id, now)
+            age = _wishlist_price_retry_age(
+                key, spec, profile_id, now, age, cfg["stale_age_sec"]
+            )
             eff_age = float("inf") if age is None else age
             if eff_age < cfg["stale_age_sec"]:
                 continue

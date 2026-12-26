@@ -272,7 +272,7 @@ const CROSS_STORE_PRICE_FIELDS = [
   "store", "id", "appid", "name", "wishlist_store", "store_target", "manual",
   "price", "price_initial", "price_amount", "price_amount_initial",
   "currency", "currency_native", "price_native", "price_initial_native",
-  "fx_converted", "discount_percent", "store_url",
+  "fx_converted", "discount_percent", "price_unverified_since", "store_url",
 ];
 
 export function recomputeWishlistCrossStore() {
@@ -779,7 +779,7 @@ export function staleBadgeHtml(g) {
   if (!g?.stale) return "";
   const since = g.stale_since ? ` since ${String(g.stale_since).slice(0, 10)}` : "";
   const tip = `Not returned by the latest store sync${since}. Remove it to drop it from your library, or it clears itself if the store lists it again.`;
-  return `<span class="stale-badge" title="${escapeAttr(tip)}">missing</span>`;
+  return `<span class="stale-badge" title="${escapeAttr(tip)}">Missing from last sync</span>`;
 }
 
 export function singleStoreBadgeHtml(s, title) {

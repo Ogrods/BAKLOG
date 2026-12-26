@@ -271,7 +271,7 @@ class SteamClient:
         # the shared cache. Reuse that result without another request.
         if not isinstance(cached, dict) or not cached.get("success") or not cached.get("fetched_at"):
             return None
-        if cached.get("refresh_failed_at"):
+        if cached.get("refresh_failed_at") or self._app_details_age_expired(cached, appid):
             return None
         data = cached.get("data")
         return data if isinstance(data, dict) and data else None

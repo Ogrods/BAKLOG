@@ -66,8 +66,13 @@ try {
 # Local branches like main go stale when nobody checks them out; base on the
 # just-fetched remote ref instead, without tracking it (push -u sets upstream).
 $base = $From
-git rev-parse --verify --quiet "refs/remotes/origin/$From" *> $null
-if ($LASTEXITCODE -eq 0) { $base = "origin/$From" }
+# A missing remote ref is expected for local-only branches.
+$remoteExists = & {
+    $PSNativeCommandUseErrorActionPreference = $false
+    git rev-parse --verify --quiet "refs/remotes/origin/$From" *> $null
+    $LASTEXITCODE -eq 0
+}
+if ($remoteExists) { $base = "refs/remotes/origin/$From" }
 
 if ($fetchFailed) {
     Write-Warning "Could not fetch origin. Creating the worktree from local base '$base', which may be out of date."

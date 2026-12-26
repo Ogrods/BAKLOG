@@ -187,7 +187,7 @@ A third, separate idea: store APIs sometimes return a partial list (Nintendo eSh
 
 | | |
 |---|---|
-| Where | **Missing from last sync** chip on the Library summary bar, and a **missing** badge on the row |
+| Where | **Missing from last sync** chip on the Library summary bar, and a **Missing from last sync** badge on the row |
 | Clears by itself | When the store returns the game again |
 | Clear it yourself | **Clear** next to the chip, or **Remove** on the row. The game is hidden now and dropped from the catalog on that store's next sync (Undo and the Hidden games panel restore it until then) |
 | CLI | `--rebuild` / `--no-carry` skips carry-forward for that run (multi-source stores still keep rows from their other source) |

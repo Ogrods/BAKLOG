@@ -63,6 +63,7 @@ _STORE_FIELDS = frozenset(
         "price",
         "price_initial",
         "discount_percent",
+        "price_unverified_since",
         "currency",
         "price_amount",
         "price_initial_amount",
@@ -140,6 +141,7 @@ class _State:
     added: dict = field(default_factory=dict)
     fields: dict = field(default_factory=dict)
     meta: dict = field(default_factory=dict)
+    external_rows: dict = field(default_factory=dict)
 
 
 def reset(label: str | None = None) -> None:
@@ -256,12 +258,14 @@ def _record_external(state: _State, old: dict | None, new: dict) -> None:
         state.removed.add(key)
         state.added.pop(key, None)
         state.fields.pop(key, None)
+        state.external_rows.pop(key, None)
 
     for key, row in new_rows.items():
         if key not in old_rows:
             state.removed.discard(key)
             state.added[key] = row
             state.fields.pop(key, None)
+            state.external_rows[key] = row
             continue
         before = old_rows[key]
         if not isinstance(before, dict) or not isinstance(row, dict):
@@ -269,6 +273,7 @@ def _record_external(state: _State, old: dict | None, new: dict) -> None:
         if key in state.added:
             state.added[key] = row
         changes = state.fields.setdefault(key, {})
+        state.external_rows[key] = row
         for name in before.keys() | row.keys():
             a = before.get(name, _MISSING)
             b = row.get(name, _MISSING)
@@ -314,6 +319,149 @@ def _prefer_external(name: str, local: Any, external: Any, role: str | None) -> 
     if role == "enrich":
         return name in _STORE_FIELDS
     return local is _MISSING or local is None
+
+
+_MATCH_DATA = frozenset(
+    {
+        *_REVIEW_GROUP,
+        "steam_appid",
+        "steam_tags_appid",
+        "steam_filled_fields",
+        "steam_applied_override",
+        "steam_legacy_store_fields",
+        "steam_cleared_fields",
+        "coop_online",
+        "coop_local",
+        "metacritic_score",
+        "steam_cover_reset",
+    }
+)
+_MATCH_FILL_FIELDS = (
+    "genres",
+    "release_date",
+    "developers",
+    "publishers",
+    "controller_support",
+    "early_access",
+)
+
+
+def _app(value: Any) -> str | None:
+    if value is _MISSING or value in (None, "", 0, "0"):
+        return None
+    return str(value)
+
+
+def _match(row: dict) -> str | None:
+    return _app(row.get("steam_appid")) or _app(row.get("steam_tags_appid"))
+
+
+def _match_changed(row: dict, base: dict) -> bool:
+    return _match(row) != _match(base) or not _same(
+        row.get("steam_applied_override"), base.get("steam_applied_override")
+    )
+
+
+def _filled(row: dict) -> set:
+    value = row.get("steam_filled_fields")
+    return {k for k in value if isinstance(k, str)} if isinstance(value, list) else set()
+
+
+def _reconcile_steam_match(
+    merged: dict,
+    base: dict,
+    local: dict,
+    external: dict,
+    previous: dict | None,
+) -> None:
+    """Keep match-dependent enrichment attached to the Steam match that produced it."""
+    store = local.get("store") or base.get("store") or external.get("store")
+    if store == "steam" or (store == "wishlist" and not (
+        local.get("wishlist_store") or base.get("wishlist_store") or external.get("wishlist_store")
+    )):
+        return
+
+    local_changed = _match_changed(local, base)
+    external_changed = _match_changed(external, base)
+    if not local_changed and not external_changed:
+        return
+
+    if external_changed and not local_changed:
+        winner, loser = external, local
+    elif local_changed and not external_changed:
+        winner, loser = local, external
+    elif previous is not None and _match_changed(local, previous):
+        winner, loser = local, external
+    elif _match(merged) == _match(external):
+        winner, loser = external, local
+    else:
+        winner, loser = local, external
+
+    target = _match(winner)
+    if _match(loser) == target:
+        # Both writers agree on the app. Still reject ProtonDB data recorded
+        # for a different app.
+        proton = _app(merged.get("protondb_appid"))
+        if proton is not None and target is not None and proton != target:
+            for name in set(merged) | set(winner):
+                if name.startswith("protondb_"):
+                    _put(merged, name, winner.get(name, _MISSING))
+        return
+
+    loser_proton = _app(loser.get("protondb_appid"))
+    proton_compatible = (
+        target is not None
+        and loser_proton == target
+        and _app(winner.get("protondb_appid")) in (None, target)
+        and not any(winner.get(k) is not None for k in ("protondb_tier",))
+    )
+
+    names = set(_MATCH_DATA)
+    names.update(k for source in (merged, base, local, external) for k in source if k.startswith("protondb_"))
+    for name in names:
+        if name.startswith("protondb_") and proton_compatible:
+            _put(merged, name, loser.get(name, _MISSING))
+        else:
+            _put(merged, name, winner.get(name, _MISSING))
+
+    winner_filled = _filled(winner)
+    loser_filled = _filled(loser)
+    base_filled = _filled(base)
+    for name in _MATCH_FILL_FIELDS:
+        loser_value = loser.get(name, _MISSING)
+        base_value = base.get(name, _MISSING)
+        winner_value = winner.get(name, _MISSING)
+        loser_steam = name in loser_filled or (
+            name in base_filled and _same(loser_value, base_value)
+        )
+        if loser_steam:
+            _put(merged, name, winner_value)
+        elif not _same(loser_value, base_value) and loser_value not in (_MISSING, None, "", []):
+            # The losing writer supplied independent store metadata.
+            _put(merged, name, loser_value)
+            if name in winner_filled:
+                remaining = sorted(_filled(merged) - {name})
+                if remaining:
+                    merged["steam_filled_fields"] = remaining
+                else:
+                    merged.pop("steam_filled_fields", None)
+        else:
+            _put(merged, name, winner_value)
+
+    image_fields = ("header_image", "library_image", "image_source")
+    steam_images = ("steam_search", "steam_search_upgrade")
+    if any(source.get("image_source") in steam_images for source in (base, local, external, merged)):
+        loser_image_changed = any(
+            not _same(loser.get(n, _MISSING), base.get(n, _MISSING)) for n in image_fields
+        )
+        loser_store_image = (
+            loser_image_changed
+            and loser.get("image_source") not in steam_images
+            and (loser.get("header_image") or loser.get("library_image"))
+        )
+        if not loser_store_image:
+            for name in image_fields:
+                _put(merged, name, winner.get(name, _MISSING))
 
 
 def _merge(state: _State, output: dict) -> dict:
@@ -364,8 +512,18 @@ def _merge(state: _State, output: dict) -> dict:
                 )
             )
             if take_external:
-                for n in review_changes:
-                    _put(merged, n, changes[n])
+                external_row = state.external_rows.get(key)
+                summary_changed = any(
+                    n in changes for n in _REVIEW_GROUP if n != "steam_reviews_checked_at"
+                )
+                if isinstance(external_row, dict) and summary_changed:
+                    # Copy one complete summary, including values that did not
+                    # differ from the baseline for the external writer.
+                    for n in _REVIEW_GROUP:
+                        _put(merged, n, external_row.get(n, _MISSING))
+                elif not (local_review_changed and not summary_changed):
+                    for n in review_changes:
+                        _put(merged, n, changes[n])
 
         for name, external in changes.items():
             if name in _REVIEW_GROUP:
@@ -377,6 +535,15 @@ def _merge(state: _State, output: dict) -> dict:
                 continue
             if _same(local, original) or _prefer_external(name, local, external, role):
                 _put(merged, name, external)
+        external_row = state.external_rows.get(key)
+        if isinstance(external_row, dict):
+            _reconcile_steam_match(
+                merged,
+                base_row,
+                row,
+                external_row,
+                prev_row if isinstance(prev_row, dict) else None,
+            )
         result_rows.append(merged)
 
     for key, row in state.added.items():

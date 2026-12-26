@@ -71,10 +71,11 @@ def test_stalest_rows_orders_unstamped_first_and_skips_unscored() -> None:
 
 
 def test_apply_review_summary_never_blanks_a_known_score() -> None:
-    row = {"steam_review_percent": 88.0}
+    row = {"steam_review_percent": 88.0, FETCHED_AT_FIELD: _iso(40)}
     assert apply_review_summary(row, {"percent_positive": None, "fetched_at": _iso(0)}) is False
     assert row["steam_review_percent"] == 88.0
-    assert row[FETCHED_AT_FIELD] == _iso(0)
+    assert row[FETCHED_AT_FIELD] == _iso(40)
+    assert row["steam_reviews_checked_at"]
     row[FETCHED_AT_FIELD] = _iso(40)
     assert apply_review_summary(row, {"percent_positive": None}) is False
     assert row[FETCHED_AT_FIELD] == _iso(40)

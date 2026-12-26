@@ -14,9 +14,11 @@ from typing import Any
 
 from clients.steam_metadata import (
     FILL_IF_MISSING_FIELDS,
+    LEGACY_STORE_FIELDS_FIELD,
     STEAM_FILLED_FIELDS_FIELD,
     STEAM_TAGS_APPID_FIELD,
     drop_steam_fill_provenance,
+    record_legacy_store_fields,
 )
 from shared import catalog_sync
 from shared.json_util import dumps_games_json
@@ -165,6 +167,8 @@ def add_refresh_arg(parser: argparse.ArgumentParser) -> None:
 
 
 WISHLIST_PRICE_FIELDS = ("price", "price_initial", "discount_percent", "currency")
+# Time when a refresh first retained a price the store did not return.
+PRICE_UNVERIFIED_FIELD = "price_unverified_since"
 WISHLIST_FX_FIELDS = (
     "price_amount",
     "price_amount_initial",
@@ -212,7 +216,12 @@ def overlay_wishlist_prices(cached: dict[str, Any], live: dict[str, Any] | None)
     """
     row = dict(cached)
     if not live_wishlist_price_usable(live):
+        if live_wishlist_price_usable(cached):
+            row[PRICE_UNVERIFIED_FIELD] = (
+                cached.get(PRICE_UNVERIFIED_FIELD) or datetime.now(UTC).isoformat()
+            )
         return row
+    row.pop(PRICE_UNVERIFIED_FIELD, None)
     changed = any(row.get(k) != live.get(k) for k in WISHLIST_PRICE_FIELDS)
     if not changed:
         return row
@@ -235,6 +244,9 @@ def preserve_wishlist_prices(
             row[key] = cached[key]
         else:
             row.pop(key, None)
+    row[PRICE_UNVERIFIED_FIELD] = (
+        cached.get(PRICE_UNVERIFIED_FIELD) or datetime.now(UTC).isoformat()
+    )
     return row
 
 
@@ -816,6 +828,7 @@ ENRICHMENT_FIELDS = (
     "steam_applied_override",
     "protondb_appid",
     "steam_cover_reset",
+    "steam_cleared_fields",
 )
 
 # Pricing legitimately drops to 0/empty (free game, sale ends) — allow overwrite.
@@ -884,6 +897,25 @@ def carry_enrichment(
         ):
             out[key] = lose_val
 
+    if (
+        loser.get(LEGACY_STORE_FIELDS_FIELD)
+        and not out.get(LEGACY_STORE_FIELDS_FIELD)
+        and out.get(STEAM_TAGS_APPID_FIELD) is None
+    ):
+        out[LEGACY_STORE_FIELDS_FIELD] = dict(loser[LEGACY_STORE_FIELDS_FIELD])
+
+    # Store fetchers rebuild these as empty lists or null; keep earlier enrichment.
+    steam_filled = loser.get(STEAM_FILLED_FIELDS_FIELD) or []
+    legacy_store = loser.get(LEGACY_STORE_FIELDS_FIELD) or {}
+    for key in ("genres", "release_date"):
+        if _is_empty(out.get(key)) and not _is_empty(loser.get(key)):
+            if key in steam_filled or (
+                isinstance(legacy_store, dict)
+                and key in legacy_store
+                and legacy_store[key] == loser.get(key)
+            ):
+                out[key] = loser[key]
+
     winner_scored = _has_review_percent(winner)
     loser_scored = _has_review_percent(loser)
     if not winner_scored and loser_scored:
@@ -909,7 +941,7 @@ def carry_enrichment(
             for key in loser.get(STEAM_FILLED_FIELDS_FIELD) or []:
                 if (
                     key not in kept
-                    and key in ENRICHMENT_FIELDS
+                    and (key in ENRICHMENT_FIELDS or key in ("genres", "release_date"))
                     and _is_empty(winner.get(key))
                     and not _is_empty(loser.get(key))
                     and out.get(key) == loser.get(key)
@@ -945,7 +977,13 @@ def carry_enrichment_from_catalog(
     if not isinstance(prior_rows, list):
         return rows
     by_key = {key_fn(r): r for r in prior_rows if isinstance(r, dict)}
-    return [carry_enrichment(r, by_key.get(key_fn(r))) for r in rows]
+    result = []
+    for r in rows:
+        prior_row = by_key.get(key_fn(r))
+        out = carry_enrichment(r, prior_row)
+        record_legacy_store_fields(out, r, prior_row, FILL_IF_MISSING_FIELDS)
+        result.append(out)
+    return result
 
 
 def merge_cached_row(
@@ -987,6 +1025,7 @@ def merge_cached_row(
             supplied.append(key)
     if supplied:
         drop_steam_fill_provenance(merged, supplied)
+        record_legacy_store_fields(merged, fresh, cached, supplied)
     if hltb_updated:
         for key in hltb_keys:
             fresh_val = fresh.get(key)

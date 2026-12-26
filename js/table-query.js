@@ -229,6 +229,7 @@ function isWishlistRow(g) {
 }
 
 export function nativeDiscountPercent(g) {
+  if (g?.price_unverified_since) return 0;
   return Number(g?.discount_percent) || 0;
 }
 
@@ -259,7 +260,11 @@ export function getNativeDealInfo(g, displayCcy) {
   const cut = nativeDiscountPercent(g);
   const hasPrice = g.price != null && String(g.price).trim() !== '';
   if (price == null && !cut && !hasPrice && g.discount_percent == null) return null;
-  return { price, cut, isHistoricalLow: false, ...originalCurrencyPrice(g, price, displayCcy) };
+  return {
+    price, cut, isHistoricalLow: false,
+    ...(g.price_unverified_since ? { unverified: true } : {}),
+    ...originalCurrencyPrice(g, price, displayCcy),
+  };
 }
 
 export function isWishlistOnSale(itadByKey, g) {
@@ -277,7 +282,7 @@ function cheaperDealPrice(a, b) {
 }
 
 export function nativeSaleUsable(native) {
-  return !!(native && (native.price != null || native.cut || native.originalPrice != null));
+  return !!(native && !native.unverified && (native.price != null || native.cut || native.originalPrice != null));
 }
 
 function finiteAmount(v) {

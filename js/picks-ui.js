@@ -282,7 +282,9 @@ export function renderPicks() {
       picksGrid.querySelectorAll(".pick-card:not(.sponsored-pick-card)"),
     );
     const existingKeys = existingCards.map(c => c.dataset.gameKey || "");
-    const sameRenderer = picksGrid.dataset.renderer === rendererTag;
+    const scoreFallback = String(state.prefs?.mcScoreFallback !== false);
+    const sameRenderer = picksGrid.dataset.renderer === rendererTag
+      && picksGrid.dataset.mcScoreFallback === scoreFallback;
     const hasSponsorNode = !!picksGrid.querySelector(".sponsored-pick-card");
     let handled = false;
     // Sponsor was dismissed: drop the ad tile and append the pick that was
@@ -325,6 +327,7 @@ export function renderPicks() {
       if (sponsoredHtml) parts.splice(Math.min(1, parts.length), 0, sponsoredHtml);
       picksGrid.innerHTML = parts.join("");
       picksGrid.dataset.renderer = rendererTag;
+      picksGrid.dataset.mcScoreFallback = scoreFallback;
       syncCoverFits(picksGrid);
     }
   } else {

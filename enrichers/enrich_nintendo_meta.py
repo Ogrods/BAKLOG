@@ -283,6 +283,13 @@ def main(argv: list[str] | None = None) -> int:
         stats.error(str(exc))
         return stats.finish("enrich_nintendo_meta", t0, exit_code=1)
 
+    # Share title-search results with every row that resolved to the same NSUID.
+    records = dict(records)
+    for rid, hit in search_hits.items():
+        nsuid = row_nsuid.get(rid)
+        if nsuid is not None and hit:
+            records[sku_for_nsuid(nsuid)] = hit
+
     # Phase 3: apply records onto rows.
     rows_updated = 0
     rows_matched = 0

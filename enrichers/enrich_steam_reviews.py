@@ -438,6 +438,11 @@ def main() -> int:
                 # Exception type only: request errors can echo the URL, which carries the API key.
                 stats.warn(f"reviews error for {g['name']} ({appid}): {type(e).__name__}")
                 continue
+            recorded_match = g.get("steam_appid") or g.get("steam_tags_appid")
+            if recorded_match and str(recorded_match) != str(int(appid)):
+                # Remove data from the earlier match before writing the new one,
+                # whether or not the new match has a review score.
+                clear_steam_match(g, previous_appid=recorded_match)
             if not apply_review_summary(g, reviews):
                 # The match is still valid when Steam has no review score yet.
                 if g.get("steam_appid") != int(appid):

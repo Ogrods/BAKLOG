@@ -765,15 +765,38 @@ def _merge_catalog_row(local: dict[str, Any], remote: dict[str, Any], *, filenam
             and remote_tags == local_tags
             and isinstance(local.get("steam_filled_fields"), list)
         ):
-            # Same match: fields the remote copy no longer carries were cleared there.
+            # Same match: only explicitly cleared fields are removed. An omitted
+            # field may simply never have been populated on the remote copy.
+            cleared = remote.get("steam_cleared_fields")
+            cleared_fields = {k for k in cleared if isinstance(k, str)} if isinstance(cleared, list) else set()
             for key in local["steam_filled_fields"]:
-                if isinstance(key, str) and key not in remote:
+                if isinstance(key, str) and key not in remote and key in cleared_fields:
                     merged.pop(key, None)
         if remote_has_match and "steam_applied_override" in local and "steam_applied_override" not in remote:
             # Remote catalog records the match without an applied override.
             if changed or remote_app is not None:
                 merged.pop("steam_applied_override", None)
+    if "price" in remote and "price_unverified_since" not in remote:
+        merged.pop("price_unverified_since", None)
     merged.update(remote)
+    if (
+        not native_steam
+        and not changed
+        and remote_tags is not None
+        and remote_tags == local_tags
+        and isinstance(local.get("steam_filled_fields"), list)
+    ):
+        retained = [
+            key
+            for key in local["steam_filled_fields"]
+            if isinstance(key, str) and key not in remote and key in merged
+        ]
+        if retained:
+            remote_filled = remote.get("steam_filled_fields")
+            current = list(remote_filled) if isinstance(remote_filled, list) else []
+            merged["steam_filled_fields"] = sorted(
+                set(k for k in current if isinstance(k, str)) | set(retained)
+            )
     return merged
 
 

@@ -178,42 +178,39 @@ def test_cancel_after_extract_does_not_mark_connected(
 ) -> None:
     """Late cancel must not persist credentials even if extract already returned."""
     started = threading.Event()
+    release = threading.Event()
     connected: list[str] = []
-    done = threading.Event()
 
     def extract_then_wait(_provider: str, session: object) -> dict[str, str]:
         started.set()
-        deadline = time.time() + 3.0
-        while time.time() < deadline:
-            if getattr(session, "is_cancelled", lambda: False)():
-                break
-            time.sleep(0.02)
+        assert release.wait(timeout=30.0)
         return {"token": "should-not-persist"}
 
+    monkeypatch.setattr(auth_manager, "clear_browser_session", lambda _p: None)
+    monkeypatch.setattr(
+        "auth.cdp_browser.ensure_chromium_executable", lambda on_progress=None: Path("chrome.exe")
+    )
     monkeypatch.setattr(auth_manager, "run_browser_auth", extract_then_wait)
     monkeypatch.setattr(
         auth_manager, "mark_connected", lambda p, _c: connected.append(p)
     )
     monkeypatch.setattr(auth_manager, "mark_invalid", lambda _p, error=None: None)
+    monkeypatch.setattr("auth.session_probe.probe_browser_session", lambda _p, _c: None)
 
-    real_finish = None
-
-    def _track_finish(self: object) -> None:
-        assert real_finish is not None
-        real_finish(self)
-        done.set()
-
-    from auth.runner import AuthSession
-
-    real_finish = AuthSession.finish
-    monkeypatch.setattr(AuthSession, "finish", _track_finish)
-
+    before = set(threading.enumerate())
     auth_manager.start_browser_auth("epic")
-    assert started.wait(timeout=3.0)
-    assert auth_manager.cancel_browser_auth("epic") is True
-    assert done.wait(timeout=3.0)
-    # Give the worker a beat past the cancelled return path.
-    time.sleep(0.1)
+    workers = [t for t in threading.enumerate() if t not in before and t.name == "auth-epic"]
+    try:
+        assert started.wait(timeout=30.0)
+        assert auth_manager.cancel_browser_auth("epic") is True
+    finally:
+        release.set()
+        # Cancellation finishes the session itself; join the worker to observe
+        # everything it does after extraction returns.
+        for worker in workers:
+            worker.join(timeout=30.0)
+    assert len(workers) == 1
+    assert not workers[0].is_alive()
     assert connected == []
 
 
@@ -246,26 +243,35 @@ def test_cancel_during_browser_download_skips_sign_in_window(
     """Cancel while the one-time browser downloads must not open the sign-in window."""
     downloading = threading.Event()
     download_returned = threading.Event()
+    release = threading.Event()
     launched: list[str] = []
 
     def slow_download(on_progress=None) -> Path:
         downloading.set()
-        deadline = time.time() + 3.0
-        while time.time() < deadline and auth_manager._unfinished_session_for("epic"):
-            time.sleep(0.02)
+        assert release.wait(timeout=30.0)
         download_returned.set()
         return Path("chrome.exe")
 
+    monkeypatch.setattr(auth_manager, "clear_browser_session", lambda _p: None)
     monkeypatch.setattr("auth.cdp_browser.ensure_chromium_executable", slow_download)
     monkeypatch.setattr(
         auth_manager, "run_browser_auth", lambda p, _s: launched.append(p) or {"token": "x"}
     )
     monkeypatch.setattr(auth_manager, "mark_connected", lambda _p, _c: None)
     monkeypatch.setattr(auth_manager, "mark_invalid", lambda _p, error=None: None)
+    monkeypatch.setattr("auth.session_probe.probe_browser_session", lambda _p, _c: None)
 
+    before = set(threading.enumerate())
     auth_manager.start_browser_auth("epic")
-    assert downloading.wait(timeout=3.0)
-    assert auth_manager.cancel_browser_auth("epic") is True
-    assert download_returned.wait(timeout=3.0)
-    time.sleep(0.1)
+    workers = [t for t in threading.enumerate() if t not in before and t.name == "auth-epic"]
+    try:
+        assert downloading.wait(timeout=30.0)
+        assert auth_manager.cancel_browser_auth("epic") is True
+    finally:
+        release.set()
+        for worker in workers:
+            worker.join(timeout=30.0)
+    assert download_returned.is_set()
+    assert len(workers) == 1
+    assert not workers[0].is_alive()
     assert launched == []

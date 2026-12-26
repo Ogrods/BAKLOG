@@ -35,7 +35,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]" time-machine
+          pip install -c requirements-lock.txt -e ".[dev]" time-machine
 
       # tests/conftest.py shifts the in-process clock when BAKLOG_CLOCK_OFFSET_DAYS
       # is set (libfaketime breaks time.sleep under Python on Linux).

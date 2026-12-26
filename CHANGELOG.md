@@ -68,6 +68,9 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Steam details refresh gradually, and Steam wishlist syncs apply new release dates and Early Access changes immediately
 - Nintendo wishlist sync keeps the previous wishlist when a page fails, and incremental syncs repair old Nintendo genres and store links
 - Store syncs and enrichment running at the same time keep each other's changes
+- A failed store chip or red status pill opens the fetcher log unless the store needs reconnect or is not connected, in which case it still opens Connections. Opening the log leaves Retry failed available until a successful run
+- Opening Connections from a failed chip or the red status pill dismisses only that fetcher's failure, keeping other failures from the same store available for Retry failed
+- Shift+click a failed chip to force-refresh it or retry missed titles when that fetcher supports it
 - Restoring an auto-hidden library row keeps it visible after the next library refresh. Store-only noise such as Epic Map Pack or PlayStation NFL hides that store's row only
 - Trophy and achievement popups now close when you move away from them, switch tabs, click elsewhere, or press Escape, and the Deep sync button is easier to reach
 - Escape closes the library More actions menu and the profile menu

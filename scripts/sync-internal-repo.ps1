@@ -129,9 +129,27 @@ function Assert-SafeManifestRelPath([string]$InternalRepo, [string]$rel) {
     }
 }
 
-function Copy-InternalPath([string]$RepoRoot, [string]$InternalRepo, [string]$rel) {
+function Test-PrivateTrackerPath([string]$Root, [string]$Path) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    foreach ($name in @("tracker.html", "tracker-git.html")) {
+        $canonical = [System.IO.Path]::GetFullPath((Join-Path $Root $name))
+        if ($full -ieq $canonical) { return $true }
+    }
+    return $false
+}
+
+function Assert-NonEmptyInternalFile($File) {
+    if (-not $File.PSIsContainer -and $File.Length -eq 0) {
+        throw "Refusing internal sync: empty file $($File.FullName). Restore its contents or remove the empty file before syncing."
+    }
+}
+
+function Copy-InternalPath([string]$RepoRoot, [string]$InternalRepo, [string]$rel, [switch]$ValidateOnly) {
     Assert-SafeManifestRelPath -InternalRepo $InternalRepo -rel $rel
     $src = Join-Path $RepoRoot $rel
+    # These files are owned by the private repo. They remain in the manifest so
+    # direct edits there are still staged, committed, and pushed.
+    if (Test-PrivateTrackerPath -Root $RepoRoot -Path $src) { return $false }
     if (-not (Test-Path -LiteralPath $src)) { return $false }
     $dest = Join-Path $InternalRepo $rel
     $repoRootFull = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd("\", "/") + [System.IO.Path]::DirectorySeparatorChar
@@ -147,6 +165,8 @@ function Copy-InternalPath([string]$RepoRoot, [string]$InternalRepo, [string]$re
         if ($srcItem.PSIsContainer) { $scanRoots = @(Get-ChildItem -LiteralPath $src -Recurse -File -Force -ErrorAction SilentlyContinue) }
         else { $scanRoots = @($srcItem) }
         foreach ($f in $scanRoots) {
+            if (Test-PrivateTrackerPath -Root $RepoRoot -Path $f.FullName) { continue }
+            Assert-NonEmptyInternalFile $f
             if ($f.Extension -match '\.(js|ts|md|json|txt|html)$') {
                 $hit = Select-String -LiteralPath $f.FullName -Pattern "discord.com/api/webhooks/" -SimpleMatch -ErrorAction SilentlyContinue
                 if ($hit) {
@@ -155,6 +175,7 @@ function Copy-InternalPath([string]$RepoRoot, [string]$InternalRepo, [string]$re
             }
         }
     }
+    if ($ValidateOnly) { return $true }
     $srcItem = Get-Item -LiteralPath $src
     if ($srcItem.PSIsContainer) {
         if (-not (Test-Path -LiteralPath $dest)) {
@@ -162,6 +183,8 @@ function Copy-InternalPath([string]$RepoRoot, [string]$InternalRepo, [string]$re
         }
         $srcRoot = $srcItem.FullName.TrimEnd("\", "/")
         Get-ChildItem -LiteralPath $src -Recurse -File -Force | ForEach-Object {
+            if (Test-PrivateTrackerPath -Root $RepoRoot -Path $_.FullName) { return }
+            Assert-NonEmptyInternalFile $_
             $relFile = $_.FullName.Substring($srcRoot.Length).TrimStart("\", "/")
             $destFile = Join-Path $dest $relFile
             $destParent = Split-Path $destFile -Parent
@@ -210,11 +233,79 @@ if (-not (Test-Path -LiteralPath (Join-Path $InternalRepo ".git"))) {
 Assert-SafeInternalDestination -SourceRoot $RepoRoot -DestRoot $InternalRepo
 $publicHeadBefore = Get-HeadSha $RepoRoot
 
+function Assert-PublicHeadUnchanged([string]$ExpectedHead) {
+    $after = Get-HeadSha $RepoRoot
+    if ($after -eq $ExpectedHead) { return }
+    $reset = Invoke-GitAt -Path $RepoRoot -GitArgs @("reset", "--hard", $ExpectedHead)
+    throw ("Internal sync committed to the public repo (inherited GIT_DIR). " +
+        "Reset public HEAD $after -> $ExpectedHead (git reset --hard exit $($reset.Code)). Refusing to continue.")
+}
+
+function Get-InternalGitDir([string]$InternalRepo) {
+    $gitDir = Join-Path $InternalRepo ".git"
+    if (Test-Path -LiteralPath $gitDir -PathType Container) { return $gitDir }
+    $r = Invoke-GitAt -Path $InternalRepo -GitArgs @("rev-parse", "--absolute-git-dir")
+    if ($r.Code -ne 0 -or -not $r.Text) {
+        throw "Could not inspect internal repo git state: $($r.Text)"
+    }
+    return $r.Text
+}
+
+function Test-InternalRebaseActive([string]$InternalRepo) {
+    $gitDir = Get-InternalGitDir $InternalRepo
+    foreach ($state in @("rebase-merge", "rebase-apply")) {
+        if (Test-Path -LiteralPath (Join-Path $gitDir $state)) { return $true }
+    }
+    return $false
+}
+
+function Get-InternalConflictState([string]$InternalRepo) {
+    $r = Invoke-GitAt -Path $InternalRepo -GitArgs @("ls-files", "--unmerged")
+    if ($r.Code -ne 0) {
+        throw "Could not check internal repo for unmerged paths: $($r.Text)"
+    }
+    $problems = @()
+    if ($r.Text) { $problems += "unmerged paths:`n$($r.Text)" }
+    $gitDir = Get-InternalGitDir $InternalRepo
+    foreach ($state in @("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")) {
+        if (Test-Path -LiteralPath (Join-Path $gitDir $state)) {
+            $problems += "git operation in progress: $state"
+        }
+    }
+    return ($problems -join "`n")
+}
+
+function Assert-NoInternalConflicts([string]$InternalRepo, [string]$Context = "") {
+    $state = Get-InternalConflictState $InternalRepo
+    if ($state) {
+        Assert-PublicHeadUnchanged $publicHeadBefore
+        $detail = if ($Context) { "`n$Context" } else { "" }
+        throw "Refusing internal sync: $InternalRepo has unresolved conflicts or an unfinished git operation. Resolve them before retrying.`n$state$detail"
+    }
+}
+
+function Assert-PrivateTrackersNonEmpty([string]$InternalRepo) {
+    foreach ($name in @("tracker.html", "tracker-git.html")) {
+        $file = Join-Path $InternalRepo $name
+        if (Test-Path -LiteralPath $file -PathType Leaf) {
+            Assert-NonEmptyInternalFile (Get-Item -LiteralPath $file -Force)
+        }
+    }
+}
+
 $paths = @(Get-Content -LiteralPath $ManifestFile | ForEach-Object {
     $line = $_.Trim()
     if (-not $line -or $line.StartsWith("#")) { return }
     $line
 } | Where-Object { $_ })
+
+Assert-NoInternalConflicts $InternalRepo
+Assert-PrivateTrackersNonEmpty $InternalRepo
+
+# Validate every manifest entry before writing anything to the private repo.
+foreach ($rel in $paths) {
+    Copy-InternalPath -RepoRoot $RepoRoot -InternalRepo $InternalRepo -rel $rel -ValidateOnly | Out-Null
+}
 
 $copied = @()
 foreach ($rel in $paths) {
@@ -264,14 +355,6 @@ if ($copied.Count -gt 0) {
     Write-Host "  Copied:      (none - manifest paths missing locally)" -ForegroundColor Yellow
 }
 
-function Assert-PublicHeadUnchanged([string]$ExpectedHead) {
-    $after = Get-HeadSha $RepoRoot
-    if ($after -eq $ExpectedHead) { return }
-    $reset = Invoke-GitAt -Path $RepoRoot -GitArgs @("reset", "--hard", $ExpectedHead)
-    throw ("Internal sync committed to the public repo (inherited GIT_DIR). " +
-        "Reset public HEAD $after -> $ExpectedHead (git reset --hard exit $($reset.Code)). Refusing to continue.")
-}
-
 function Resolve-InternalUpstream([string]$InternalRepo) {
     # Resolve a single (remote, branch) target; never consult FETCH_HEAD, since a
     # multi-ref FETCH_HEAD makes bare `git pull --rebase` fail with
@@ -306,18 +389,35 @@ function Sync-InternalUpstream([string]$InternalRepo, [string]$ManifestContent =
     }
     $onto = "$($up.Remote)/$($up.Branch)"
     $rebase = Invoke-GitAt -Path $InternalRepo -GitArgs @("rebase", "--autostash", $onto)
-    if ($rebase.Code -eq 0) { return $true }
+    # Git can exit successfully even when restoring the autostash left conflicts.
+    # Preserve that working tree and stash for manual resolution.
+    if ($rebase.Code -eq 0) {
+        Assert-NoInternalConflicts -InternalRepo $InternalRepo -Context $rebase.Text
+        return $true
+    }
 
     # Auto-resolve if SYNC-MANIFEST.txt timestamp metadata is the sole conflict.
     $conflicts = Invoke-GitAt -Path $InternalRepo -GitArgs @("diff", "--name-only", "--diff-filter=U")
+    if ($conflicts.Code -ne 0) {
+        Assert-PublicHeadUnchanged $publicHeadBefore
+        throw "Could not check internal repo for rebase conflicts: $($conflicts.Text)"
+    }
     $unmerged = @($conflicts.Text -split "\r?\n" | Where-Object { $_.Trim() } | ForEach-Object { $_.Trim() })
-    if ($ManifestContent -and $unmerged.Count -eq 1 -and $unmerged[0] -eq "SYNC-MANIFEST.txt") {
+    if ($ManifestContent -and $unmerged.Count -eq 1 -and $unmerged[0] -eq "SYNC-MANIFEST.txt" -and (Test-InternalRebaseActive $InternalRepo)) {
         Set-Content -Path (Join-Path $InternalRepo "SYNC-MANIFEST.txt") -Value $ManifestContent -Encoding UTF8
         $reAdd = Invoke-GitAt -Path $InternalRepo -GitArgs @("add", "--", "SYNC-MANIFEST.txt")
         if ($reAdd.Code -eq 0) {
             $cont = Invoke-GitAt -Path $InternalRepo -GitArgs @("-c", "core.editor=true", "rebase", "--continue")
-            if ($cont.Code -eq 0) { return $true }
+            if ($cont.Code -eq 0) {
+                Assert-NoInternalConflicts -InternalRepo $InternalRepo -Context $cont.Text
+                return $true
+            }
         }
+    }
+
+    # If the rebase already finished, preserve any autostash conflicts.
+    if (-not (Test-InternalRebaseActive $InternalRepo)) {
+        Assert-NoInternalConflicts -InternalRepo $InternalRepo -Context $rebase.Text
     }
 
     Invoke-GitAt -Path $InternalRepo -GitArgs @("rebase", "--abort") | Out-Null
@@ -331,6 +431,9 @@ if ($NoCommit) {
     Assert-PublicHeadUnchanged $publicHeadBefore
     exit 0
 }
+
+Assert-NoInternalConflicts $InternalRepo
+Assert-PrivateTrackersNonEmpty $InternalRepo
 
 if (-not $Message) {
     $Message = "sync internal docs from steam-backlog at $gitHead"
@@ -396,6 +499,8 @@ if ($Push) {
         Write-Host "  Push:        up to date (nothing to push)" -ForegroundColor DarkGray
     } else {
         for ($attempt = 1; $attempt -le 3; $attempt++) {
+            Assert-NoInternalConflicts $InternalRepo
+            Assert-PrivateTrackersNonEmpty $InternalRepo
             $up = Resolve-InternalUpstream $InternalRepo
             $pushArgs = if ($up.HasUpstream) { @("push") } else { @("push", "-u", $up.Remote, "HEAD:$($up.Branch)") }
             $pushResult = Invoke-GitAt -Path $InternalRepo -GitArgs $pushArgs

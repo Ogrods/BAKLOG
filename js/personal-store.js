@@ -8,6 +8,66 @@ import {
 } from './personal-visibility-merge.js';
 
 const VISIBILITY_BASE_KEY = 'baklog-personal-visibility-base';
+const STEAM_PENDING_KEY = 'baklog-steam-match-pending';
+const PUT_TIMEOUT_MS = 30_000;
+const pendingSteamMemory = new Map();
+
+function isRecord(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+function readPendingSteam(key = profileScopedStorageKey(STEAM_PENDING_KEY)) {
+  if (pendingSteamMemory.has(key)) return Object.assign(Object.create(null), pendingSteamMemory.get(key));
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '{}');
+    return isRecord(parsed) ? Object.assign(Object.create(null), parsed) : Object.create(null);
+  } catch {
+    return Object.create(null);
+  }
+}
+
+function writePendingSteam(key, pending) {
+  try {
+    if (Object.keys(pending).length) localStorage.setItem(key, JSON.stringify(pending));
+    else localStorage.removeItem(key);
+    pendingSteamMemory.delete(key);
+  } catch {
+    pendingSteamMemory.set(key, { ...pending });
+  }
+}
+
+function sameOverride(a, b) {
+  return (a ?? null) === (b ?? null);
+}
+
+/** Remember a Steam match edit until the server confirms it was saved. */
+export function recordPendingSteamMatch(gameKey, value) {
+  const key = profileScopedStorageKey(STEAM_PENDING_KEY);
+  const pending = readPendingSteam(key);
+  pending[gameKey] = {
+    value: value ?? null,
+    rev: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  };
+  writePendingSteam(key, pending);
+}
+
+function acknowledgePendingSteam(key, sentPending, payload, doc) {
+  const current = readPendingSteam(key);
+  let changed = false;
+  for (const [game, entry] of Object.entries(sentPending)) {
+    if (!isRecord(entry) || current[game]?.rev !== entry.rev) continue;
+    const sent = payload.personal?.[game];
+    if (!isRecord(sent) || !Object.prototype.hasOwnProperty.call(sent, 'steam_match_override')) continue;
+    if (!sameOverride(sent.steam_match_override, entry.value)) continue;
+    if (isRecord(doc?.personal)) {
+      const saved = doc.personal[game];
+      if (!isRecord(saved) || !sameOverride(saved.steam_match_override, entry.value)) continue;
+    }
+    delete current[game];
+    changed = true;
+  }
+  if (changed) writePendingSteam(key, current);
+}
 
 function loadVisibilityBase() {
   try {
@@ -57,6 +117,8 @@ export const personalStore = (() => {
   let profileSwitchSaveBlock = false;
   let baseDropped = null;
   let lastSaveFailed = false;
+  let steamRetryTimer = null;
+  let steamRetries = 0;
   const PUSH_DEBOUNCE_MS = 600;
 
   function rememberServerDoc(doc) {
@@ -251,7 +313,11 @@ export const personalStore = (() => {
       if (rec.hltb_override != null && rec.hltb_override !== '' && merged.hltb_override == null) {
         merged.hltb_override = rec.hltb_override;
       }
-      if (rec.steam_match_override != null && rec.steam_match_override !== '' && merged.steam_match_override == null) {
+      // A present null is an explicit server reset; only fill an absent field.
+      if (
+        rec.steam_match_override != null && rec.steam_match_override !== ''
+        && !Object.prototype.hasOwnProperty.call(merged, 'steam_match_override')
+      ) {
         merged.steam_match_override = rec.steam_match_override;
       }
       if (rec.hidden === true) merged.hidden = true;
@@ -322,6 +388,32 @@ export const personalStore = (() => {
         personal = _mergePersonalPreferMeaningful(personal, legacyPersonal);
       }
       const serverPersonal = serverDoc.personal || {};
+      const pendingKey = profileScopedStorageKey(STEAM_PENDING_KEY);
+      const pendingSteam = readPendingSteam(pendingKey);
+      let steamChanged = false;
+      for (const [key, entry] of Object.entries(pendingSteam)) {
+        if (!isRecord(entry) || key.startsWith('__')) continue;
+        personal = { ...personal };
+        personal[key] = {
+          ...(isRecord(personal[key]) ? personal[key] : {}),
+          steam_match_override: entry.value ?? null,
+        };
+        const saved = serverPersonal[key];
+        if (isRecord(saved) && Object.prototype.hasOwnProperty.call(saved, 'steam_match_override')
+            && sameOverride(saved.steam_match_override, entry.value)) {
+          delete pendingSteam[key];
+          writePendingSteam(pendingKey, pendingSteam);
+        } else {
+          steamChanged = true;
+        }
+      }
+      for (const [key, rec] of Object.entries(personal)) {
+        if (key.startsWith('__') || !isRecord(rec)) continue;
+        const value = rec.steam_match_override;
+        if (value != null && value !== '' && !sameOverride(value, serverPersonal[key]?.steam_match_override)) {
+          steamChanged = true;
+        }
+      }
       const serverDismissCount = _dismissalEntryCount(serverPersonal);
       const mergedDismissCount = _dismissalEntryCount(personal);
       const merged = _nonBacklogCount(personal) > _nonBacklogCount(serverPersonal);
@@ -332,7 +424,7 @@ export const personalStore = (() => {
       saveVisibilityBase(serverDoc);
       applyServerDoc({ ...serverDoc, personal });
       initComplete = true;
-      if (merged || dismissGrew || visibilityChanged) {
+      if (merged || dismissGrew || visibilityChanged || steamChanged) {
         dirty = true;
         clearTimeout(pushTimer);
         pushTimer = setTimeout(flush, PUSH_DEBOUNCE_MS);
@@ -357,6 +449,11 @@ export const personalStore = (() => {
     pendingMigration = null;
     initComplete = true;
     const ok = await putPayload(payload);
+    if (!ok) {
+      // The user approved this upload; keep it pending so a later save retries.
+      dirty = true;
+      lastSaveFailed = true;
+    }
     if (ok && dirty) flush();
     return ok;
   }
@@ -401,12 +498,27 @@ export const personalStore = (() => {
 
   async function putPayload(original) {
     const payload = withBase(original);
+    const pendingKey = profileScopedStorageKey(STEAM_PENDING_KEY);
+    const sentPending = readPendingSteam(pendingKey);
     inFlight = (async () => {
-      try {
+      const controller = new AbortController();
+      let timer;
+      let timedOut = false;
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          const err = new Error('Saving personal data timed out');
+          err.name = 'TimeoutError';
+          reject(err);
+          controller.abort(err);
+        }, PUT_TIMEOUT_MS);
+      });
+      const request = (async () => {
         const res = await baklogFetch('/api/personal', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
+          signal: controller.signal,
         });
         if (!res.ok) {
           if (res.status === 409) {
@@ -419,9 +531,15 @@ export const personalStore = (() => {
           } else {
             console.warn('[personalStore] PUT failed', res.status, await res.text().catch(() => ''));
           }
-          return false;
+          return { ok: false };
         }
-        rememberServerDoc(await res.json());
+        return { ok: true, doc: await res.json() };
+      })();
+      try {
+        const result = await Promise.race([request, deadline]);
+        if (!result.ok || timedOut) return false;
+        rememberServerDoc(result.doc);
+        acknowledgePendingSteam(pendingKey, sentPending, payload, serverDoc);
         if (!payload.profile || payload.profile === activeProfileId()) {
           saveVisibilityBase(serverDoc);
         }
@@ -431,6 +549,7 @@ export const personalStore = (() => {
         console.warn('[personalStore] PUT errored', err);
         return false;
       } finally {
+        clearTimeout(timer);
         inFlight = null;
       }
     })();
@@ -451,13 +570,30 @@ export const personalStore = (() => {
     if (!isMeaningful(snap)) return;
     const ok = await putPayload(snap);
     lastSaveFailed = !ok;
-    if (!ok) dirty = true;
+    if (!ok) {
+      dirty = true;
+      scheduleSteamRetry();
+    } else {
+      steamRetries = 0;
+    }
+  }
+
+  function scheduleSteamRetry() {
+    if (profileSwitchSaveBlock || !initComplete || steamRetryTimer) return;
+    if (!Object.keys(readPendingSteam()).length || steamRetries >= 3) return;
+    const delay = 2000 * (2 ** steamRetries);
+    steamRetries += 1;
+    steamRetryTimer = setTimeout(() => {
+      steamRetryTimer = null;
+      if (!profileSwitchSaveBlock && initComplete) void flush();
+    }, delay);
   }
 
   /** Persist every pending personal edit before a fetcher reads personal.json. */
   async function flushBeforeFetch() {
-    if (profileSwitchSaveBlock) return true;
+    if (profileSwitchSaveBlock) return false;
     flushLocalSaveFn();
+    if (pendingMigration) return false;
     if (apiAvailable !== true || !initComplete) return true;
     for (let attempt = 0; attempt < 5; attempt++) {
       await flush();
@@ -504,6 +640,8 @@ export const personalStore = (() => {
     if (apiAvailable === true) {
       await flush();
     }
+    clearTimeout(steamRetryTimer);
+    steamRetryTimer = null;
     dirty = false;
     initComplete = false;
     profileSwitchSaveBlock = true;
@@ -530,6 +668,7 @@ export const personalStore = (() => {
     uploadLocalToServer,
     dismissMigration,
     isProfileSwitchSaveBlocked,
+    hasPendingMigration: () => !!pendingMigration,
   };
 })();
 

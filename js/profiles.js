@@ -62,6 +62,7 @@ export const LS_PRO_WELCOME = 'baklog-pro-welcome';
 
 export const PROFILE_SCOPED_STORAGE_KEYS = Object.freeze([
   'baklog-personal-visibility-base',
+  'baklog-steam-match-pending',
   PREFS_KEY,
   ITAD_SNAPSHOT_PREFIX,
   CLAIMS_SNAPSHOT_PREFIX,

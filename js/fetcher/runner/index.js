@@ -1041,6 +1041,7 @@ export const fetcherRunner = (() => {
       if (!auto) scrollPopoverModule('top');
       return false;
     }
+    const submitCancelEpoch = getCancelEpoch();
     await loadFetcherSources(true);
     const src = source(key);
     if (!src || runStateByKey.has(key) || submitInFlightKeys.has(key)) {
@@ -1125,8 +1126,8 @@ export const fetcherRunner = (() => {
     submitInFlightKeys.add(key);
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-      if (cancelInFlight) return false;
-      if (!(await flushPersonalBeforeFetch(logEvent)) || cancelInFlight) return false;
+      if (cancelInFlight || getCancelEpoch() !== submitCancelEpoch) return false;
+      if (!(await flushPersonalBeforeFetch(logEvent)) || cancelInFlight || getCancelEpoch() !== submitCancelEpoch) return false;
       try {
         res = await fetchWithTimeoutAndProbe(url, { method: 'POST' });
       } catch (err) {
@@ -1143,7 +1144,7 @@ export const fetcherRunner = (() => {
       await syncFromServer();
       const canRetry =
         attempt === 0
-        && !cancelInFlight
+        && !cancelInFlight && getCancelEpoch() === submitCancelEpoch
         && !runStateByKey.has(key)
         && !isQueueFullForKey(key);
       if (!canRetry) return false;

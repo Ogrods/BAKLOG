@@ -8,7 +8,7 @@ export function personalStorageKey() {
 export function manualStorageKey() {
   return profileScopedStorageKey(MANUAL_KEY);
 }
-import { personalStore, configurePersonalStore } from './personal-store.js';
+import { personalStore, configurePersonalStore, recordPendingSteamMatch } from './personal-store.js';
 import { noteDownstreamSync } from './propagation-trace.js';
 import { createMemo } from './memo.js';
 import {
@@ -1010,6 +1010,9 @@ export function setPersonalByKey(key, field, value, options) {
     }
   }
   state.personal[key][field] = value;
+  if (field === "steam_match_override" && !personalStore.isProfileSwitchSaveBlocked?.()) {
+    recordPendingSteamMatch(key, value);
+  }
   window._dataVersion = (window._dataVersion || 0) + 1;
   personalMemo.bump();
   savePersonal();
@@ -1150,15 +1153,20 @@ function hideStoreScopedNoise(g, options) {
   return true;
 }
 
-/** Auto-hide catalog noise rows (streaming apps, vouchers, etc.) via personal.hidden. */
-export function seedNoiseAutoHidden(games, { itchIsGameFn } = {}) {
+/** Apply several visibility changes and notify once before rendering. */
+export function batchVisibilityChanges(fn) {
   _visibilitySuspendDepth++;
   try {
-    return _seedNoiseAutoHidden(games, { itchIsGameFn });
+    return fn();
   } finally {
     _visibilitySuspendDepth--;
     if (!_visibilitySuspendDepth && _visibilityChangeHandler) _visibilityChangeHandler();
   }
+}
+
+/** Auto-hide catalog noise rows (streaming apps, vouchers, etc.) via personal.hidden. */
+export function seedNoiseAutoHidden(games, { itchIsGameFn } = {}) {
+  return batchVisibilityChanges(() => _seedNoiseAutoHidden(games, { itchIsGameFn }));
 }
 
 function _seedNoiseAutoHidden(games, { itchIsGameFn } = {}) {

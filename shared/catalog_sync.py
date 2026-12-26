@@ -399,6 +399,21 @@ def _merge(state: _State, output: dict) -> dict:
     return result
 
 
+def restore_catalog_row(path: Path, row: dict) -> dict:
+    """Apply concurrent changes to a carried row restored after an Undo.
+
+    Called while ``write_merged`` holds the catalog lock.
+    """
+    state = _states.get(_key(path)) if _is_catalog(path) else None
+    if state is None or not state.changed:
+        return row
+    ident = next(iter(_index([row])))
+    if ident in state.removed:
+        return row
+    merged = _merge(state, {"games": [row]})
+    return merged["games"][0] if merged["games"] else row
+
+
 def write_merged(
     path: Path,
     text: str,

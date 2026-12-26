@@ -57,6 +57,40 @@ def _final_dual_source_rows(
     return kept, len(kept) != len(rows)
 
 
+def _restore_undone_rows(
+    pending: dict[str, Any], rows: list[Any], disk: Path
+) -> list[Any]:
+    pruned = pending.get("pruned") or []
+    if not pruned:
+        return rows
+    dropped = load_dropped_ids(pending["path"])
+    key_fn = pending["key_fn"]
+    present = {key_fn(r) for r in rows if isinstance(r, dict)}
+    fresh = {key_fn(r) for r in pending["fresh"]}
+    restored = list(rows)
+    for row in pruned:
+        key = key_fn(row)
+        if key in present or key in fresh or _is_dropped(row, dropped, key):
+            continue
+        restored.append(catalog_sync.restore_catalog_row(disk, dict(row)))
+        present.add(key)
+    return restored if len(restored) != len(rows) else rows
+
+
+def discard_pending_pruned_rows(predicate: Callable[[dict[str, Any]], bool]) -> None:
+    """Exclude pruned rows that a store-specific pass would also discard."""
+    pending = _pending()
+    if pending is not None:
+        pending["pruned"] = [r for r in pending.get("pruned", []) if not predicate(r)]
+
+
+def pending_personal_lock():
+    """Lock personal data before a caller acquires another commit lock."""
+    pending = _pending()
+    target = pending["path"] if pending is not None else personal_path()
+    return personal_file_lock(target, create=False)
+
+
 def _commit_pending_expiration(pending: dict[str, Any], rows: list[Any] | None) -> None:
     _pending_local.value = None
     key_fn = pending["key_fn"]
@@ -97,8 +131,14 @@ def _write_with_pending(disk: Path, text: str) -> None:
             if data is None:
                 return merged_text
             rows = data["games"]
-            if pending["dual"]:
-                kept, changed = _final_dual_source_rows(pending, rows)
+            if pending["dual"] or pending.get("pruned"):
+                kept = rows
+                changed = False
+                if pending["dual"]:
+                    kept, changed = _final_dual_source_rows(pending, rows)
+                restored = _restore_undone_rows(pending, kept, disk)
+                changed = changed or len(restored) != len(kept)
+                kept = restored
                 if changed:
                     rows = kept
                     data["games"] = kept
@@ -373,7 +413,17 @@ def filter_user_dropped_rows(
     if not active:
         return items, 0
     fn = key_fn or row_key_by_id
-    kept = [r for r in items if not _is_dropped(r, active, fn(r))]
+    kept: list[dict[str, Any]] = []
+    for r in items:
+        if _is_dropped(r, active, fn(r)):
+            if dropped is None:
+                prefiltered = getattr(_pending_local, "prefiltered", None)
+                if prefiltered is None:
+                    prefiltered = []
+                    _pending_local.prefiltered = prefiltered
+                prefiltered.append(dict(r))
+        else:
+            kept.append(r)
     return kept, len(items) - len(kept)
 
 
@@ -492,6 +542,7 @@ def apply_carry_forward(
     fresh_input = games_out
     retained_keys: set[str] = set()
     current_keys: set[str] = set()
+    pruned_rows: list[dict[str, Any]] = []
     if current_rows is not None:
         current_keys = {key_fn(r) for r in current_rows}
         fresh_input = []
@@ -504,14 +555,24 @@ def apply_carry_forward(
             elif not _is_dropped(r, dropped, key):
                 retained_keys.add(key)
                 combined.append(r)
+            else:
+                pruned_rows.append(dict(r))
         games_out = combined
         fresh_input = [*fresh_input, *current_rows]
+        # Dual-source fetchers may prune the other source before calling here.
+        occupied = {key_fn(r) for r in games_out} | current_keys
+        for r in getattr(_pending_local, "prefiltered", None) or []:
+            key = key_fn(r)
+            if key not in occupied and _is_dropped(r, dropped, key):
+                pruned_rows.append(dict(r))
+    _pending_local.prefiltered = []
 
     _pending_local.value = {
         "path": personal_path(),
         "key_fn": key_fn,
         "fresh": [dict(r) for r in fresh_input],
         "dual": current_rows is not None,
+        "pruned": pruned_rows,
     }
     if no_carry:
         return games_out
@@ -525,6 +586,13 @@ def apply_carry_forward(
             if _is_dropped(row, dropped, key):
                 if key not in fresh_keys:
                     pruned += 1
+                    if preserve_missing:
+                        restored = dict(row)
+                    else:
+                        restored = carry_forward_missing(
+                            [], [row], key_fn=key_fn, now_iso=now_iso or datetime.now(UTC).isoformat()
+                        )[0]
+                    pruned_rows.append(restored)
                 continue
             kept.append(row)
         existing_rows = kept

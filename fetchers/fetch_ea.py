@@ -46,6 +46,7 @@ from fetchers._base import (
     catalog_file,
     configure_stdout,
     merge_cached_row,
+    pending_personal_lock,
     refuse_drift_result,
     refuse_empty_result,
     row_key_by_id,
@@ -562,7 +563,8 @@ def _main() -> int:
         "game_count": len(games_out),
         "games": sorted(games_out, key=lambda g: g["name"].lower()),
     }
-    with ea_connection_guard(_run_generation or "") as current:
+    # Personal saves take the personal lock before resetting the secrets cache.
+    with pending_personal_lock(), ea_connection_guard(_run_generation or "") as current:
         if not current:
             return _changed_exit()
         refused = write_catalog_guarded(

@@ -215,16 +215,6 @@ def save_personal_doc(payload: dict[str, Any], *, allow_empty: bool = False) -> 
     """Atomic write: fsync'd temp file + os.replace(). Never partial; never corrupted."""
     with _personal_lock, personal_file_lock(personal_path()):
         validated = _validate_personal_payload(payload)
-        base = payload.get("base_dropped_ids")
-        if isinstance(base, dict):
-            current = load_personal_doc().get("personal") or {}
-            incoming = validated["personal"]
-            if DROPPED_IDS_KEY in incoming or DROPPED_IDS_KEY in current or base:
-                merged = merge_dropped_ids(
-                    base, incoming.get(DROPPED_IDS_KEY), current.get(DROPPED_IDS_KEY)
-                )
-                if merged != _dropped_sets(incoming.get(DROPPED_IDS_KEY)):
-                    validated["personal"] = {**incoming, DROPPED_IDS_KEY: merged}
         if not allow_empty and _personal_payload_is_empty(validated):
             existing = load_personal_doc()
             if _personal_doc_is_meaningful(existing):
@@ -235,6 +225,16 @@ def save_personal_doc(payload: dict[str, Any], *, allow_empty: bool = False) -> 
                     flush=True,
                 )
                 raise PersonalEmptyOverwriteError("refusing empty overwrite")
+        base = payload.get("base_dropped_ids")
+        if isinstance(base, dict):
+            current = load_personal_doc().get("personal") or {}
+            incoming = validated["personal"]
+            if DROPPED_IDS_KEY in incoming or DROPPED_IDS_KEY in current or base:
+                merged = merge_dropped_ids(
+                    base, incoming.get(DROPPED_IDS_KEY), current.get(DROPPED_IDS_KEY)
+                )
+                if merged != _dropped_sets(incoming.get(DROPPED_IDS_KEY)):
+                    validated["personal"] = {**incoming, DROPPED_IDS_KEY: merged}
         doc = _empty_personal_doc()
         doc.update(validated)
         doc["updated_at"] = time.time()

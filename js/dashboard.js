@@ -23,8 +23,9 @@ import {
   hltbClearByYearsTitle,
 } from './game-core.js';
 import { getPersonal, wishlistGamesBase } from './personal-storage.js';
-import { getDealInfo, isWishlistOnSale, effectiveDiscountPercent } from './deals.js';
-import { isWishlistDealSurfacesAvailable } from './itad-deal-gate.js';
+import { dealRenderSignature, isWishlistOnSale } from './deals.js';
+import { displayCurrency } from './currency.js';
+import { isItadDealsAvailable, isWishlistDealSurfacesAvailable } from './itad-deal-gate.js';
 import { ensureChartJs } from './chart-loader.js';
 import { animateCount, countUpDurationForDelta, dashboardLibraryGames, heroCounterAction, sortStoresByDisplayOrder } from './dashboard-shared.js';
 import { isSurfaceAnimating } from './library-count-animation.js';
@@ -119,17 +120,9 @@ export function dashboardFingerprint() {
   const wishlistBase = wishlistGamesBase();
   const dealParts = [];
   for (const g of wishlistBase) {
-    const d = getDealInfo(g);
-    dealParts.push([
-      gameKey(g),
-      effectiveDiscountPercent(g),
-      d?.price ?? "",
-      d?.shop ?? "",
-      d?.source ?? "",
-      d?.isHistoricalLow ? 1 : 0,
-    ].join(":"));
+    dealParts.push([gameKey(g), dealRenderSignature(g)]);
   }
-  const dealSig = dealParts.join("|");
+  const dealSig = JSON.stringify(dealParts);
   return JSON.stringify({
     // Omit _dataVersion — it bumps on every merge (including no-op wishlist
     // re-fetches) and would defeat this fingerprint, forcing chart teardown.
@@ -141,6 +134,8 @@ export function dashboardFingerprint() {
     rc: recentCount,
     rm: recentMax,
     ds: dealSig,
+    dc: displayCurrency(),
+    itad: isItadDealsAvailable(),
     // Wishlist size: a no-discount add leaves dealSig unchanged but still moves
     // the scoreboard's "of N" total.
     wl: wishlistBase.length,

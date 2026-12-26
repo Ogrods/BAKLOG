@@ -3,6 +3,7 @@
  */
 
 import { state } from './state.js';
+import { isItadDealsAvailable } from './connections-status.js';
 
 const COUNTRY_CURRENCY = {
   US: 'USD',
@@ -80,7 +81,7 @@ export function normalizeCurrencyCode(code, country) {
 
 /** ISO 4217 code used for ITAD-backed deal display and dashboard totals. */
 export function displayCurrency() {
-  const meta = state.libraryMeta?.itad;
+  const meta = isItadDealsAvailable() ? state.libraryMeta?.itad : null;
   if (meta?.currency) return normalizeCurrencyCode(meta.currency);
   if (meta?.country) return countryToCurrency(meta.country);
   return 'USD';

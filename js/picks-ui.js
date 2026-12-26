@@ -19,6 +19,7 @@ import { safeCoverAttrUrl } from './covers.js';
 import { storeLogoHtml } from './store-logos.js';
 import {
   getDealInfo,
+  dealRenderSignature,
   dealScore,
   dealDroppedBadgeHtml,
   isOwnedByTitle,
@@ -63,14 +64,7 @@ export function pickCardHtml(g, opts = {}) {
 }
 
 function dealCardRenderSig(g) {
-  const d = getDealInfo(g);
-  return [
-    d?.price ?? "",
-    effectiveDiscountPercent(g),
-    d?.shop || "",
-    d?.isHistoricalLow ? 1 : 0,
-    d?.source || "",
-  ].join(":");
+  return dealRenderSignature(g);
 }
 
 export function dealCardHtml(g) {
@@ -289,7 +283,10 @@ export function renderPicks() {
     if (sameRenderer && !sponsorSlot && hasSponsorNode && existingKeys.length === limit - 1) {
       const expectedKeys = data.slice(0, limit - 1).map(g => gameKey(g));
       const keysMatch = expectedKeys.every((k, i) => existingKeys[i] === k);
-      if (keysMatch && data.length >= limit) {
+      const dealsMatch = rendererTag !== "deal" || existingCards.every(
+        (card, i) => (card.dataset.dealSig || "") === dealCardRenderSig(data[i]),
+      );
+      if (keysMatch && dealsMatch && data.length >= limit) {
         picksGrid.querySelector(".sponsored-pick-card")?.remove();
         picksGrid.insertAdjacentHTML("beforeend", renderCardForGrid(data[limit - 1]));
         document.getElementById("pickMeta").textContent = `${limit} of ${data.length}`;

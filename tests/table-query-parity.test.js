@@ -16,6 +16,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { state } from '../js/state.js';
 import { displayCurrency } from '../js/currency.js';
+import { setAuthStatusSnapshot } from '../js/connections-status.js';
 
 import * as coreCanon from '../js/game-core.js';
 import * as dealsCanon from '../js/deals.js';
@@ -128,6 +129,7 @@ const PERSONAL = {
 };
 
 function setupState() {
+  setAuthStatusSnapshot([{ key: 'itad', status: 'connected' }]);
   // Unique data version so getPersonal()'s memo never returns a stale record
   // cached by an earlier test file under the same key.
   window._dataVersion = Date.now();

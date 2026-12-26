@@ -10,7 +10,7 @@ import {
 // DOM-free module) so the worker/table path can never drift from the genre
 // filter chips / dashboard genre breakdown. See tests/table-query-parity.test.js.
 import { gameMatchesGenreFilters } from './genres.js';
-import { visibleItchGames } from './connections-status.js';
+import { isItadDealsAvailable, visibleItchGames } from './connections-status.js';
 import { mcOffsetFor, scoreInfo, scoreValue } from './score.js';
 
 const HLTB_BUCKETS_QUERY = [
@@ -184,7 +184,19 @@ function parsePriceLike(v) {
   return m ? parseFloat(m[0]) : null;
 }
 
+let _workerItadAvailable = null;
+
+/** Worker receives the main thread's ITAD connection state with each query. */
+export function setWorkerItadAvailable(available) {
+  _workerItadAvailable = !!available;
+}
+
+function itadLookupAllowed() {
+  return _workerItadAvailable ?? isItadDealsAvailable();
+}
+
 function getItadForGame(itadByKey, g) {
+  if (!itadLookupAllowed() || !itadByKey) return null;
   const key = gameKey(g);
   if (itadByKey[key]) return itadByKey[key];
   const ng = normalizeGame(g);
@@ -487,7 +499,8 @@ function customListFilterKeysFromPrefs(prefs) {
 }
 
 export function buildQueryContext(state, params) {
-  const itadMeta = state.libraryMeta?.itad;
+  const itadAvailable = isItadDealsAvailable();
+  const itadMeta = itadAvailable ? state.libraryMeta?.itad : null;
   let displayCurrency = 'USD';
   if (itadMeta?.currency) {
     const c = String(itadMeta.currency).trim().toUpperCase();
@@ -510,7 +523,8 @@ export function buildQueryContext(state, params) {
       ? state.wishlistCrossStoreHiddenKeys
       : state.crossStoreHiddenKeys,
     ownedNormNames: state.ownedNormNames,
-    itadByKey: state.itadByKey,
+    itadAvailable,
+    itadByKey: itadAvailable ? state.itadByKey : {},
     cleanupModeActive: state.cleanupModeActive,
     sortKey: state.sortKey,
     sortDir: state.sortDir,

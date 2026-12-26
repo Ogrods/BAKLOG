@@ -20,9 +20,11 @@ import {
   wishlistEntryStore,
 } from './game-core.js';
 import { isPlatformToken } from './genres.js';
+import { isEarlyAccess } from './table-query.js';
 import { savePrefs } from './prefs.js';
 import { refreshFilterUI, switchView } from './filters-ui.js';
 import { affiliateUrl } from './affiliate.js';
+import { isItadDealsAvailable } from './connections-status.js';
 
 /** Cut-depth modifier class — emerald default, big-gradient for 50%+,
  *  amber→red→pink gradient for 75%+. Matches the pre-CSS-extract project. */
@@ -340,6 +342,7 @@ export function isOwnedByTitle(name) {
 export { isCleanupCandidate };
 
 export function getItadForGame(g) {
+  if (!isItadDealsAvailable()) return null;
   const key = gameKey(g);
   if (state.itadByKey[key]) return state.itadByKey[key];
   const ng = normalizeGame(g);
@@ -360,6 +363,7 @@ function itadKeysForGame(g) {
 }
 
 export function itadPriceDropped(g) {
+  if (!isItadDealsAvailable()) return false;
   for (const k of itadKeysForGame(g)) {
     if (state.itadPriceDroppedKeys.has(k)) return true;
   }
@@ -650,6 +654,36 @@ export function dealShopShort(shop) {
 export function shopSlug(shop) {
   const short = dealShopShort(shop);
   return String(short || shop || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+/** Fields that affect displayed deal prices and badges on dashboard and picks. */
+export function dealRenderSignature(g) {
+  const d = getDealInfo(g);
+  return JSON.stringify([
+    d?.price ?? null,
+    d?.currency || displayCurrency(),
+    displayCurrency(),
+    d?.regular ?? null,
+    d?.cut ?? null,
+    effectiveDiscountPercent(g),
+    d?.shop ?? "",
+    d?.source ?? "",
+    d?.url ?? null,
+    !!d?.isHistoricalLow,
+    !!d?.isHistoricalLowYear,
+    d?.lowKind ?? null,
+    d?.historyLowAll ?? null,
+    d?.historyLowYear ?? null,
+    itadPriceDropped(g),
+    !!isOwnedByTitle(g.name),
+    wishlistEntryStore(g),
+    state.wishlistCrossStoreOwnedStores?.get(gameKey(g)) || [],
+    !!g.manual,
+    isEarlyAccess(g),
+    g.steam_review_percent ?? null,
+    g.metacritic_score ?? null,
+    d ? computeWishlistWoba(g, d, d.cut || 0) : null,
+  ]);
 }
 
 export function effectiveDiscountPercent(g) {

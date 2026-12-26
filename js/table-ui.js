@@ -60,8 +60,9 @@ import {
 import { getCoopFilterMode } from './prefs.js';
 import { switchView, hideViewLoading } from './filters-ui.js';
 import { buildTableEmptyStateHtml } from './table-empty-state.js';
-import { visibleItchGames } from './connections-status.js';
+import { isItadDealsAvailable, visibleItchGames } from './connections-status.js';
 import { formatPrice } from './table-price-format.js';
+import { registerItadTableInvalidation } from './itad-deal-gate.js';
 
 export { formatPrice };
 import { effectivePicksTab } from './picks-ui.js';
@@ -904,6 +905,7 @@ export function tableFingerprint() {
   const sp = state.sessionPrefs || {};
   return JSON.stringify({
     v: state.activeView,
+    itad: isItadDealsAvailable(),
     sk: state.sortKey, sd: state.sortDir,
     // The 6 live-filter controls live in state.sessionPrefs (single source of
     // truth — DOM mirrors state). Reading them here means the fingerprint
@@ -970,9 +972,18 @@ export function invalidateTableCacheInPlace() {
 /** Survives invalidateTableCache so a drill-back-to-library doesn't re-query 1700 rows. */
 const _queryResultCache = new Map();
 const QUERY_CACHE_MAX = 4;
+let _queryCacheGen = 0;
 export function clearQueryResultCache() {
   _queryResultCache.clear();
+  _queryCacheGen++;
 }
+
+/** ITAD connect/disconnect changes which prices and deal rows are visible. */
+export function invalidateTableForItadChange() {
+  clearQueryResultCache();
+  invalidateTableCache({ keepDom: true });
+}
+registerItadTableInvalidation(invalidateTableForItadChange);
 function rememberQueryResult(fp, list) {
   if (!fp) return;
   if (_queryResultCache.has(fp)) _queryResultCache.delete(fp);
@@ -987,6 +998,7 @@ function rememberQueryResult(fp, list) {
 export async function prewarmTableQueryForView(view) {
   if (!state.dashboardDataReady || state.activeView === view) return;
   const prev = state.activeView;
+  const cacheGen = _queryCacheGen;
   try {
     state.activeView = view;
     const fp = tableFingerprint();
@@ -1007,7 +1019,7 @@ export async function prewarmTableQueryForView(view) {
         },
       });
     }
-    if (Array.isArray(list)) rememberQueryResult(fp, list);
+    if (Array.isArray(list) && cacheGen === _queryCacheGen) rememberQueryResult(fp, list);
   } finally {
     state.activeView = prev;
   }

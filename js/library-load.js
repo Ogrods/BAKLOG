@@ -24,6 +24,7 @@ import {
   buildOwnedNormNames,
 } from "./deals.js";
 import { isItadDealsAvailable } from "./itad-deal-gate.js";
+import { itadConnectionEpoch } from "./connections-status.js";
 import {
   loadManualGames,
   saveLibraryFirstSeen,
@@ -114,6 +115,8 @@ export async function loadItadPrices() {
     state.itadPriceDroppedKeys = new Set();
     return;
   }
+  const connectionEpoch = itadConnectionEpoch();
+  const stale = () => !isItadDealsAvailable() || connectionEpoch !== itadConnectionEpoch();
   let prevByKey = {};
   try {
     const raw = localStorage.getItem(itadSnapshotStorageKey());
@@ -121,6 +124,7 @@ export async function loadItadPrices() {
   } catch (_) {}
   try {
     const data = await fetchLibraryJson("itad_prices.json");
+    if (stale()) return;
     state.libraryMeta.itad = data || null;
     const nextByKey = data?.by_key || {};
     applyItadPriceSnapshot(prevByKey, nextByKey);
@@ -135,6 +139,7 @@ export async function loadItadPrices() {
       );
     } catch (_) {}
   } catch {
+    if (stale()) return;
     state.libraryMeta.itad = null;
     state.itadByKey = {};
     state.itadPriceDroppedKeys = new Set();

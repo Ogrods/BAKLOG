@@ -37,6 +37,8 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+## [0.9.37] - 2026-12-26
+
 ### Changed
 
 - The "Stale sync" chip, badge, and filter are now called "Missing from last sync", so they are not confused with stores that are due for a refresh
@@ -92,7 +94,6 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Wishlist prices use the configured display currency without ITAD, and show the store's original currency when conversion is unavailable
 - Store-filtered library and wishlist row counts use the selected store's games as the total
 - Connecting or disconnecting ITAD immediately refreshes wishlist prices, and dashboard and picks update when displayed prices or deal badges change
-- Publishing the free-claims feed no longer skips some changes when the updated feed has the same file size
 - A failed store chip or red status pill opens the fetcher log unless the store needs reconnect or is not connected, in which case it still opens Connections. Opening the log leaves Retry failed available until a successful run
 - Opening Connections from a failed chip or the red status pill dismisses only that fetcher's failure, keeping other failures from the same store available for Retry failed
 - Shift+click a failed chip to force-refresh it or retry missed titles when that fetcher supports it

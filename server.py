@@ -967,6 +967,11 @@ class Handler(SimpleHTTPRequestHandler):
                 disk = catalog_path(leaf)
             if disk.is_file():
                 resolved = str(disk)
+                if leaf not in ("free_claims.json", "sponsors.json"):
+                    from shared.server_static import profile_catalog_path_allowed
+
+                    if not profile_catalog_path_allowed(disk):
+                        return str(profile_root() / ".profile_static_blocked" / clean)
                 if _resolved_static_path_allowed(resolved):
                     return resolved
                 return str(profile_root() / ".profile_static_blocked" / clean)

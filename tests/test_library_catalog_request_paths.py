@@ -131,3 +131,39 @@ def test_linked_profiles_parent_still_serves_catalog(profiles, responses, monkey
     monkeypatch.setattr(profile_paths, "PROFILES_DIR", linked)
     monkeypatch.setattr(profile_paths, "INDEX_FILE", linked / "index.json")
     assert server._maybe_serve_empty_library_json(Handler(), "/games_steam.json") is False
+
+
+@pytest.mark.parametrize(
+    "filename,request_path",
+    [
+        ("games_steam.json", "/games_steam.json"),
+        ("games_steam.json", "/games%5Fsteam.json"),
+        ("games_steam.json", "/./games_steam.json"),
+        ("itad_prices.json", "/itad_prices.json"),
+    ],
+)
+@pytest.mark.parametrize("outside", [False, True])
+def test_static_catalog_serving_respects_active_profile(
+    profiles, monkeypatch, filename, request_path, outside
+):
+    own = profiles / "alpha" / filename
+    own.write_text('{"games": []}', encoding="utf-8")
+    other = profiles / "beta" / filename
+    other.write_text('{"games": []}', encoding="utf-8")
+    monkeypatch.setattr("shared.install_paths.bundle_root", lambda: profiles.parent)
+    if outside:
+        realpath = os.path.realpath
+
+        def fake_realpath(path, *args, **kwargs):
+            if os.fspath(path) == os.fspath(own):
+                return realpath(other)
+            return realpath(path, *args, **kwargs)
+
+        monkeypatch.setattr(os.path, "realpath", fake_realpath)
+
+    handler = server.Handler.__new__(server.Handler)
+    result = server.Path(handler.translate_path(request_path))
+    if outside:
+        assert ".profile_static_blocked" in result.parts
+    else:
+        assert result == own

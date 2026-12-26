@@ -96,6 +96,18 @@ def library_catalog_for_request(filename: str) -> Path | None:
     return None
 
 
+def profile_catalog_path_allowed(path: Path) -> bool:
+    """Whether a catalog resolves inside the active profile directory."""
+    from shared.profile_paths import profile_root
+
+    try:
+        root = Path(os.path.realpath(profile_root()))
+        candidate = Path(os.path.realpath(path))
+    except (OSError, ValueError):
+        return False
+    return candidate != root and root in candidate.parents
+
+
 def resolved_static_path_allowed(resolved: str) -> bool:
     """False when a resolved filesystem path must not be served as static content."""
     try:

@@ -174,9 +174,10 @@ function clearFailedStateForReconnectedProvider(provider) {
 
 /**
  * Dismiss sticky failed pill/chip state immediately.
- * Red-pill / connect-chip clicks must clear every time — waiting for a
- * reconnect transition leaves the UI stuck when the provider is already
- * connected or the failure was non-auth.
+ * Auth/connect chip and auth pill clicks dismiss only that fetcher, including
+ * when its provider still reports connected. A provider without a fetcher key
+ * dismisses the provider group. Opening the log for a non-auth failure does
+ * not clear sticky.
  */
 export function dismissStickyFailedState({
   all = false,
@@ -193,8 +194,10 @@ export function dismissStickyFailedState({
       flashKeys.push(fetcherKey);
       lastRunFailedByKey.delete(fetcherKey);
       lastRunErrorByKey.delete(fetcherKey);
+      clearAuthCooldown(fetcherKey);
+    } else if (provider) {
+      clearFailedStateForReconnectedProvider(provider);
     }
-    if (provider) clearFailedStateForReconnectedProvider(provider);
   }
   if (flashKeys.length) {
     try { _clearFailedChipFlash(flashKeys); } catch (_) { /* runner not ready */ }
@@ -325,7 +328,7 @@ export function isFetcherReconnectRequired(key) {
   return true;
 }
 
-/** Provider/rail key to open in Connections when the chip should not run a fetch. */
+/** Provider/rail key to open in Connections when the chip needs auth, reconnect, or connect. */
 export function connectionsNavigateProvider(key) {
   const providers = fetcherProviders(key);
   for (const p of providers) {
@@ -335,7 +338,7 @@ export function connectionsNavigateProvider(key) {
     const cp = connectProviderForFetcher(key);
     return cp ? groupRepFor(cp) : null;
   }
-  if (authCooldownRemainingMs(key) > 0 || lastRunFailedByKey.has(key)) {
+  if (authCooldownRemainingMs(key) > 0) {
     const cp = connectProviderForFetcher(key) || FETCHER_AUTH_PROVIDER[key];
     return cp ? groupRepFor(cp) : null;
   }

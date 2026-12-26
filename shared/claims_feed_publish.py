@@ -516,7 +516,10 @@ def publish_public_feed(
         for rel in FEED_PATHS:
             dest = worktree / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / rel, dest)
+            # Give the copied file a fresh mtime. Preserving the source mtime can
+            # make Git miss a same-size change when both files fall in the same
+            # second, causing Publish to return a false no-op.
+            shutil.copy(root / rel, dest)
 
         _check(
             _git(runner, worktree, "add", "--", *[p.as_posix() for p in FEED_PATHS]),

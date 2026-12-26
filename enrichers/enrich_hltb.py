@@ -9,8 +9,9 @@ Negative lookups are cached as the literal value False so retries don't spam
 HowLongToBeat. Pass --retry-misses to force re-lookup of those.
 
 If HowLongToBeat's search API is down (many consecutive empty results with no
-exceptions), stop early so we do not poison the map with False for the whole
-library. Mid-run catalog flushes keep already-matched hours on disk.
+exceptions, or a streak of request errors), stop early so we do not poison the
+map with False for the whole library. Mid-run catalog flushes keep already-matched
+hours on disk.
 """
 
 from __future__ import annotations
@@ -39,6 +40,8 @@ SAVE_EVERY_N_LOOKUPS = 25
 HEARTBEAT_EVERY = 25
 # Soft API outage: empty search() with no exception looks like "no match".
 CONSECUTIVE_EMPTY_ABORT = 15
+# Hard API outage: token/search JSON failures (Fastly challenge HTML, etc.).
+CONSECUTIVE_ERROR_ABORT = 5
 
 STORE_FILES = [
     ("games_steam.json", "steam", None),
@@ -116,7 +119,9 @@ def main() -> int:
     grand_lookups = 0
     grand_updated = 0
     consecutive_empty = 0
+    consecutive_errors = 0
     api_outage = False
+    api_error_outage = False
     # Pre-pass: count pending lookups so the run prints an up-front time estimate
     # (each lookup is ~7.5s network-bound, so a large backlog can run for a while).
     pending_lookups = 0
@@ -208,8 +213,22 @@ def main() -> int:
                     hit = hltb.lookup(g.get("name") or "")
                 except Exception as e:
                     consecutive_empty = 0
+                    consecutive_errors += 1
                     stats.warn(f"hltb error for {g.get('name')!r}: {e}")
+                    if consecutive_errors >= CONSECUTIVE_ERROR_ABORT:
+                        api_outage = True
+                        api_error_outage = True
+                        print(
+                            f"  HLTB search API appears down: {consecutive_errors} "
+                            "consecutive lookup errors. "
+                            "Stopping so we do not keep retrying a blocked client. "
+                            "Bump howlongtobeatpy or retry later; "
+                            "use Shift+click / --retry-misses after a fix.",
+                            flush=True,
+                        )
+                        break
                     continue
+                consecutive_errors = 0
                 grand_lookups += 1
                 store_lookups += 1
                 if hit:
@@ -270,7 +289,9 @@ def main() -> int:
     stats.ok = grand_updated
     exit_code = 1 if api_outage else 0
     extra = f"{grand_lookups} lookups, {grand_updated} updated"
-    if api_outage:
+    if api_error_outage:
+        extra += f", aborted after {CONSECUTIVE_ERROR_ABORT} consecutive lookup errors"
+    elif api_outage:
         extra += f", aborted after {CONSECUTIVE_EMPTY_ABORT} consecutive empty searches"
     return stats.finish(
         "enrich_hltb",

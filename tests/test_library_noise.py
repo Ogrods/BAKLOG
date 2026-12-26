@@ -88,3 +88,9 @@ def test_maybe_tag_epic_map_pack() -> None:
     row = {"store": "epic", "name": "Map Pack", "tags": []}
     assert maybe_tag_library_noise_row(row, "epic")
     assert row["tags"] == ["noise"]
+
+
+def test_maybe_tag_clears_stale_noise_when_rules_no_longer_match() -> None:
+    row = {"store": "epic", "name": "Hades", "tags": ["noise", "action"]}
+    assert maybe_tag_library_noise_row(row, "epic") is False
+    assert row["tags"] == ["action"]

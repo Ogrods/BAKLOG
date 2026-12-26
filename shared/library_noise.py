@@ -273,11 +273,21 @@ def is_library_noise_row(row: dict[str, Any], store: str | None = None) -> bool:
     return should_auto_hide_by_title(name)
 
 
+def untag_noise_row(row: dict[str, Any]) -> None:
+    """Drop a fetcher-owned ``noise`` tag so a later rule change can restore the row."""
+    tags = [tag for tag in (row.get("tags") or []) if tag != "noise"]
+    row["tags"] = tags
+
+
 def maybe_tag_library_noise_row(row: dict[str, Any], store: str | None = None) -> bool:
-    """Tag row with ``noise`` when it matches library noise rules; returns True if tagged."""
-    if is_library_noise_row(row, store):
+    """Tag or untag ``noise`` from current store rules. Stale tags do not keep a row noise."""
+    probe = dict(row)
+    probe["tags"] = [tag for tag in (row.get("tags") or []) if tag != "noise"]
+    if is_library_noise_row(probe, store):
         tag_noise_row(row)
         return True
+    if is_catalog_noise_row(row):
+        untag_noise_row(row)
     return False
 
 

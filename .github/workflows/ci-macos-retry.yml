@@ -20,22 +20,17 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
+      contents: read
+      pull-requests: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Re-run if macOS never got a runner
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-        run: |
-          set -euo pipefail
-          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --paginate --jq '.jobs[]' | jq -s '.')
-          unstarted=$(jq '[.[] | select(.name == "Python (macOS smoke)" and .conclusion == "cancelled" and .runner_id == 0 and ((.steps // []) | length) == 0)] | length' <<<"$jobs")
-          other_failures=$(jq '[.[] | select(.name != "Python (macOS smoke)" and (.conclusion == "failure" or .conclusion == "timed_out"))] | length' <<<"$jobs")
-          echo "unstarted macOS jobs: $unstarted, other failures: $other_failures"
-          if [ "$unstarted" -eq 1 ] && [ "$other_failures" -eq 0 ]; then
-            gh run rerun "$RUN_ID" --failed -R "$REPO"
-            echo "Re-ran attempt $((ATTEMPT + 1)) of run $RUN_ID."
-          else
-            echo "Nothing to retry."
-          fi
+        run: python3 scripts/ci_macos_retry.py

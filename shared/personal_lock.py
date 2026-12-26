@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+_IS_WINDOWS = sys.platform == "win32"
 _thread_lock = threading.RLock()
 _held: dict[str, int] = {}
 LOCK_TIMEOUT_SEC = 30.0
@@ -19,7 +20,7 @@ def _acquire(fh) -> None:
     deadline = time.monotonic() + LOCK_TIMEOUT_SEC
     while True:
         try:
-            if sys.platform == "win32":
+            if _IS_WINDOWS:
                 import msvcrt
 
                 fh.seek(0)
@@ -37,7 +38,7 @@ def _acquire(fh) -> None:
 
 def _release(fh) -> None:
     try:
-        if sys.platform == "win32":
+        if _IS_WINDOWS:
             import msvcrt
 
             fh.seek(0)

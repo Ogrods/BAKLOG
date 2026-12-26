@@ -173,6 +173,30 @@ def _is_empty(value) -> bool:
 # without wiping values a store fetcher supplied.
 STEAM_TAGS_APPID_FIELD = "steam_tags_appid"
 STEAM_FILLED_FIELDS_FIELD = "steam_filled_fields"
+LEGACY_STORE_FIELDS_FIELD = "steam_legacy_store_fields"
+
+
+def record_legacy_store_fields(out: dict, fresh: dict, cached: dict | None, keys) -> None:
+    """Remember values a store refresh supplied before a legacy row was migrated."""
+    if not cached or cached.get("store") == "steam" or out.get("store") == "steam":
+        return
+    if cached.get(STEAM_TAGS_APPID_FIELD) is not None or out.get(STEAM_TAGS_APPID_FIELD) is not None:
+        return
+    previous = cached.get(LEGACY_STORE_FIELDS_FIELD)
+    owned = dict(previous) if isinstance(previous, dict) else {}
+    for key in keys:
+        if key not in FILL_IF_MISSING_FIELDS or key == "metacritic_score":
+            continue
+        value = fresh.get(key)
+        if (
+            not _is_empty(value)
+            and value is not False
+            and key not in (fresh.get(STEAM_FILLED_FIELDS_FIELD) or [])
+            and out.get(key) == value
+        ):
+            owned[key] = value
+    if owned:
+        out[LEGACY_STORE_FIELDS_FIELD] = owned
 
 
 def record_steam_fill(row: dict, before: dict, appid: int) -> None:
@@ -183,6 +207,7 @@ def record_steam_fill(row: dict, before: dict, appid: int) -> None:
         if _is_empty(before.get(key)) and not _is_empty(row.get(key)):
             filled.add(key)
     row[STEAM_TAGS_APPID_FIELD] = appid
+    row.pop(LEGACY_STORE_FIELDS_FIELD, None)
     if filled:
         row[STEAM_FILLED_FIELDS_FIELD] = sorted(filled)
 
@@ -268,15 +293,23 @@ def migrate_legacy_steam_fill(row: dict, appid: int | None, details: dict | None
     except (AttributeError, TypeError):
         return
     filled = set(row.get(STEAM_FILLED_FIELDS_FIELD) or [])
+    store_fields = row.pop(LEGACY_STORE_FIELDS_FIELD, None)
+    if not isinstance(store_fields, dict):
+        store_fields = {}
     for key in FILL_IF_MISSING_FIELDS:
         value = row.get(key)
         if _is_empty(value) or nintendo_owns(row, key):
+            continue
+        if key in store_fields and store_fields[key] == value:
+            filled.discard(key)
             continue
         if value == enrichment.get(key):
             filled.add(key)
     row[STEAM_TAGS_APPID_FIELD] = int(appid)
     if filled:
         row[STEAM_FILLED_FIELDS_FIELD] = sorted(filled)
+    elif store_fields:
+        row.pop(STEAM_FILLED_FIELDS_FIELD, None)
 
 
 def clear_steam_filled_fields(row: dict, *, previous_appid=None) -> None:
@@ -292,12 +325,22 @@ def clear_steam_filled_fields(row: dict, *, previous_appid=None) -> None:
         # legacy rows whose previous app details are no longer cached.
         for key in ALWAYS_WRITE_FIELDS:
             row.pop(key, None)
+    cleared = set(row.get("steam_cleared_fields") or [])
     for key in row.get(STEAM_FILLED_FIELDS_FIELD) or []:
         if key in FILL_IF_MISSING_FIELDS:
+            if key in row:
+                cleared.add(key)
             row.pop(key, None)
+    if "metacritic_score" in row:
+        cleared.add("metacritic_score")
     row.pop("metacritic_score", None)
     row.pop(STEAM_FILLED_FIELDS_FIELD, None)
     row.pop(STEAM_TAGS_APPID_FIELD, None)
+    row.pop(LEGACY_STORE_FIELDS_FIELD, None)
+    if cleared:
+        # Lets a cloud restore distinguish cleared metadata from fields that
+        # another copy never populated, even if the same app is matched again.
+        row["steam_cleared_fields"] = sorted(cleared)
 
 
 def apply_enrichment_to_row(row: dict, enrichment: dict) -> dict:
@@ -376,8 +419,11 @@ def apply_refreshed_steam_details(row: dict, details: dict | None) -> dict:
 
 def apply_wishlist_app_details(row: dict, data: dict | None, cached) -> dict:
     """Apply returned Steam wishlist metadata, falling back to full cached details."""
-    details = data if is_full_appdetails(data) else cached()
     row.setdefault("store", "wishlist")
+    if data is None:
+        # No successful refresh: retained details may only fill missing fields.
+        return backfill_from_cached_details(row, cached())
+    details = data if is_full_appdetails(data) else cached()
     return apply_refreshed_steam_details(row, details)
 
 

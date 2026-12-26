@@ -679,7 +679,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
     : backlog.reduce((s, g) => s + (hltb(g) || 0), 0);
   const ratedGames = ctxIn
     ? gamesFromMegaCtx(ctxIn, "rated")
-    : games.filter((g) => rating(g) > 0);
+    : games.filter((g) => steamRatingValue(g) > 0);
 
   const wl = visibleWishlistGames();
   const onSale = wl.filter((g) => isWishlistOnSale(g));
@@ -826,13 +826,13 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
 
   if (ratedGames.length) {
     const avgRating = Math.round(
-      ratedGames.reduce((s, g) => s + rating(g), 0) / ratedGames.length,
+      ratedGames.reduce((s, g) => s + steamRatingValue(g), 0) / ratedGames.length,
     );
     push("+", "is-emerald", `${avgRating}%`, "avg review score");
-    const backlogRated = backlog.filter((g) => rating(g) > 0);
+    const backlogRated = backlog.filter((g) => steamRatingValue(g) > 0);
     if (backlogRated.length) {
       const avgBacklogRating = Math.round(
-        backlogRated.reduce((s, g) => s + rating(g), 0) / backlogRated.length,
+        backlogRated.reduce((s, g) => s + steamRatingValue(g), 0) / backlogRated.length,
       );
       push("+", "is-emerald", `${avgBacklogRating}%`, "avg backlog review");
     }

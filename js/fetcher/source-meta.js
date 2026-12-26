@@ -213,6 +213,10 @@ export function clickHintFor(src) {
   if (pending.unchecked > 0) {
     return `${base} (${formatNum(pending.unchecked)} pending)`;
   }
+  if (pending.stale > 0) {
+    const count = formatNum(pending.stale);
+    return `Refresh ${count} Steam review ${pending.stale === 1 ? 'score' : 'scores'} over 30 days old (up to 150 per run, oldest first).`;
+  }
   if (pending.retry > 0) {
     return `Re-tries ${formatNum(pending.retry)} previously-attempted rows that didn't return data. Usually won't change the score - safe to skip.`;
   }
@@ -394,7 +398,7 @@ export function coverageTooltipLine(key) {
       ? 'HowLongToBeat'
       : key === 'nintendoMeta' ? 'the US Nintendo eShop' : 'Steam';
     line += ` Remaining ${formatNum(pending.noMatch)} have no match on ${src} - clicking won't add more.`;
-  } else {
+  } else if (!(pending.stale > 0)) {
     line += ' Nothing pending.';
   }
   if (pending.stale > 0) {

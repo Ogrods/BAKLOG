@@ -534,11 +534,12 @@ export function getNativeDealInfo(g) {
   if (!g) return null;
   const price = gameComparablePrice(g);
   const regular = gameComparableRegularPrice(g);
-  const cut = Number(g.discount_percent) || 0;
+  const cut = g.price_unverified_since ? 0 : Number(g.discount_percent) || 0;
   const hasPrice = g.price != null && String(g.price).trim() !== "";
   if (price == null && !cut && !hasPrice && g.discount_percent == null) return null;
   return {
     source: "native",
+    ...(g.price_unverified_since ? { unverified: true } : {}),
     price,
     regular,
     cut,
@@ -550,6 +551,7 @@ export function getNativeDealInfo(g) {
 }
 
 export function nativeDiscountPercent(g) {
+  if (g?.price_unverified_since) return 0;
   return Number(g?.discount_percent) || 0;
 }
 
@@ -717,6 +719,7 @@ export function dealRenderSignature(g) {
     isEarlyAccess(g),
     g.steam_review_percent ?? null,
     g.metacritic_score ?? null,
+    state.prefs?.mcScoreFallback !== false,
     d ? computeWishlistWoba(g, d, d.cut || 0) : null,
   ]);
 }

@@ -400,6 +400,24 @@ def main() -> int:
             steam_validated.add(key)
         return g
 
+    def save_meta() -> None:
+        meta = meta_file()
+        meta.parent.mkdir(parents=True, exist_ok=True)
+        safe_write_text(
+            meta,
+            json.dumps(
+                {
+                    "fetched_at": datetime.now(UTC).isoformat(),
+                    "last_updated": updated,
+                    "no_steam_match": sorted(no_steam_match),
+                    "lowres_checked": sorted(lowres_checked),
+                    "steam_validated": sorted(steam_validated),
+                    "cover_matches": dict(sorted(cover_matches.items())),
+                },
+                indent=2,
+            ),
+        )
+
     for rel, store, row_filter in STORE_FILES:
         path = catalog_file(rel)
         if not path.exists():
@@ -409,6 +427,7 @@ def main() -> int:
         store = _match_store(rel, store)
         eligible = [g for g in games if row_filter is None or row_filter(g)]
         prechanged = False
+        reset_requested = False
         for g in eligible:
             key = steam_map_key(store, g)
             legacy = legacy_wishlist_map_key(store, g)
@@ -416,6 +435,7 @@ def main() -> int:
             invalidate = bool(g.pop("steam_cover_reset", False))
             if invalidate:
                 prechanged = True
+                reset_requested = True
             if legacy is not None:
                 migrated = False
                 for cache in caches:
@@ -444,11 +464,18 @@ def main() -> int:
             if desired is not None or key in cover_matches:
                 cover_matches[key] = desired or 0
 
+        def save_catalog() -> None:
+            # Persist cache invalidation before acknowledging the reset in the
+            # catalog. Repeating an invalidation after a crash is safe.
+            if reset_requested:
+                save_meta()
+            write_catalog_text(rel, json.dumps(data, indent=2, ensure_ascii=False))
+
         todo = [g for g in eligible if should_process(g, upgrade_lowres=args.upgrade_lowres)]
         if not todo:
             print(f"{path.name}: nothing to enrich", flush=True)
             if prechanged:
-                write_catalog_text(rel, json.dumps(data, indent=2, ensure_ascii=False))
+                save_catalog()
             continue
         skip_cached = sum(
             1 for g in todo
@@ -469,7 +496,7 @@ def main() -> int:
                 flush=True,
             )
             if prechanged:
-                write_catalog_text(rel, json.dumps(data, indent=2, ensure_ascii=False))
+                save_catalog()
             continue
         print(
             f"{path.name}: enriching {fresh} games"
@@ -496,24 +523,9 @@ def main() -> int:
                     stats.ok += 1
                     print(f"  + {new_g.get('name', gid)}", flush=True)
         data["games"] = list(by_id.values())
-        write_catalog_text(rel, json.dumps(data, indent=2, ensure_ascii=False))
+        save_catalog()
 
-    meta = meta_file()
-    meta.parent.mkdir(parents=True, exist_ok=True)
-    safe_write_text(
-        meta,
-        json.dumps(
-            {
-                "fetched_at": datetime.now(UTC).isoformat(),
-                "last_updated": updated,
-                "no_steam_match": sorted(no_steam_match),
-                "lowres_checked": sorted(lowres_checked),
-                "steam_validated": sorted(steam_validated),
-                "cover_matches": dict(sorted(cover_matches.items())),
-            },
-            indent=2,
-        ),
-    )
+    save_meta()
     print(
         f"\nUpdated {updated} games with Steam CDN images. "
         f"{len(no_steam_match)} rows cached as \"no Steam match\".",

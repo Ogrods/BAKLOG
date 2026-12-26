@@ -45,6 +45,7 @@ from clients.steam_metadata import (
     apply_enrichment_to_row,
     clear_steam_filled_fields,
     enrichment_from_appdetails,
+    is_full_appdetails,
     legacy_steam_appid,
     migrate_legacy_steam_fill,
     record_steam_fill,
@@ -154,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         return stats.finish("enrich_steam_tags", t0, exit_code=0)
 
     steam = SteamClient(api_key=api_key, steam_id=steam_id)
+    previous_details: dict[int, dict | None] = {}
     hb = HeartbeatTimer(45.0)
     total_updated = 0
     total_appid_mapped = 0
@@ -193,6 +195,11 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             rows_with_appid += 1
 
+            matched = int(appid)
+            # Capture the old details before this or an earlier row refreshes the
+            # shared cache, so legacy fields are compared with what filled them.
+            if matched not in previous_details:
+                previous_details[matched] = steam.cached_app_details(matched)
             try:
                 result = steam.get_app_details(int(appid), refresh=args.refresh)
             except Exception as e:  # noqa: BLE001 - log + continue
@@ -206,12 +213,14 @@ def main(argv: list[str] | None = None) -> int:
             details = result.get("data") if result and result.get("success") else None
             enrichment = enrichment_from_appdetails(details)
             before = {k: g.get(k) for k in _MANAGED_FIELDS}
-            matched = int(appid)
             prev_match = g.get(STEAM_TAGS_APPID_FIELD)
             if prev_match is None:
                 previous = legacy_steam_appid(g, matched)
                 if previous == matched:
-                    migrate_legacy_steam_fill(g, matched, details)
+                    old_details = previous_details[matched]
+                    migrate_legacy_steam_fill(
+                        g, matched, old_details if is_full_appdetails(old_details) else details
+                    )
                 else:
                     clear_steam_filled_fields(g, previous_appid=previous)
             elif prev_match != matched:

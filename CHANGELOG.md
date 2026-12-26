@@ -61,6 +61,14 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- Failed or delayed Steam refreshes keep newer game details, and wishlists keep genres and release dates across syncs
+- Changing a Steam match keeps game details, ProtonDB data, and covers tied to the correct match
+- Cloud restore keeps local Steam details that the cloud copy does not include
+- Wishlist prices that a store did not return are marked unverified, hidden from sales, and retried later
+- Nintendo details found for one game also apply to other copies of that game, and stalled Nintendo wishlist requests time out
+- Dashboard review averages use Steam reviews, and picks update when the Metacritic fallback setting changes
+- Fetcher health shows when Steam review scores are due for a refresh
+- Corrected the spelling of Ishizuchi in a free-claims listing
 - Clearing and restoring games during a library refresh keeps your changes, including for GOG, Amazon, and itch.io
 - Hiding or clearing a game now shows another owned copy from a different store, and bulk Clear includes missing duplicate copies
 - Undo only reverses the removals or restores from that action

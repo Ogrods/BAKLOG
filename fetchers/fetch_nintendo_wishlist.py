@@ -973,7 +973,7 @@ def _direct_wishlist_graphql_via_page(page, auth_state: dict, *, page_num: int =
               const text = await r.text();
               return {{ status: r.status, text }};
             }}""",
-            timeout=30_000,
+            timeout=30,
         )
     except Exception as exc:  # noqa: BLE001
         debug["error"] = str(exc)[:200]

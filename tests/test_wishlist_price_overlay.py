@@ -18,7 +18,9 @@ def test_overlay_keeps_cached_sale_when_live_price_is_missing():
         "fx_converted": True,
     }
     live = {"price": None, "price_initial": None, "discount_percent": None, "currency": None}
-    assert overlay_wishlist_prices(cached, live) == cached
+    kept = overlay_wishlist_prices(cached, live)
+    assert kept.pop("price_unverified_since")
+    assert kept == cached
     assert overlay_wishlist_prices(cached, None)["price"] == "$19.99"
     sentinel = {**live, "price": "N/A"}
     assert overlay_wishlist_prices(cached, sentinel)["price"] == "$19.99"

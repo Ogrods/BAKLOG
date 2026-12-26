@@ -29,7 +29,9 @@ function nativePriceLineHtml(g) {
   const base = g.price || (native?.price != null ? String(native.price) : 'N/A');
   const cut = Number(g.discount_percent) || 0;
   const curTag = currencyMismatchTagForGame(g);
-  const inner = cut > 0
+  const inner = g.price_unverified_since
+    ? `<span class="text-slate-400" title="The store did not return a price on the last refresh. This is the previously saved price.">${escapeHtml(base)}${cut > 0 ? ` (-${escapeHtml(String(cut))}%)` : ''}${curTag} (unverified)</span>`
+    : cut > 0
     ? `<span class="price-cut font-semibold ${cutBucketClass(cut)}">${escapeHtml(base)} (-${cut}%)${curTag}</span>`
     : `${escapeHtml(base)}${curTag}`;
   const rawUrl = g.store_url ? affiliateUrl(g.store_url) : null;

@@ -10,6 +10,7 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import quote
 
 # Last-known-good Next.js server action id for filterUserLibrary. Prefer runtime
@@ -76,6 +77,35 @@ def prev_state_from_action_body(text: str) -> str | None:
     if not raw_payload:
         return None
     return f'[{raw_payload},"$K1"]'
+
+
+class HumbleAuthError(RuntimeError):
+    """Humble reported that the user must sign in again."""
+
+
+class HumbleHTTPError(RuntimeError):
+    """Humble library request failed with a known HTTP status."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def is_humble_auth_error(exc: BaseException) -> bool | None:
+    """Classify typed errors; None means the exception carries no auth/HTTP type."""
+    if isinstance(exc, HumbleAuthError):
+        return True
+    if isinstance(exc, HumbleHTTPError):
+        return exc.status in (401, 403)
+    if isinstance(exc, HTTPError):
+        return exc.code in (401, 403)
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if status is None:
+        status = getattr(exc, "status_code", None)
+    if isinstance(status, int):
+        return status in (401, 403)
+    return None
 
 
 @dataclass

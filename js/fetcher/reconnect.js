@@ -174,8 +174,10 @@ function clearFailedStateForReconnectedProvider(provider) {
 
 /**
  * Dismiss sticky failed pill/chip state immediately.
- * Auth/connect chip and auth pill clicks dismiss that fetcher (or provider
- * group). Opening the log for a non-auth failure does not clear sticky.
+ * Auth/connect chip and auth pill clicks dismiss only that fetcher, including
+ * when its provider still reports connected. A provider without a fetcher key
+ * dismisses the provider group. Opening the log for a non-auth failure does
+ * not clear sticky.
  */
 export function dismissStickyFailedState({
   all = false,
@@ -192,8 +194,10 @@ export function dismissStickyFailedState({
       flashKeys.push(fetcherKey);
       lastRunFailedByKey.delete(fetcherKey);
       lastRunErrorByKey.delete(fetcherKey);
+      clearAuthCooldown(fetcherKey);
+    } else if (provider) {
+      clearFailedStateForReconnectedProvider(provider);
     }
-    if (provider) clearFailedStateForReconnectedProvider(provider);
   }
   if (flashKeys.length) {
     try { _clearFailedChipFlash(flashKeys); } catch (_) { /* runner not ready */ }

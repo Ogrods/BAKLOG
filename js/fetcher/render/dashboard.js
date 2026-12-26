@@ -199,8 +199,10 @@ export function renderDashboardFetcherHealth() {
           `${src.label} · ${countStr} · fetched ${fetchedLine}${runLabel}`,
           enrichLine,
           `Click: ${clickHint}`,
-          refreshHint ? `Shift+click: ${refreshHint}` : 'Shift+click: not supported for this fetcher',
-          `Command: ${src.cmd}${refreshHint
+          navProvider
+            ? `Shift+click: ${clickHint}`
+            : refreshHint ? `Shift+click: ${refreshHint}` : 'Shift+click: not supported for this fetcher',
+          `Command: ${src.cmd}${refreshHint && !navProvider
             ? (src.key === 'hltb' || src.key === 'steamReviews' || src.key === 'steamCovers'
               || src.key === 'nintendoMeta'
               ? ' [+ --retry-misses on Shift+click]'

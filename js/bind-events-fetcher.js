@@ -30,10 +30,7 @@ export function handleGlobalStatusClick(e) {
   if (navTarget) {
     // Auth/reconnect jump: dismiss only that fetcher so a mixed non-auth
     // failure stays sticky for Retry failed.
-    dismissStickyFailedState({
-      fetcherKey: navTarget.fetcherKey,
-      provider: navTarget.provider,
-    });
+    dismissStickyFailedState({ fetcherKey: navTarget.fetcherKey });
     fetcherRunner.hideFetcherPopover();
     void reconnectProvider(navTarget.provider, { autoStart: false });
     return;
@@ -117,18 +114,16 @@ export function bindFetcherHealthEvents() {
     if (chip.dataset.fetcherConnect) {
       e.preventDefault();
       fetcherRunner.hideFetcherPopover();
-      dismissStickyFailedState({
-        fetcherKey: chip.dataset.fetcherKey,
-        provider: chip.dataset.fetcherConnect,
-      });
+      dismissStickyFailedState({ fetcherKey: chip.dataset.fetcherKey });
       reconnectProvider(chip.dataset.fetcherConnect, { autoStart: false });
       return;
     }
     if (chip.disabled) return;
     e.preventDefault();
     const key = chip.dataset.fetcherKey;
-    // Non-auth sticky failure: open the log instead of jumping or re-running.
-    if (chip.classList.contains('fh-chip-failed') || lastRunFailedByKey.has(key)) {
+    // Non-auth sticky failure: a normal click opens the log. Shift+click
+    // falls through to the previous forced refresh for this fetcher.
+    if (!e.shiftKey && (chip.classList.contains('fh-chip-failed') || lastRunFailedByKey.has(key))) {
       fetcherRunner.openFetcherLog({ focusPanel: false });
       return;
     }

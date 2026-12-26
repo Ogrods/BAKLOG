@@ -14,10 +14,11 @@ On the free tier, store refresh is one store at a time, on demand (click a fetch
 
 ## Fetcher health row
 
-Click any chip in **Fetcher health** to enqueue that fetcher. Output streams live into a log panel and the chip refreshes when the run finishes. If a store session expired or is not connected, that chip or the red status pill opens **Connections** so you can reconnect. Other failures open the fetcher log and stay failed until **Retry failed** or a later successful run.
+Click any chip in **Fetcher health** to enqueue that fetcher. Output streams live into a log panel and the chip refreshes when the run finishes. If a store session expired or is not connected, that chip or the red status pill opens **Connections** so you can reconnect. Other failures open the fetcher log and stay failed until a later successful run, which you can start with Shift+click on that chip or with **Retry failed**. Opening **Connections** from an auth failure dismisses only that chip's failed state; other failed chips remain available for **Retry failed**.
 
 - Shift+click on supported library/wishlist chips adds `--refresh`
 - Shift+click on HLTB, Reviews, Covers enrichers adds `--retry-misses`
+- Shift+click also retries a failed chip when that chip supports refresh. Chips that need a connection still open **Connections**. Shift+click the red status pill to open the fetcher log.
 
 **HLTB backlog:** if many titles still need hours (or you Shift+click to retry cached misses), BAKLOG shows a confirm dialog with a rough ETA before starting. Matched hours are saved as the run progresses. If HowLongToBeat's search API is down, the enricher stops after a streak of empty results so it does not mark your whole library as "no match" - bump `howlongtobeatpy` if needed, then Shift+click HLTB to retry.
 

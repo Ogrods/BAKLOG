@@ -116,6 +116,10 @@ export function mergeStartupVisibility(merged, server, local, baseline) {
         else delete out[key];
       } else if (!same([...(before || [])].map(String).sort(), [...(Array.isArray(now) ? now : [])].map(String).sort())) {
         out[key] = mergeListChanges(before, now, s[key]);
+      } else if (key in s) {
+        out[key] = s[key];
+      } else {
+        delete out[key];
       }
     }
     return out;

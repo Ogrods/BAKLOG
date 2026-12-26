@@ -338,9 +338,11 @@ export function buildOwnedNormNames() {
   state.ownedNormNames = new Set();
   state.ownedSteamAppids = new Set();
   for (const g of state.allGames) {
-    if (state.crossStoreHiddenKeys.has(gameKey(g))) continue;
-    const n = normalizeNameForDedup(g.name);
-    if (n) state.ownedNormNames.add(n);
+    // Steam identifiers remain known even when another store's copy is displayed.
+    if (!state.crossStoreHiddenKeys.has(gameKey(g))) {
+      const n = normalizeNameForDedup(g.name);
+      if (n) state.ownedNormNames.add(n);
+    }
     // Precompute owned Steam appids so isClaimOwned() is an O(1) lookup instead
     // of scanning state.allGames per claim (the Claimable Now clear-lag path
     // calls it ~5× per claim per dismiss). Mirror both appid resolutions used

@@ -6,6 +6,7 @@ import {
   setGameHidden,
   unhidePersonalKey,
   flushSavePersonal,
+  batchVisibilityChanges,
   removeNintendoDroppedId,
   removeDroppedId,
   droppedIdForGame,
@@ -234,7 +235,9 @@ function restoreAll() {
     },
   });
   try {
-    for (const entry of entries) unhideEntry(entry, { silent: true });
+    batchVisibilityChanges(() => {
+      for (const entry of entries) unhideEntry(entry, { silent: true });
+    });
   } finally {
     sealUndo?.();
   }

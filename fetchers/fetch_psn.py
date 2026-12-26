@@ -21,6 +21,7 @@ from fetchers._base import (
     apply_carry_forward,
     catalog_file,
     configure_stdout,
+    discard_pending_pruned_rows,
     filter_user_dropped_rows,
     load_dropped_ids,
     merge_cached_row,
@@ -62,6 +63,9 @@ def apply_psn_carry_forward(
     fresh_name_keys.discard("")
     if not fresh_name_keys:
         return carried
+    discard_pending_pruned_rows(
+        lambda row: bool(row.get(STALE_FIELD)) and _dedupe_key(row.get("name")) in fresh_name_keys
+    )
     pruned: list[dict] = []
     dropped = 0
     for row in carried:

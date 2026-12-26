@@ -84,10 +84,15 @@ def handle_auth_disconnect(handler: SimpleHTTPRequestHandler, provider: str) -> 
 
             getter = getattr(s, "get_active_profile_id", None)
             profile_id = str(getter() if callable(getter) else get_active_profile_id())
+            # Capture runs before disconnect releases its lock: a concurrent
+            # reconnect can start a new refresh during session cleanup.
+            targets = [
+                run for run in s.MANAGER._in_flight_targets(profile_id)
+                if run.key == "ea"
+            ]
             disconnect(provider)
-            for run in s.MANAGER._in_flight_targets(profile_id):
-                if run.key == "ea":
-                    s.MANAGER.cancel(run.id)
+            for run in targets:
+                s.MANAGER.cancel(run.id)
         else:
             disconnect(provider)
         s._send_json(handler, HTTPStatus.OK, {"ok": True})

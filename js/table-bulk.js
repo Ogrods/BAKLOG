@@ -11,6 +11,7 @@ import { STATUS_LABELS } from './row-templates.js';
 import {
   setPersonal,
   savePersonal,
+  batchVisibilityChanges,
   flushSavePersonal,
   bumpPersonalMemo,
   removeManualGame,
@@ -303,22 +304,24 @@ function removeGameKeys(affectedKeys, { verb = "Remove", note = "", clearMissing
   );
   if (!ok) return;
   const snap = snapshotRemoveState(affectedKeys);
-  for (const key of affectedKeys) {
-    const g = findGameByKey(key);
-    if (!g) continue;
-    if (g.manual) {
-      removeManualGame(g.store, g.id);
-      delete state.personal[key];
-    } else {
-      if (g.store === 'nintendo') {
-        addNintendoDroppedId(g.nintendo_id ?? g.id, { silent: true });
-      } else if (g.stale) {
-        addDroppedId(g.store, droppedIdForGame(g), { silent: true });
+  batchVisibilityChanges(() => {
+    for (const key of affectedKeys) {
+      const g = findGameByKey(key);
+      if (!g) continue;
+      if (g.manual) {
+        removeManualGame(g.store, g.id);
+        delete state.personal[key];
+      } else {
+        if (g.store === 'nintendo') {
+          addNintendoDroppedId(g.nintendo_id ?? g.id, { silent: true });
+        } else if (g.stale) {
+          addDroppedId(g.store, droppedIdForGame(g), { silent: true });
+        }
+        if (clearMissingOnly) markGameClearedMissing(g, { silent: true });
+        else setGameHidden(g, true, { silent: true });
       }
-      if (clearMissingOnly) markGameClearedMissing(g, { silent: true });
-      else setGameHidden(g, true, { silent: true });
     }
-  }
+  });
   snap.removalChanges = captureRemovalChanges(snap.personalSnap);
   savePersonal();
   flushSavePersonal();

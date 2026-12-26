@@ -61,6 +61,7 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- HLTB lookups work again after HowLongToBeat started blocking browser-like clients
 - Restoring an auto-hidden library row keeps it visible after the next library refresh. Store-only noise such as Epic Map Pack or PlayStation NFL hides that store's row only
 - Trophy and achievement popups now close when you move away from them, switch tabs, click elsewhere, or press Escape, and the Deep sync button is easier to reach
 - Escape closes the library More actions menu and the profile menu

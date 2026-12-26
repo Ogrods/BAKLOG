@@ -29,6 +29,7 @@ from fetchers.fetch_humble import (
     _goto_humble_library,
     _humble_main_auth_failure,
     _item_from_library_result,
+    _library_items_with_rsc_fallback,
     _looks_like_filter_user_library_payload,
     _page_looks_signed_out,
     _parse_order_detail,
@@ -50,6 +51,7 @@ from fetchers.fetch_humble_wishlist import (
 )
 from fetchers.humble_library_api import (
     EMPTY_LIBRARY_ACTION_STATE,
+    clip_library_action_body,
     extract_bundle_items,
     item_from_result,
     library_action_form_fields,
@@ -520,23 +522,82 @@ def test_prev_state_from_action_body_preserves_undefined() -> None:
     assert prev_state_from_action_body("0:ok\n") is None
 
 
-def test_library_action_form_fields_chains_prev_state() -> None:
-    chained = '[{"results":[],"pagination":{"page":1,"totalPages":1,"totalDocs":0},"success":true},"$K1"]'
+def test_library_action_form_fields_match_live_client() -> None:
     fields = library_action_form_fields(
         page=2,
-        limit=5,
-        cursor=10,
-        request_id="bk2",
-        prev_state=chained,
+        limit=50,
+        cursor=100,
+        request_id="2",
     )
-    assert fields["0"] == chained
-    assert fields["_1_page"] == "2"
-    assert fields["_1_cursor"] == "10"
-    assert fields["_1_limit"] == "5"
+    assert fields["0"] == EMPTY_LIBRARY_ACTION_STATE
+    assert fields["page"] == "2"
+    assert fields["cursor"] == "100"
+    assert fields["limit"] == "50"
+    assert fields["requestId"] == "2"
+    assert "_1_page" not in fields
     empty = library_action_form_fields(
-        page=1, limit=5, cursor=0, request_id="bk1"
+        page=1, limit=50, cursor=50, request_id="1"
     )
     assert empty["0"] == EMPTY_LIBRARY_ACTION_STATE
+    assert empty["limit"] == "50"
+
+
+def test_rsc_fallback_after_library_action_http_500(monkeypatch) -> None:
+    recovered = [
+        LibraryItem(
+            machine_name="celeste_steam",
+            name="Celeste",
+            image_url=None,
+            store_url="https://www.humblebundle.com/home/library/content/celeste_steam",
+            gamekey="ord-1",
+            redeemed=True,
+            steam_app_id=None,
+        )
+    ]
+    monkeypatch.setattr(
+        "fetchers.fetch_humble._fetch_via_rsc_orders",
+        lambda *args, **kwargs: recovered,
+    )
+    err = RuntimeError("Humble library action HTTP 500: 1:E{\"digest\":\"3689454359\"}")
+    items = _library_items_with_rsc_fallback(
+        [],
+        action_error=err,
+        page=object(),
+        include_nongames=False,
+        dump_samples=None,
+    )
+    assert items == recovered
+
+    monkeypatch.setattr(
+        "fetchers.fetch_humble._fetch_via_rsc_orders",
+        lambda *args, **kwargs: [],
+    )
+    try:
+        _library_items_with_rsc_fallback(
+            [],
+            action_error=err,
+            page=object(),
+            include_nongames=False,
+            dump_samples=None,
+        )
+    except RuntimeError as exc:
+        assert "HTTP 500" in str(exc)
+    else:
+        raise AssertionError("expected action error when RSC fallback is empty")
+
+
+def test_clip_library_action_body_redacts_secrets_and_truncates() -> None:
+    body = (
+        '1:{"results":[{"userId":"abc","entitlements":{"keys":[{"keyFormatted":"AAAA-BBBB"}]}}],'
+        '"digest":"3689454359"}'
+        + ("x" * 300)
+    )
+    clipped = clip_library_action_body(body, limit=80)
+    assert "AAAA-BBBB" not in clipped
+    assert "abc" not in clipped
+    assert "<redacted>" in clipped
+    assert clipped.endswith("...")
+    assert "3689454359" in clip_library_action_body('1:E{"digest":"3689454359"}')
 
 
 def test_discover_filter_user_library_action_from_bundle_snippet() -> None:

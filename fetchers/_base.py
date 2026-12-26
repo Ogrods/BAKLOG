@@ -464,6 +464,7 @@ def apply_carry_forward(
     no_carry: bool = False,
     now_iso: str | None = None,
     current_rows: list[dict[str, Any]] | None = None,
+    preserve_missing: bool = False,
 ) -> list[dict[str, Any]]:
     """Carry forward missing rows unless ``--rebuild`` / ``--no-carry``.
 
@@ -471,6 +472,7 @@ def apply_carry_forward(
     Rows in ``games_out`` outside that result were retained from the other
     source: they keep their missing state and never expire removal records.
     Removal records expire only after the catalog is written successfully.
+    ``preserve_missing`` keeps prior rows unchanged when the fetch was incomplete.
     """
     dropped = load_dropped_ids()
     fresh_input = games_out
@@ -528,6 +530,16 @@ def apply_carry_forward(
             if key_fn(original) in retained_keys:
                 carried[i] = dict(original)
     added = len(carried) - len(games_out)
+    if preserve_missing:
+        previous = {key_fn(row): row for row in existing_rows}
+        for i in range(len(games_out), len(carried)):
+            carried[i] = dict(previous[key_fn(carried[i])])
+        if added:
+            print(
+                f"  Incomplete fetch: kept {added} existing game(s) unchanged.",
+                flush=True,
+            )
+        return carried
     if added:
         print(
             f"  Carried forward {added} game(s) missing from this fetch "

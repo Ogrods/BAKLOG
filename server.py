@@ -302,6 +302,9 @@ from shared.server_static import (  # noqa: E402
     LIBRARY_JSON_RE as _LIBRARY_JSON_RE,
 )
 from shared.server_static import (  # noqa: E402
+    library_catalog_for_request as _library_catalog_for_request,
+)
+from shared.server_static import (  # noqa: E402
     normalize_static_path as _normalize_static_path,
 )
 from shared.server_static import (  # noqa: E402
@@ -651,7 +654,11 @@ def _maybe_serve_empty_library_json(handler: SimpleHTTPRequestHandler, path: str
     if not _LIBRARY_JSON_RE.match(path):
         return False
     filename = path.lstrip("/")
-    if catalog_path(filename).is_file():
+    catalog = _library_catalog_for_request(filename)
+    if catalog is None:
+        handler.send_error(HTTPStatus.NOT_FOUND, "Not found")
+        return True
+    if catalog.is_file():
         if filename.startswith("games_wishlist"):
             from shared.wishlist_fx import repair_converted_wishlist_file
 
@@ -960,6 +967,11 @@ class Handler(SimpleHTTPRequestHandler):
                 disk = catalog_path(leaf)
             if disk.is_file():
                 resolved = str(disk)
+                if leaf not in ("free_claims.json", "sponsors.json"):
+                    from shared.server_static import profile_catalog_path_allowed
+
+                    if not profile_catalog_path_allowed(disk):
+                        return str(profile_root() / ".profile_static_blocked" / clean)
                 if _resolved_static_path_allowed(resolved):
                     return resolved
                 return str(profile_root() / ".profile_static_blocked" / clean)

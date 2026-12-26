@@ -61,6 +61,8 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- HLTB lookups work again after HowLongToBeat started blocking browser-like clients
+- HLTB lookups retry later when HowLongToBeat is unavailable, instead of saving those games as having no match
 - Free games are treated as zero-price games when sorting and filtering by price
 - Combined wishlist rows show sales from other stores and choose the lowest-priced active sale; historical-low badges appear only when the displayed price qualifies
 - Wishlist prices use the configured display currency without ITAD, and show the store's original currency when conversion is unavailable

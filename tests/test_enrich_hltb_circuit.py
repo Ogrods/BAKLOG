@@ -66,6 +66,29 @@ def test_circuit_breaker_stops_false_flood(
     assert len(falses) < 40
 
 
+def test_circuit_breaker_stops_error_flood(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enrich = _reload_enrich()
+    monkeypatch.setattr(sys, "argv", ["enrich_hltb.py"])
+    monkeypatch.setattr(enrich.time, "sleep", lambda _s: None)
+
+    class ErrorClient:
+        def lookup(self, _name: str):
+            raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+    monkeypatch.setattr(enrich, "HltbClient", ErrorClient)
+    code = enrich.main()
+    assert code == 1
+    mapping_path = workspace / "cache" / "hltb_map.json"
+    if mapping_path.exists():
+        mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
+        cached = [k for k in mapping if k != "fetched_at"]
+        assert cached == []
+    written = json.loads((workspace / "games_steam.json").read_text(encoding="utf-8"))
+    assert all(g.get("hltb_main_hours") is None for g in written["games"])
+
+
 def test_catalog_checkpoint_mid_run(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

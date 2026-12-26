@@ -41,9 +41,9 @@ $TrayExe = Join-Path $OutDir "BAKLOG Tray.exe"
 
 if ($Stage -ne "Package") {
     Write-Host "Installing Python dependencies..."
-    & $Python -m pip install -r requirements.txt
+    & $Python -m pip install -r requirements.txt -c requirements-lock.txt
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & $Python -m pip install pyinstaller
+    & $Python -m pip install pyinstaller -c requirements-lock.txt
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host "Building production frontend (esbuild dist/)..."

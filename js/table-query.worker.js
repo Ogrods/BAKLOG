@@ -1,9 +1,10 @@
-import { queryGames } from './table-query.js';
+import { queryGames, setWorkerItadAvailable } from './table-query.js';
 
 self.onmessage = (ev) => {
   const { id, payload } = ev.data || {};
   const source = payload.source || [];
   const ctx = payload.ctx || {};
+  setWorkerItadAvailable(ctx.itadAvailable);
   ctx.hiddenKeys = new Set(ctx.hiddenKeys || []);
   ctx.ownedNormNames = new Set(ctx.ownedNormNames || []);
   ctx.combinedPlaytime = new Map(ctx.combinedPlaytime || []);

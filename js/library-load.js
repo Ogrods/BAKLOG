@@ -1,4 +1,5 @@
 import { state } from "./state.js";
+import { countryToCurrency, normalizeCurrencyCode, setBackendDisplayCurrency } from "./currency.js";
 import { escapeHtml } from "./dom-util.js";
 import {
   normalizeGame,
@@ -24,6 +25,7 @@ import {
   buildOwnedNormNames,
 } from "./deals.js";
 import { isItadDealsAvailable } from "./itad-deal-gate.js";
+import { itadConnectionEpoch } from "./connections-status.js";
 import {
   loadManualGames,
   saveLibraryFirstSeen,
@@ -114,6 +116,8 @@ export async function loadItadPrices() {
     state.itadPriceDroppedKeys = new Set();
     return;
   }
+  const connectionEpoch = itadConnectionEpoch();
+  const stale = () => !isItadDealsAvailable() || connectionEpoch !== itadConnectionEpoch();
   let prevByKey = {};
   try {
     const raw = localStorage.getItem(itadSnapshotStorageKey());
@@ -121,7 +125,10 @@ export async function loadItadPrices() {
   } catch (_) {}
   try {
     const data = await fetchLibraryJson("itad_prices.json");
+    if (stale()) return;
     state.libraryMeta.itad = data || null;
+    if (data?.currency) setBackendDisplayCurrency(normalizeCurrencyCode(data.currency));
+    else if (data?.country) setBackendDisplayCurrency(countryToCurrency(data.country));
     const nextByKey = data?.by_key || {};
     applyItadPriceSnapshot(prevByKey, nextByKey);
     state.itadByKey = nextByKey;
@@ -135,6 +142,7 @@ export async function loadItadPrices() {
       );
     } catch (_) {}
   } catch {
+    if (stale()) return;
     state.libraryMeta.itad = null;
     state.itadByKey = {};
     state.itadPriceDroppedKeys = new Set();

@@ -6,11 +6,12 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
-from shared.claims_feed_publish import FEED_FALLBACK, FEED_WEB, STICKY_BRANCH, publish_public_feed
+from shared.claims_feed_publish import FEED_FALLBACK, FEED_PATHS, FEED_WEB, STICKY_BRANCH, publish_public_feed
 from shared.claims_sync import (
     FEED_PUSH_TIMEOUT_SEC,
     FEED_WORKTREE_TIMEOUT_SEC,
@@ -385,3 +386,44 @@ def test_cleanup_timeouts_preserve_publish_outcome(public_clone, caplog, push_fa
     ]
     assert not worktrees[0].parent.exists()
     assert "Feed worktree cleanup" in caplog.text
+
+
+@pytest.mark.parametrize("push_fails", [True, False])
+def test_publish_same_size_feed_with_matching_timestamp_seconds(public_clone, push_fails) -> None:
+    repo, origin = public_clone
+    _change_feed(repo)
+    expected = {rel: (repo / rel).read_bytes() for rel in FEED_PATHS}
+    calls: list[list[str]] = []
+    base = _gh_recorder(calls)
+
+    def runner(cmd, **kwargs):
+        args = _git_args(cmd)
+        if args[:2] == ["checkout", "-B"]:
+            worktree = Path(cmd[2])
+            for rel in FEED_PATHS:
+                # Same byte length and whole-second mtime as the checked-out file.
+                checked_out = (worktree / rel).stat()
+                assert (repo / rel).stat().st_size == checked_out.st_size
+                ns = (checked_out.st_mtime_ns // 1_000_000_000) * 1_000_000_000
+                os.utime(repo / rel, ns=(ns, ns))
+            # Write the index in a later second so Git trusts its cached stat data.
+            time.sleep(1.05)
+        if args[:1] == ["push"] and push_fails:
+            return subprocess.CompletedProcess(cmd, 1, "", "original push failure")
+        return base(cmd, **kwargs)
+
+    if push_fails:
+        with pytest.raises(ClaimsSyncError, match="original push failure"):
+            publish_public_feed(repo, runner=runner)
+        assert not _git(origin, "branch", "--list", STICKY_BRANCH)
+        assert not any(c[1:3] in (["pr", "create"], ["pr", "edit"]) for c in calls)
+    else:
+        result = publish_public_feed(repo, runner=runner)
+        assert result["changed"] is True
+        assert result["pushed"] is True
+        for rel in FEED_PATHS:
+            published = _git(origin, "show", f"{STICKY_BRANCH}:{rel.as_posix()}")
+            assert json.loads(published) == json.loads(expected[rel])
+
+    for rel in FEED_PATHS:
+        assert (repo / rel).read_bytes() == expected[rel]

@@ -163,11 +163,9 @@ export function renderDashboardFetcherHealth() {
     const fetchedLine = iso ? new Date(iso).toLocaleString() : 'not loaded';
     const runState = fetcherRunner.stateFor(src.key);
     // A terminal 'failed' runState (the ~10s post-failure flash) is not an
-    // active run: clicks should route to Connections (reconnect / fix creds)
-    // exactly like the persisted failed/reconnect state that follows it, so
-    // every chip behaves the same the instant it fails — never silently
-    // re-running an auth-broken fetcher. Only launching/queued/running/
-    // cancelling count as "active" and suppress the Connections route.
+    // active run. Auth/reconnect/disconnected chips still route to Connections
+    // so an expired session is not re-run. Other failures open the fetcher log.
+    // Only launching/queued/running/cancelling count as "active".
     const runActive = !!runState && runState !== 'failed';
     const needsReconnect = !runActive && isFetcherReconnectRequired(src.key);
     const disconnected = !runActive && !needsReconnect && isFetcherDisconnected(src.key);
@@ -175,6 +173,7 @@ export function renderDashboardFetcherHealth() {
     const authCooldownMs = (runState || needsReconnect || disconnected) ? 0 : authCooldownRemainingMs(src.key);
     const inAuthCooldown = authCooldownMs > 0;
     const persistFailed = !runState && lastRunFailedByKey.has(src.key);
+    const failedNow = runState === 'failed' || persistFailed;
     // Prefer reconnect chrome over sticky-failed when both apply so the
     // "session expired" meaning is not masked by a later CSS failed rule.
     const displayStatus = runState
@@ -185,7 +184,14 @@ export function renderDashboardFetcherHealth() {
     const configHint = needsConfig
       ? ` · missing for this profile: ${src.missingRequirements.join(', ')} (Connections)`
       : '';
-    const clickHint = clickHintFor(src);
+    let clickHint = clickHintFor(src);
+    if (navProvider) {
+      clickHint = disconnected
+        ? 'Open Connections to connect this store'
+        : 'Open Connections to reconnect this store';
+    } else if (failedNow) {
+      clickHint = 'Open the fetcher log';
+    }
     const refreshHint = refreshHintFor(src);
     const enrichLine = ENRICH_KEYS.has(src.key) ? coverageTooltipLine(src.key) : null;
     const titleLines = apiReady

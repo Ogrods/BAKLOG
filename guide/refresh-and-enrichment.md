@@ -14,7 +14,7 @@ On the free tier, store refresh is one store at a time, on demand (click a fetch
 
 ## Fetcher health row
 
-Click any chip in **Fetcher health** to enqueue that fetcher. Output streams live into a log panel and the chip refreshes when the run finishes.
+Click any chip in **Fetcher health** to enqueue that fetcher. Output streams live into a log panel and the chip refreshes when the run finishes. If a store session expired or is not connected, that chip or the red status pill opens **Connections** so you can reconnect. Other failures open the fetcher log and stay failed until **Retry failed** or a later successful run.
 
 - Shift+click on supported library/wishlist chips adds `--refresh`
 - Shift+click on HLTB, Reviews, Covers enrichers adds `--retry-misses`

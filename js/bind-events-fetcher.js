@@ -14,6 +14,7 @@ import {
   shouldConfirmHltbRun,
 } from './hltb-estimate-modal.js';
 import { reconnectProvider } from './connections.js';
+import { lastRunFailedByKey } from './fetcher-health-shared.js';
 
 /** @internal Vitest + bind-events entry for global status pill clicks. */
 export function handleGlobalStatusClick(e) {
@@ -24,14 +25,15 @@ export function handleGlobalStatusClick(e) {
     return;
   }
   const isFailed = pill.classList.contains('fh-global-status-failed');
-  // Capture navigate target before clearing sticky failed (map drives routing).
+  // Capture navigate target before any dismiss (map drives routing).
   const navTarget = isFailed ? primaryFailureNavigateTarget() : null;
-  if (isFailed) {
-    // Always clear — otherwise a red pill with an already-connected provider
-    // (or a non-auth failure) stays red and bricks subsequent fetcher UI.
-    dismissStickyFailedState({ all: true });
-  }
   if (navTarget) {
+    // Auth/reconnect jump: dismiss only that fetcher so a mixed non-auth
+    // failure stays sticky for Retry failed.
+    dismissStickyFailedState({
+      fetcherKey: navTarget.fetcherKey,
+      provider: navTarget.provider,
+    });
     fetcherRunner.hideFetcherPopover();
     void reconnectProvider(navTarget.provider, { autoStart: false });
     return;
@@ -125,6 +127,11 @@ export function bindFetcherHealthEvents() {
     if (chip.disabled) return;
     e.preventDefault();
     const key = chip.dataset.fetcherKey;
+    // Non-auth sticky failure: open the log instead of jumping or re-running.
+    if (chip.classList.contains('fh-chip-failed') || lastRunFailedByKey.has(key)) {
+      fetcherRunner.openFetcherLog({ focusPanel: false });
+      return;
+    }
     const refresh = e.shiftKey;
     if (key === 'hltb') {
       const pending = pendingForEnrich('hltb');

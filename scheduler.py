@@ -48,6 +48,9 @@ DEFAULT_PROBE_INTERVAL_SEC = 3600.0
 # After an auth failure (exit 4) the scheduler can't re-auth headless, so back
 # off this fetcher for a while and let the UI surface "reconnect needed".
 AUTH_COOLDOWN_SEC = 60 * 60
+FAILURE_BACKOFF_SEC = 60 * 60
+REFUSED_BACKOFF_SEC = 6 * 60 * 60
+MAX_BACKOFF_SEC = 24 * 60 * 60
 DEFAULT_ALERT_STALE_SEC = 12 * 60 * 60
 # Fetcher key -> the profile file whose ``fetched_at`` marks freshness.
 ALERT_SOURCES = {
@@ -73,6 +76,18 @@ def _scan_alerts(profile_id: str) -> None:
     from shared.deal_alerts import scan
 
     scan(profile_id)
+
+
+def _profile_connected(key: str, profile_id: str) -> bool:
+    from shared.scheduler_connections import profile_fetcher_connected
+
+    return profile_fetcher_connected(key, profile_id)
+
+
+def _history_matches_profile(entry: dict[str, Any], profile_id: str | None) -> bool:
+    owner = entry.get("profile_id")
+    # Legacy history without an owner was loaded from this profile's own file.
+    return profile_id is None or not owner or owner == profile_id
 
 
 def _as_epoch(value: Any) -> float | None:
@@ -135,12 +150,14 @@ class BackgroundScheduler:
         missing_requirements: Callable[[list], list],
         interval_sec: float = SCHEDULER_INTERVAL_SEC,
         is_pro_fn: Callable[[], bool] = is_pro_background,
+        connected_fn: Callable[[str, str], bool] | None = None,
     ) -> None:
         self._manager = manager
         self._fetchers = fetchers
         self._missing_requirements = missing_requirements
         self._interval = interval_sec
         self._is_pro = is_pro_fn
+        self._connected_fn = connected_fn or _profile_connected
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -197,7 +214,12 @@ class BackgroundScheduler:
         snap = self._manager.snapshot()
         if snap.get("active") or snap.get("queue"):
             return None
-        history = snap.get("history") or []
+        history = [
+            h
+            for h in (snap.get("history") or [])
+            if isinstance(h, dict) and _history_matches_profile(h, profile_id)
+        ]
+        self._record_results(profile_id, cfg, history)
 
         if library_due:
             key = self._pick_stalest(profile_id, cfg, now, history)
@@ -219,12 +241,151 @@ class BackgroundScheduler:
         # Fetcher health, not the background stale/alert clocks.
         refresh = bool(spec.get("refreshArgs")) and spec.get("group") != "wishlist"
         try:
-            self._manager.submit(key, refresh=refresh)
+            run = self._manager.submit(key, refresh=refresh)
         except (ValueError, KeyError):
             return None
         self._save_state(profile_id, state_field, now)
+        doc = self._read_state_doc(profile_id)
+        attempts = doc.get("attempts")
+        if not isinstance(attempts, dict):
+            attempts = {}
+        prev = attempts.get(key)
+        prev = prev if isinstance(prev, dict) else {}
+        cfg = self._load_config(profile_id)
+        interval = cfg["alert_stale_sec"] if state_field == "last_alert_run" else cfg["stale_age_sec"]
+        run_id = getattr(run, "id", None)
+        attempts[key] = {
+            **prev,
+            "at": now,
+            "run_id": run_id if isinstance(run_id, str) else None,
+            "interval": interval,
+            # If the process stops before recording a result, still avoid a loop.
+            "until": now + interval,
+        }
+        doc["attempts"] = attempts
+        self._write_state_doc(profile_id, doc)
         print(f"[scheduler] {label} queued: {key}", file=sys.stderr, flush=True)
         return key
+
+    def _catalog_age_for_key(
+        self, key: str, profile_id: str, now: float
+    ) -> float | None:
+        spec = self._fetchers.get(key) or {}
+        if spec.get("group") in ("library", "wishlist"):
+            return _refresh_catalog_age_sec(key, spec, profile_id, now)
+        filename = ALERT_SOURCES.get(key)
+        return _file_age_sec(filename, profile_id, now) if filename else None
+
+    def _record_results(
+        self, profile_id: str, cfg: dict[str, Any], history: list[dict[str, Any]]
+    ) -> None:
+        """Persist completed runs so backoff survives restarts and history pruning."""
+        doc = self._read_state_doc(profile_id)
+        attempts = doc.get("attempts")
+        if not isinstance(attempts, dict):
+            attempts = {}
+        changed = False
+
+        def ended_of(h: dict[str, Any]) -> float:
+            ended = _as_epoch(h.get("ended_at"))
+            if ended is None:
+                ended = _as_epoch(h.get("started_at"))
+            return ended if ended is not None else 0.0
+
+        # History is newest first; reverse keeps stable ordering for equal times.
+        ordered = sorted(reversed(history), key=ended_of)
+        for h in ordered:
+            key = h.get("key")
+            if not isinstance(key, str) or key not in self._fetchers:
+                continue
+            if h.get("lane") in ("internal", "enrich"):
+                continue
+            spec = self._fetchers[key]
+            if spec.get("group") not in ("library", "wishlist") and key not in ALERT_SOURCES:
+                continue
+            ended = ended_of(h)
+            if not ended:
+                continue
+            token = json.dumps(
+                [h.get("id"), h.get("started_at"), h.get("ended_at"), h.get("exit_code"), h.get("status")]
+            )
+            prev = attempts.get(key)
+            prev = dict(prev) if isinstance(prev, dict) else {}
+            last_ended = float(prev.get("result_at") or 0)
+            if prev.get("result") == token or ended < last_ended:
+                continue
+            if ended == last_ended and prev.get("result"):
+                # Two distinct runs may finish within the same timestamp only rarely;
+                # avoid recounting an already processed result.
+                continue
+
+            started = _as_epoch(h.get("started_at"))
+            attempt_at = float(prev.get("at") or 0)
+            code = h.get("exit_code")
+            status = h.get("status")
+            failures = int(prev.get("failures") or 0)
+            interval = float(prev.get("interval") or cfg["stale_age_sec"])
+
+            if h.get("failure_kind") == "auth" or code == 4:
+                failures += 1
+                until = ended + AUTH_COOLDOWN_SEC
+            elif code == 0 and status not in ("failed", "cancelled"):
+                failures = 0
+                age = self._catalog_age_for_key(key, profile_id, ended)
+                fetched = ended - age if age is not None else None
+                since = started if started is not None else (attempt_at or ended)
+                if fetched is not None and fetched >= since - 1:
+                    until = 0.0
+                else:
+                    until = ended + interval
+            else:
+                failures += 1
+                base = REFUSED_BACKOFF_SEC if code in (2, 3) else FAILURE_BACKOFF_SEC
+                delay = min(MAX_BACKOFF_SEC, base * (2 ** min(failures - 1, 10)))
+                until = ended + delay
+
+            prev.update(
+                {
+                    "result": token,
+                    "result_at": ended,
+                    "failures": failures,
+                    "until": until,
+                }
+            )
+            attempts[key] = prev
+            changed = True
+
+        if changed:
+            doc["attempts"] = attempts
+            self._write_state_doc(profile_id, doc)
+
+    def _cooldown_keys(
+        self, history: list[dict[str, Any]], now: float, profile_id: str
+    ) -> set[str]:
+        out = self._auth_cooldown_keys(history, now, profile_id)
+        attempts = self._read_state_doc(profile_id).get("attempts")
+        if isinstance(attempts, dict):
+            for key, rec in attempts.items():
+                if not isinstance(rec, dict):
+                    continue
+                try:
+                    until = float(rec.get("until") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if now < until:
+                    out.add(key)
+        return out
+
+    def _is_connected(self, key: str, profile_id: str) -> bool:
+        try:
+            return bool(self._connected_fn(key, profile_id))
+        except Exception as exc:  # noqa: BLE001 - do not launch when connection state is unknown
+            print(
+                f"[scheduler] connection check failed for {key}: {exc!r}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return False
 
     def _pick_stale_alert_source(
         self,
@@ -236,7 +397,7 @@ class BackgroundScheduler:
         """Stalest of itad / claims when deal alerts are opted in, else None."""
         if not _alerts_enabled(profile_id):
             return None
-        cooldown = self._auth_cooldown_keys(history, now)
+        cooldown = self._cooldown_keys(history, now, profile_id)
         best_key: str | None = None
         best_age = -1.0
         for key, filename in ALERT_SOURCES.items():
@@ -248,6 +409,8 @@ class BackgroundScheduler:
             if not platform_supported(spec.get("platforms")):
                 continue
             if self._missing_requirements(spec.get("requires") or []):
+                continue
+            if not self._is_connected(key, profile_id):
                 continue
             # A run that exits 0 without writing (empty wishlist) or is refused
             # (exit 2/3) leaves the file stale; do not re-queue it every window.
@@ -269,7 +432,7 @@ class BackgroundScheduler:
         now: float,
         history: list[dict[str, Any]],
     ) -> str | None:
-        cooldown = self._auth_cooldown_keys(history, now)
+        cooldown = self._cooldown_keys(history, now, profile_id)
         best_key: str | None = None
         best_age = -1.0
         for key, spec in self._fetchers.items():
@@ -283,6 +446,8 @@ class BackgroundScheduler:
                 continue
             if self._missing_requirements(spec.get("requires") or []):
                 continue  # not connected / missing credentials
+            if not self._is_connected(key, profile_id):
+                continue
             if key in cooldown:
                 continue
             age = _refresh_catalog_age_sec(key, spec, profile_id, now)
@@ -312,10 +477,14 @@ class BackgroundScheduler:
                 flush=True,
             )
 
-    def _auth_cooldown_keys(self, history: list[dict[str, Any]], now: float) -> set[str]:
+    def _auth_cooldown_keys(
+        self, history: list[dict[str, Any]], now: float, profile_id: str | None = None
+    ) -> set[str]:
         out: set[str] = set()
         for h in history:
-            if h.get("failure_kind") != "auth":
+            if not _history_matches_profile(h, profile_id):
+                continue
+            if h.get("failure_kind") != "auth" and h.get("exit_code") != 4:
                 continue
             ended = _as_epoch(h.get("ended_at"))
             if ended is None or now - ended < AUTH_COOLDOWN_SEC:
@@ -394,9 +563,12 @@ class BackgroundScheduler:
             return 0.0
 
     def _save_state(self, profile_id: str, field: str, ts: float) -> None:
-        path = self._state_path(profile_id)
         doc = self._read_state_doc(profile_id)
         doc[field] = ts
+        self._write_state_doc(profile_id, doc)
+
+    def _write_state_doc(self, profile_id: str, doc: dict[str, Any]) -> None:
+        path = self._state_path(profile_id)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             # A torn write reads back as {}, resetting every timestamp at once.

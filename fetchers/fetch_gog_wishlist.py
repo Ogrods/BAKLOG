@@ -32,6 +32,7 @@ from fetchers._base import (
     configure_stdout,
     load_existing_games,
     overlay_wishlist_prices,
+    refreshed_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -321,7 +322,7 @@ def main() -> int:
                 hltb_data = hltb.lookup(product["title"])
             except Exception as e:
                 stats.warn(f"HLTB for {product['title']!r}: {e}")
-        rows.append(_build_row(gog_id, product, price_doc, hltb_data))
+        rows.append(refreshed_wishlist_prices(_build_row(gog_id, product, price_doc, hltb_data), cached))
         stats.ok += 1
 
     rows = carry_enrichment_from_catalog(rows, GAMES_WISHLIST_GOG_JSON)

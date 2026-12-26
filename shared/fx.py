@@ -29,20 +29,74 @@ def round_amount(amount: float, currency: str) -> float:
     return round(amount, 2)
 
 
-def parse_price_amount(value: Any) -> float | None:
-    """Extract a numeric amount from a formatted price string or number."""
+_SPACE_GROUP = " \u00a0\u202f\u2009'\u2019"
+_PRICE_TOKEN_RE = re.compile(
+    r"-?\d+(?:[.,]\d+|[ \u00a0\u202f\u2009'\u2019]\d{3}(?!\d))*"
+)
+_DOT_GROUPING_CURRENCIES = frozenset(
+    {"EUR", "BRL", "TRY", "IDR", "VND", "CLP", "COP", "DKK", "NOK", "ARS"}
+)
+
+
+def parse_price_amount(value: Any, currency: str | None = None) -> float | None:
+    """Extract a numeric amount from a formatted price string or number.
+
+    Accepts grouped thousands (``¥9,000``, ``1.234,56 €``) and decimal commas
+    (``9,99 €``). A lone comma followed by three digits is a thousands separator.
+    """
     if value is None:
         return None
     if isinstance(value, (int, float)):
         num = float(value)
         return num if num == num else None
-    m = re.search(r"-?\d+(?:\.\d+)?", str(value))
+    text = str(value)
+    m = _PRICE_TOKEN_RE.search(text)
     if not m:
         return None
+    token = m.group()
+    sign = ""
+    if token.startswith("-"):
+        sign, token = "-", token[1:]
+    token = "".join(c for c in token if c not in _SPACE_GROUP)
+
+    if "," in token and "." in token:
+        decimal = "," if token.rfind(",") > token.rfind(".") else "."
+        grouping = "." if decimal == "," else ","
+        token = token.replace(grouping, "").replace(decimal, ".")
+    elif "," in token:
+        parts = token.split(",")
+        western = (
+            1 <= len(parts[0]) <= 3
+            and parts[0] != "0"
+            and all(len(p) == 3 for p in parts[1:])
+        )
+        indian = (
+            len(parts) >= 3
+            and 1 <= len(parts[0]) <= 2
+            and all(len(p) == 2 for p in parts[1:-1])
+            and len(parts[-1]) == 3
+        )
+        if western or indian:
+            token = "".join(parts)
+        elif len(parts) == 2:
+            token = ".".join(parts)
+    elif "." in token:
+        parts = token.split(".")
+        grouped = (
+            len(parts) >= 2
+            and 1 <= len(parts[0]) <= 3
+            and parts[0] != "0"
+            and all(len(p) == 3 for p in parts[1:])
+        )
+        cur = str(currency or "").strip().upper()
+        european = cur in _DOT_GROUPING_CURRENCIES or (not cur and "€" in text)
+        if grouped and (len(parts) > 2 or european):
+            token = "".join(parts)
     try:
-        return float(m.group())
+        return float(sign + token)
     except ValueError:
-        return None
+        legacy = re.search(r"-?\d+(?:\.\d+)?", text)
+        return float(legacy.group()) if legacy else None
 
 
 def _parse_fetched_at(doc: dict[str, Any]) -> datetime | None:

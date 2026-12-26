@@ -264,29 +264,53 @@ def main() -> int:
             stats.warn(f"no price data for {key}")
 
     out = itad_path()
-    empty_priced = refuse_empty_result(
-        len(by_key),
-        label="ITAD priced rows",
-        allow_empty=args.allow_empty,
-        output_path=out,
-    )
-    if empty_priced is not None:
-        return stats.finish("fetch_itad", t0, exit_code=empty_priced)
+    no_deals = getattr(client, "no_deal_ids", None)
+    if not isinstance(no_deals, (set, frozenset)):
+        no_deals = set()
+    cleared_keys = {key for key, plain in plain_by_key.items() if plain in no_deals}
+    target_currency = country_to_currency(args.country)
 
     # Drift is judged on the merged map: a run that only priced a few deferred
     # lookups still keeps every prior row, so it is not a shrink.
     merged_by_key: dict[str, dict] = {}
+    discarded_currency = 0
     if out.exists():
         try:
             prior = json.loads(out.read_text(encoding="utf-8"))
             prior_map = prior.get("by_key")
             if isinstance(prior_map, dict):
-                merged_by_key.update(prior_map)
+                prior_currency = prior.get("currency")
+                if not prior_currency and prior.get("country"):
+                    prior_currency = country_to_currency(prior["country"])
+                for key, row in prior_map.items():
+                    row_currency = row.get("currency") if isinstance(row, dict) else None
+                    row_currency = row_currency or prior_currency
+                    if row_currency and str(row_currency).strip().upper() != target_currency:
+                        discarded_currency += 1
+                        continue
+                    merged_by_key[key] = row
         except (OSError, json.JSONDecodeError):
             pass
+
+    confirmed = bool(cleared_keys)
+    empty_priced = refuse_empty_result(
+        len(by_key),
+        label="ITAD priced rows",
+        allow_empty=args.allow_empty or confirmed,
+        output_path=out,
+    )
+    if empty_priced is not None:
+        return stats.finish("fetch_itad", t0, exit_code=empty_priced)
+
+    removed = discarded_currency
+    for key in cleared_keys:
+        if key in merged_by_key:
+            del merged_by_key[key]
+            removed += 1
     merged_by_key.update(by_key)
+    # Intentional removals are not evidence of a broken fetch.
     drift = refuse_drift_result(
-        len(merged_by_key),
+        len(merged_by_key) + removed,
         label="ITAD priced rows",
         allow_drift=args.allow_drift,
         output_path=out,

@@ -79,6 +79,23 @@ def static_class(path_only: str, *, admin_enabled: bool | None = None) -> str:
     return "public"
 
 
+def library_catalog_for_request(filename: str) -> Path | None:
+    """Resolve a requested catalog only within the active profile directory."""
+    from shared.profile_paths import catalog_path, profile_root
+
+    if not LIBRARY_JSON_RE.fullmatch("/" + filename):
+        return None
+    try:
+        root = os.path.realpath(profile_root())
+        candidate = os.path.realpath(catalog_path(filename))
+    except (OSError, ValueError):
+        return None
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    if candidate.startswith(prefix):
+        return Path(candidate)
+    return None
+
+
 def resolved_static_path_allowed(resolved: str) -> bool:
     """False when a resolved filesystem path must not be served as static content."""
     try:

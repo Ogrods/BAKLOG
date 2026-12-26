@@ -63,6 +63,7 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- Library file requests are restricted to the active profile's folder
 - Failed or delayed Steam refreshes keep newer game details, and wishlists keep genres and release dates across syncs
 - Changing a Steam match keeps game details, ProtonDB data, and covers tied to the correct match
 - Cloud restore keeps local Steam details that the cloud copy does not include

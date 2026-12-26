@@ -52,7 +52,7 @@ $assetFiles = @(
 $missingAssets = @($assetFiles | Where-Object { -not (Test-Path $_) })
 if ($missingAssets.Count -gt 0) {
     Write-Host "==> Installer branding assets (missing: $($missingAssets.Count))"
-    & $Python -m pip install "Pillow>=10.0" -q
+    & $Python -m pip install -c requirements-lock.txt "Pillow>=10.0" -q
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $Python (Join-Path $Root "packaging\generate_installer_assets.py")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

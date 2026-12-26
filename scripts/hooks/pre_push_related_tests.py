@@ -18,6 +18,7 @@ Set BAKLOG_SKIP_PRE_PUSH_TESTS=1 to skip.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -89,7 +90,7 @@ def changed_files(
                     "- skipping related tests (CI runs full suite)."
                 )
             continue
-        out = _git(repo, "diff", "-z", "--name-only", "--diff-filter=ACMR", base, local_sha)
+        out = _git(repo, "diff", "-z", "--name-only", "--no-renames", "--diff-filter=ACMRD", base, local_sha)
         files.update(p for p in out.split("\0") if p)
     return sorted(files)
 
@@ -100,18 +101,72 @@ def plan(files: list[str], repo: Path) -> tuple[list[str], list[str], list[str]]
     ruff = [f for f in existing if f.endswith(".py")]
     tests_dir = repo / "tests"
     pytest_targets: set[str] = set()
-    for f in ruff:
+    for f in files:
+        if not f.endswith(".py"):
+            continue
         path = Path(f)
+        present = (repo / f).is_file()
         if path.parts[0] == "tests":
-            if path.name.startswith("test_"):
+            if present and path.name.startswith("test_"):
                 pytest_targets.add(f)
             continue
         for match in tests_dir.glob(f"test_{path.stem}*.py"):
             pytest_targets.add(match.relative_to(repo).as_posix())
+
     vitest = [
         f for f in existing if f.endswith(JS_SUFFIXES) and f.startswith(JS_ROOTS)
     ]
-    return ruff, sorted(pytest_targets), vitest
+    deleted_py = [f for f in files if f.endswith(".py") and not (repo / f).is_file()]
+    deleted_js = [
+        f for f in files
+        if f.endswith(JS_SUFFIXES) and f.startswith(JS_ROOTS) and not (repo / f).is_file()
+    ]
+    # Deleted modules are no longer in the dependency graph. Find remaining
+    # tests that still refer to them, and run conventionally named JS tests.
+    if deleted_py or deleted_js:
+        test_files = [
+            p for p in tests_dir.rglob("*")
+            if p.is_file() and (
+                (p.suffix == ".py" and p.name.startswith("test_"))
+                or p.name.endswith((".test.js", ".test.mjs", ".spec.js", ".spec.mjs"))
+            )
+        ] if tests_dir.is_dir() else []
+        for test in test_files:
+            rel = test.relative_to(repo).as_posix()
+            try:
+                content = test.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if test.suffix == ".py":
+                for deleted in deleted_py:
+                    module = Path(deleted).with_suffix("").as_posix()
+                    dotted = module.replace("/", ".")
+                    if dotted in content or deleted in content or _imports_from_parent(content, module):
+                        pytest_targets.add(rel)
+            else:
+                for deleted in deleted_js:
+                    stem = Path(deleted).stem
+                    module = Path(deleted).with_suffix("").as_posix()
+                    if (
+                        test.name in (f"{stem}.test.js", f"{stem}.test.mjs", f"{stem}.spec.js", f"{stem}.spec.mjs")
+                        or Path(deleted).name in content
+                        or module in content
+                    ):
+                        vitest.append(rel)
+    return ruff, sorted(pytest_targets), sorted(set(vitest), key=vitest.index)
+
+
+def _imports_from_parent(content: str, module: str) -> bool:
+    """Detect ``from package import deleted_module`` references."""
+    parent, _, name = module.rpartition("/")
+    if not parent:
+        return False
+    dotted = parent.replace("/", ".")
+    pattern = rf"from\s+{re.escape(dotted)}\s+import\s+(?:\([^)]*|\[[^\]]*\]|[^\n]*)"
+    for match in re.finditer(pattern, content):
+        if re.search(rf"\b{re.escape(name)}\b", match.group(0)):
+            return True
+    return False
 
 
 def _python(repo: Path) -> str:

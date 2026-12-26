@@ -61,6 +61,11 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- Free games are treated as zero-price games when sorting and filtering by price
+- Combined wishlist rows show sales from other stores and choose the lowest-priced active sale; historical-low badges appear only when the displayed price qualifies
+- Wishlist prices use the configured display currency without ITAD, and show the store's original currency when conversion is unavailable
+- Store-filtered library and wishlist row counts use the selected store's games as the total
+- Connecting or disconnecting ITAD immediately refreshes wishlist prices, and dashboard and picks update when displayed prices or deal badges change
 - Publishing the free-claims feed no longer skips some changes when the updated feed has the same file size
 - A failed store chip or red status pill opens the fetcher log unless the store needs reconnect or is not connected, in which case it still opens Connections. Opening the log leaves Retry failed available until a successful run
 - Opening Connections from a failed chip or the red status pill dismisses only that fetcher's failure, keeping other failures from the same store available for Retry failed
@@ -83,6 +88,10 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Changing or clearing a game's Steam match also removes the Metacritic score, genres, and co-op tags that came from the old match
 - Turning the Metacritic fallback on or off updates picks, deals, and the dashboard right away, not just the table
 - A Steam wishlist sale at 100% off now shows $0 instead of keeping the previous paid price after a refresh
+- Wishlist deal cards and the dashboard update when a store sale price changes, even if the discount percent stays the same
+- Dashboard wishlist deal cards show after store prices load when ITAD is disconnected
+- Disconnecting ITAD drops cached ITAD deal prices from wishlist cards
+- Grouped store prices such as yen amounts compare correctly against ITAD
 
 ## [0.9.36] - 2026-12-01
 

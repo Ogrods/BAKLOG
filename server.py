@@ -1478,6 +1478,8 @@ class Handler(SimpleHTTPRequestHandler):
         config["proCheckout"] = public_checkout_urls()
         config["proPortalUrl"] = polar_portal_url()
         config["admin"] = bool(ADMIN_ENABLED)
+        from shared.wishlist_fx import display_currency_for_profile
+        config["display_currency"] = display_currency_for_profile()
         config["frozen"] = is_frozen()
         config["version"] = _app_version()
         config["chromium_available"] = _chromium_available()

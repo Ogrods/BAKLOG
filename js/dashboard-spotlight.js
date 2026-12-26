@@ -18,13 +18,12 @@ import {
   combinedPlaytime,
   parseReleaseForSort,
   parseLastPlayedMs,
-  formatDollar,
   normalizeGame,
 } from "./game-core.js";
 import { storeLogoHtml, storeDisplayName } from "./store-logos.js";
 import { getPersonal, wishlistGamesBase } from "./personal-storage.js";
 import { spotlightRecentKeysStorageKey } from "./profiles.js";
-import { getDealInfo, cutBucketClass, isWishlistOnSale, effectiveDiscountPercent } from "./deals.js";
+import { getDealInfo, formatDealPrice, cutBucketClass, isWishlistOnSale, effectiveDiscountPercent } from "./deals.js";
 import { isWishlistDealSurfacesAvailable } from "./itad-deal-gate.js";
 import {
   isBarrel,
@@ -1032,9 +1031,10 @@ export function pickSpotlightGames(games, snapIn) {
               `<strong class="dash-spotlight-cut ${cutBucketClass(cut)}">-${cut}%</strong> off`,
             );
           }
-          if (deal?.price != null) {
+          const dealPriceLabel = formatDealPrice(deal);
+          if (dealPriceLabel != null) {
             metaParts.push(
-              `<strong class="dash-spotlight-price ${cutBucketClass(cut)}">${escapeHtml(formatDollar(deal.price))}</strong>`,
+              `<strong class="dash-spotlight-price ${cutBucketClass(cut)}">${escapeHtml(dealPriceLabel)}</strong>`,
             );
           }
           return {

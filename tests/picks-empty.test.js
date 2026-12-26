@@ -6,6 +6,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { state } from '../js/state.js';
 import { renderPicks, effectivePicksTab } from '../js/picks-ui.js';
 import { setAuthStatusSnapshot } from '../js/connections-status.js';
+import { formatMoney } from '../js/currency.js';
 
 function setupPicksDom() {
   document.body.innerHTML = `
@@ -98,6 +99,29 @@ describe('renderPicks empty library', () => {
     const grid = document.getElementById('picksGrid');
     expect(grid?.innerHTML).toContain('Fetcher health');
     expect(grid?.innerHTML).not.toContain('Connect ITAD in Connections');
+  });
+
+  it('rebuilds wishlist deal cards when a native sale price changes', () => {
+    setAuthStatusSnapshot([]);
+    state.activeView = 'wishlist';
+    state.prefs.picksTab = 'wishlistDeals';
+    state.prefs.viewPicksLimits = { library: 16, wishlist: 16 };
+    const sale = {
+      store: 'wishlist',
+      id: 'psn-1',
+      name: 'Console Sale',
+      wishlist_store: 'psn',
+      price: '$12.00',
+      discount_percent: 50,
+      steam_review_percent: 80,
+    };
+    state.wishlistGames = [sale];
+    renderPicks();
+    const grid = document.getElementById('picksGrid');
+    expect(grid?.querySelector('.text-slate-100')?.textContent).toBe(formatMoney(12, 'USD'));
+    state.wishlistGames = [{ ...sale, price: '$10.00' }];
+    renderPicks();
+    expect(grid?.querySelector('.text-slate-100')?.textContent).toBe(formatMoney(10, 'USD'));
   });
 
   it('keeps the wishlist deals tab when ITAD is off but a native sale exists', () => {

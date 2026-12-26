@@ -61,6 +61,8 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- Humble library sync gets past the first page again
+- Incomplete Humble library syncs keep existing games without marking them as missing from the last sync
 - HLTB lookups work again after HowLongToBeat started blocking browser-like clients
 - HLTB lookups retry later when HowLongToBeat is unavailable, instead of saving those games as having no match
 - Free games are treated as zero-price games when sorting and filtering by price

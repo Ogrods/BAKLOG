@@ -84,6 +84,29 @@ describe('cross-store dedup + hidden filtering', () => {
 });
 
 describe('row-count denominators', () => {
+  it('wishlist on-sale tail counts native store discounts', () => {
+    const nativeSale = {
+      store: 'wishlist',
+      id: 'psn-1',
+      name: 'Console Sale',
+      wishlist_store: 'psn',
+      price: '$12.00',
+      discount_percent: 50,
+    };
+    const fullPrice = {
+      store: 'wishlist',
+      id: 'xbox-1',
+      name: 'Full Price',
+      wishlist_store: 'xbox',
+      price: '$19.99',
+      discount_percent: 0,
+    };
+    state.wishlistGames = [nativeSale, fullPrice];
+    state.wishlistCrossStoreHiddenKeys = new Set();
+    state.itadByKey = {};
+    expect(formatRowCountText('wishlist', [nativeSale, fullPrice])).toContain('1 on sale');
+  });
+
   it('library "of Y" reacts to manual add, user-hide, and manual delete', () => {
     state.allGames = [solo];
     recomputeCrossStoreHidden();

@@ -28,7 +28,7 @@ See [baklog.app](https://baklog.app/) for checkout links and the full comparison
 
 On the free tier, you refresh one store at a time: click a fetcher chip, wait, click the next. Auto-refresh (on by default) quietly updates one stale store every ~30 minutes while the app is open.
 
-Pro adds scheduled refresh that runs even when the app is closed (tray or OS scheduler). **Queued bulk refresh** (one action queues every stale store from Fetcher health) is live on Pro. Credentials stay on your machine. Catalogs stay local unless you turn on Pro cloud sync.
+Pro adds scheduled refresh that runs even when the app is closed (tray or OS scheduler), including connected wishlists. **Queued bulk refresh** (one action queues every stale store from Fetcher health) is live on Pro. Credentials stay on your machine. Catalogs stay local unless you turn on Pro cloud sync.
 
 Details: [Refresh and enrichment](refresh-and-enrichment.md).
 

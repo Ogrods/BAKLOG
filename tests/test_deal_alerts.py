@@ -19,10 +19,22 @@ def files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Path]:
         "state": tmp_path / "cache" / "deal_alerts.json",
         "itad": tmp_path / "itad_prices.json",
         "claims": tmp_path / "free_claims.json",
+        "psn": tmp_path / "games_wishlist_psn.json",
+        "xbox": tmp_path / "games_wishlist_xbox.json",
+        "nintendo": tmp_path / "games_wishlist_nintendo.json",
     }
     monkeypatch.setattr(da, "state_path", lambda profile_id=None: paths["state"])
     monkeypatch.setattr(da, "itad_path", lambda profile_id=None: paths["itad"])
     monkeypatch.setattr(da, "free_claims_path", lambda profile_id=None: paths["claims"])
+    monkeypatch.setattr(
+        da,
+        "_native_console_catalogs",
+        lambda profile_id=None: {
+            "wishlistPsn": paths["psn"],
+            "wishlistXbox": paths["xbox"],
+            "wishlistNintendo": paths["nintendo"],
+        },
+    )
     monkeypatch.setattr(da, "alerts_enabled", lambda profile_id=None: True)
     # take_pending()/ack() read the wall clock; pin it so NOW-dated events never age past the TTL.
     monkeypatch.setattr(da, "_now", lambda: NOW)
@@ -252,3 +264,62 @@ def test_alerts_enabled_requires_opt_in_and_pro(monkeypatch: pytest.MonkeyPatch)
 def test_missing_sources_are_a_noop(files):
     assert da.scan(pro=True, now=NOW) == 0
     assert da.load_state()["seeded_at"] is None
+
+
+def _psn_catalog(files, *, price: str, native: str | None = None, currency: str = "USD", discount: int = 40):
+    row = {
+        "name": "Console Pick",
+        "psn_product_id": "UP1",
+        "price": price,
+        "currency": currency,
+        "discount_percent": discount,
+        "store_url": "https://store.playstation.com/example",
+    }
+    if native is not None:
+        row["price_native"] = native
+        row["currency_native"] = currency
+        row["fx_converted"] = True
+    files["psn"].write_text(json.dumps({"games": [row]}), encoding="utf-8")
+
+
+def test_native_console_drop_emits_once(files):
+    _psn_catalog(files, price="$49.99")
+    assert da.scan(pro=True, now=NOW) == 0
+    assert "native:wishlist:psn-UP1" in da.load_state()["price_snapshot"]
+    _psn_catalog(files, price="$29.99")
+    assert da.scan(pro=True, now=NOW) == 1
+    [event] = da.take_pending()
+    assert event["kind"] == "price_drop"
+    assert event["shop"] == "PlayStation"
+    assert event["key"] == "native:wishlist:psn-UP1"
+    assert da.scan(pro=True, now=NOW) == 0
+
+
+def test_native_console_currency_change_rebaselines(files):
+    _psn_catalog(files, price="$49.99")
+    da.scan(pro=True, now=NOW)
+    _psn_catalog(files, price="£39.99", currency="GBP")
+    assert da.scan(pro=True, now=NOW) == 0
+    snap = da.load_state()["price_snapshot"]["native:wishlist:psn-UP1"]
+    assert snap["currency"] == "GBP"
+    _psn_catalog(files, price="£19.99", currency="GBP")
+    assert da.scan(pro=True, now=NOW) == 1
+
+
+def test_native_fx_rewrite_is_not_a_drop(files):
+    _psn_catalog(files, price="$49.99", native="$49.99")
+    da.scan(pro=True, now=NOW)
+    _psn_catalog(files, price="€45.00", native="$49.99")
+    assert da.scan(pro=True, now=NOW) == 0
+
+
+def test_native_missing_price_does_not_alert(files):
+    _psn_catalog(files, price="$49.99")
+    da.scan(pro=True, now=NOW)
+    files["psn"].write_text(
+        json.dumps({"games": [{"name": "Console Pick", "psn_product_id": "UP1", "price": None}]}),
+        encoding="utf-8",
+    )
+    assert da.scan(pro=True, now=NOW) == 0
+    assert da.take_pending() == []
+

@@ -4,6 +4,7 @@ import {
   gameKey,
   normalizeGame,
   ratingValue,
+  shownRatingValue,
   reviewScoreCellHtml,
   reviewScoreLabel,
   hltbMain,
@@ -172,7 +173,7 @@ export function renderPicks() {
   const nextUp = visible.filter(g => getPersonal(g).status === "next")
     .sort((a, b) => ratingValue(b) - ratingValue(a));
   const quickWins = visible
-    .filter(g => getPersonal(g).status === "backlog" && ratingValue(g) >= 75 && hasEnoughReviews(g) && (hltbMain(g) || 999) <= state.prefs.quickWinMaxHours)
+    .filter(g => getPersonal(g).status === "backlog" && shownRatingValue(g) >= 75 && hasEnoughReviews(g) && (hltbMain(g) || 999) <= state.prefs.quickWinMaxHours)
     .sort((a, b) => ratingValue(b) - ratingValue(a));
   const hidden = visible.filter(g => isHiddenGem(g) && hasEnoughReviews(g)).sort((a, b) => ratingValue(b) - ratingValue(a));
   const returnTo = visible

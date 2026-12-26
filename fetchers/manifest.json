@@ -237,6 +237,9 @@
         "--skip-hltb",
         "--only-new"
       ],
+      "refreshArgs": [
+        "--refresh"
+      ],
       "metaKey": "wishlist",
       "color": "#ea580c",
       "requires": [
@@ -278,6 +281,9 @@
       "args": [
         "--only-new"
       ],
+      "refreshArgs": [
+        "--refresh"
+      ],
       "metaKey": "wishlistEpic",
       "color": "#64748b",
       "requires": [
@@ -293,6 +299,9 @@
       "script": "fetchers/fetch_psn_wishlist.py",
       "args": [
         "--only-new"
+      ],
+      "refreshArgs": [
+        "--refresh"
       ],
       "metaKey": "wishlistPsn",
       "color": "#003791",
@@ -311,6 +320,9 @@
       "args": [
         "--only-new"
       ],
+      "refreshArgs": [
+        "--refresh"
+      ],
       "metaKey": "wishlistUbisoft",
       "color": "#FFD200",
       "requires": [
@@ -326,6 +338,9 @@
       "script": "fetchers/fetch_xbox_wishlist.py",
       "args": [
         "--only-new"
+      ],
+      "refreshArgs": [
+        "--refresh"
       ],
       "metaKey": "wishlistXbox",
       "color": "#107C10",
@@ -343,6 +358,9 @@
       "args": [
         "--only-new"
       ],
+      "refreshArgs": [
+        "--refresh"
+      ],
       "metaKey": "wishlistNintendo",
       "color": "#E60012",
       "requires": [
@@ -358,6 +376,9 @@
       "script": "fetchers/fetch_humble_wishlist.py",
       "args": [
         "--only-new"
+      ],
+      "refreshArgs": [
+        "--refresh"
       ],
       "metaKey": "wishlistHumble",
       "color": "#cc2929",

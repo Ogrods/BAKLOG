@@ -7,9 +7,9 @@ import {
   gameStore,
   normalizeGame,
   normalizeNameForDedup,
-  ratingValue,
   scoreInfoFor,
   reviewScoreCellHtml,
+  reviewScoreTitle,
   hltbMain,
   coverFallbackFor,
   libraryCoverFor,
@@ -17,6 +17,7 @@ import {
   wishlistBadgeHtml,
   earlyAccessRibbonHtml,
   isCleanupCandidate,
+  wishlistEntryStore,
 } from './game-core.js';
 import { isPlatformToken } from './genres.js';
 import { savePrefs } from './prefs.js';
@@ -30,7 +31,8 @@ export function computeWishlistWoba(g, d, cutOverride) {
   const dinfo = d || getDealInfo(g);
   if (!dinfo) return null;
   const cut = cutOverride ?? (dinfo.cut || 0);
-  const r = ratingValue(g);
+  const score = scoreInfoFor(g);
+  const r = score.credible ? (score.shown ?? 0) : 0;
   let woba = cut * 0.4 + (dinfo.isHistoricalLow ? 25 : 0) + (r >= 80 ? 10 : r >= 70 ? 5 : 0);
   if (dinfo.price != null) woba -= Math.max(0, dinfo.price - 20) * 0.2;
   return Math.round(woba * 10) / 10;
@@ -121,7 +123,7 @@ export function dealHeroCardHtml(g) {
   const hltbLabel = hltb != null && hltb > 0 ? `${hltb}h` : null;
   const genres = (g.genres || []).filter(x => !isPlatformToken(x) && !/^early access$/i.test(x)).slice(0, 2);
   const statPills = [];
-  if (reviewPct) statPills.push(`<span class="deal-hero-stat" title="Steam review score"><span class="deal-hero-stat-dot deal-hero-stat-dot-review"></span>${reviewPct}</span>`);
+  if (reviewPct) statPills.push(`<span class="deal-hero-stat" title="${escapeAttr(reviewScoreTitle(g))}"><span class="deal-hero-stat-dot deal-hero-stat-dot-review"></span>${reviewPct}</span>`);
   if (hltbLabel) statPills.push(`<span class="deal-hero-stat" title="HLTB main story"><span class="deal-hero-stat-dot deal-hero-stat-dot-hltb"></span>${hltbLabel}</span>`);
   const genreLine = genres.length
     ? `<span class="deal-hero-genres">${genres.map(escapeHtml).join(" · ")}</span>`
@@ -249,7 +251,7 @@ export function dealSaleScoreboardCardHtml({ onSaleCount, totalCount, avgCut, be
 export function dealStealsCardHtml(steals) {
   if (!steals.length) {
     return `<button type="button" class="deal-card-clickable dash-card deal-rail-card text-left w-full" data-action="deal-steals" title="Show wishlist steals (50%+ off, 80%+ rated)">
-      <div class="dash-kpi-label" title="Wishlist games 50%+ off (or historical low) with 80%+ Steam rating">Steals waiting</div>
+      <div class="dash-kpi-label" title="Wishlist games 50%+ off (or historical low) with an 80%+ shown score">Steals waiting</div>
       <div class="text-xs text-slate-400 mt-1">50%+ off or historical low · 80%+ rated</div>
       <div class="text-xs text-slate-400 mt-3">No steals match right now.</div>
     </button>`;
@@ -272,6 +274,9 @@ export function dealStealsCardHtml(steals) {
     const shopShort = dealShopShort(shopFull);
     const shopCls = `steal-row-shop steal-row-shop-${shopSlug(shopFull)}`;
     const shop = shopShort ? `<span class="${shopCls}" title="Deal on ${escapeAttr(shopFull)}">${escapeHtml(shopShort)}</span>` : "";
+    const scoreHtml = scoreInfoFor(g).source
+      ? `<span class="steal-row-score" title="${escapeAttr(reviewScoreTitle(g))}">${reviewScoreCellHtml(g)}</span>`
+      : "";
     const key = gameKey(g);
     return `<button type="button" class="steal-row" data-action="deal-steal-jump" data-key="${escapeAttr(key)}" title="Jump to ${escapeAttr(g.name)} on Wishlist${shopFull ? ` (deal on ${escapeAttr(shopFull)})` : ""}">
       <img class="steal-row-cover" src="${escapeAttr(cover)}" data-fallback="${escapeAttr(fb)}" data-name="${escapeAttr(g.name)}" alt="" loading="lazy" onerror="window.coverFallback(this)" />
@@ -280,6 +285,7 @@ export function dealStealsCardHtml(steals) {
       ${dropped}
       ${low}
       ${owned}
+      ${scoreHtml}
       <span class="steal-row-cut ${cutCls}">${cutLabel}</span>
       ${price}
     </button>`;
@@ -293,7 +299,7 @@ export function dealStealsCardHtml(steals) {
   return `<div class="dash-card steal-card deal-rail-card" title="50%+ off or historical low · 80%+ rated">
     <div class="flex items-baseline justify-between gap-2">
       <div>
-        <div class="dash-kpi-label" title="Wishlist games 50%+ off (or historical low) with 80%+ Steam rating">Steals waiting</div>
+        <div class="dash-kpi-label" title="Wishlist games 50%+ off (or historical low) with an 80%+ shown score">Steals waiting</div>
         <div class="text-[10px] text-slate-400 mt-0.5">50%+ off or historical low · 80%+ rated</div>
       </div>
       <div class="text-sm font-semibold text-slate-300">${steals.length}</div>
@@ -467,8 +473,77 @@ function gameComparableRegularPrice(g, displayCcy) {
   return parsePriceLike(g.price_initial);
 }
 
+const NATIVE_SHOP_LABELS = {
+  steam: "Steam",
+  gog: "GOG",
+  epic: "Epic",
+  psn: "PlayStation",
+  xbox: "Xbox",
+  nintendo: "Nintendo",
+  ubisoft: "Ubisoft",
+  humble: "Humble",
+  manual: "Manual",
+  itch: "itch.io",
+};
+
+export function nativeShopLabel(g) {
+  const store = String(
+    g?.store === "wishlist" || g?.wishlist_store || g?.manual
+      ? wishlistEntryStore(g)
+      : g?.store || "steam",
+  ).toLowerCase();
+  return NATIVE_SHOP_LABELS[store] || (store ? store.charAt(0).toUpperCase() + store.slice(1) : "Steam");
+}
+
+function isWishlistRow(g) {
+  return !!(g && (g.store === "wishlist" || g.wishlist_store || g.manual));
+}
+
+/** Native store sale on the catalog row. Independent of ITAD. */
+export function getNativeDealInfo(g) {
+  if (!g) return null;
+  const price = gameComparablePrice(g);
+  const regular = gameComparableRegularPrice(g);
+  const cut = Number(g.discount_percent) || 0;
+  const hasPrice = g.price != null && String(g.price).trim() !== "";
+  if (price == null && !cut && !hasPrice && g.discount_percent == null) return null;
+  return {
+    source: "native",
+    price,
+    regular,
+    cut,
+    isHistoricalLow: false,
+    shop: nativeShopLabel(g),
+    url: g.store_url ? affiliateUrl(g.store_url) : null,
+  };
+}
+
+export function nativeDiscountPercent(g) {
+  return Number(g?.discount_percent) || 0;
+}
+
+export function itadDiscountPercent(g) {
+  const itad = getItadForGame(g);
+  if (!itad || itad.price == null) return 0;
+  return Number(itad.cut) || 0;
+}
+
+export function isWishlistOnSale(g) {
+  return nativeDiscountPercent(g) > 0 || itadDiscountPercent(g) > 0;
+}
+
+export function wishlistFilterPrice(g) {
+  if (isWishlistRow(g)) {
+    const native = gameComparablePrice(g);
+    if (native != null) return native;
+  }
+  const d = getDealInfo(g);
+  if (d && d.price != null) return d.price;
+  return gameComparablePrice(g);
+}
+
 // Returns unified deal info for a game. ITAD is preferred (cross-store best price);
-// Steam discount is the fallback. Manual wishlist entries can supply price/discount.
+// native store discount is the fallback. Manual wishlist entries can supply price/discount.
 export function getDealInfo(g) {
   const itad = getItadForGame(g);
   if (itad && itad.price != null) {
@@ -488,21 +563,13 @@ export function getDealInfo(g) {
       url: itad.url,
     };
   }
-  const steamPrice = gameComparablePrice(g);
-  const steamRegular = gameComparableRegularPrice(g);
-  const cut = g.discount_percent || 0;
-  if (steamPrice != null || cut) {
-    return {
-      source: "steam",
-      price: steamPrice,
-      regular: steamRegular,
-      cut,
-      isHistoricalLow: false,
-      shop: "Steam",
-      url: g.store_url ? affiliateUrl(g.store_url) : null,
-    };
-  }
-  return null;
+  const native = getNativeDealInfo(g);
+  if (!native) return null;
+  if (native.price == null && !native.cut) return null;
+  return {
+    ...native,
+    source: "steam",
+  };
 }
 
 const DEAL_SHOP_SHORT = {
@@ -544,15 +611,11 @@ export function shopSlug(shop) {
 }
 
 export function effectiveDiscountPercent(g) {
-  const d = getDealInfo(g);
-  if (d) return d.cut || 0;
-  return g.discount_percent || 0;
+  return Math.max(nativeDiscountPercent(g), itadDiscountPercent(g), getDealInfo(g)?.cut || 0);
 }
 
 export function effectiveSortPrice(g) {
-  const d = getDealInfo(g);
-  if (d && d.price != null) return d.price;
-  return gameComparablePrice(g);
+  return wishlistFilterPrice(g);
 }
 
 export function dealScore(g) {
@@ -572,17 +635,18 @@ export function passesDealFilters(g) {
   const lowOnly = state.prefs.dealHistoricalLowOnly;
   const minCut = +(state.prefs.dealMinDiscount || 0);
   const maxPrice = +(state.prefs.dealMaxPrice ?? 100);
-  if (onSale && (!d || (d.cut || 0) <= 0)) return false;
+  const cut = effectiveDiscountPercent(g);
+  if (onSale && cut <= 0) return false;
   if (lowOnly && !(d && d.isHistoricalLow)) return false;
-  if (minCut > 0 && (!d || (d.cut || 0) < minCut)) return false;
+  if (minCut > 0 && cut < minCut) return false;
   if (maxPrice < 100) {
-    if (!d) return false;
-    if (d.price == null) {
+    const price = wishlistFilterPrice(g);
+    if (price == null) {
       // Manual wishlist with a discount but no price still passes max-price filter.
-      if (g.manual && (d.cut || 0) > 0) return true;
+      if (g.manual && cut > 0) return true;
       return false;
     }
-    if (d.price > maxPrice) return false;
+    if (price > maxPrice) return false;
   }
   return true;
 }

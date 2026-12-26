@@ -2,7 +2,7 @@
 // Pure functions; snapshot built once per dashboard render and reused.
 
 import { state } from './state.js';
-import { gameKey, hltbMain, ratingValue, steamRatingValue, scoreInfoFor, combinedPlaytime, normalizeGame, firstPlayedAt, playSessionCount, parseLastPlayedMs, MIN_REVIEW_COUNT } from './game-core.js';
+import { gameKey, hltbMain, ratingValue, shownRatingValue, steamRatingValue, scoreInfoFor, combinedPlaytime, normalizeGame, firstPlayedAt, playSessionCount, parseLastPlayedMs, MIN_REVIEW_COUNT } from './game-core.js';
 import { getPersonal } from './personal-storage.js';
 import { getDealInfo, computeWishlistWoba, isCleanupCandidate, parsePriceLike } from './deals.js';
 
@@ -234,9 +234,9 @@ export function pythagoreanCompletion(snap) {
 }
 
 export function isBarrel(g) {
-  const r = ratingValue(g);
+  const r = shownRatingValue(g);
   const h = hltbMain(g);
-  return r >= 85 && h != null && h > 0 && h <= 12;
+  return scoreInfoFor(g).credible && r >= 85 && h != null && h > 0 && h <= 12;
 }
 
 export function barrelRate(snap) {
@@ -265,9 +265,9 @@ export function backlogPace(snap) {
 
 export function isLeveragePick(g) {
   const d = getDealInfo(g);
-  const r = ratingValue(g);
+  const r = shownRatingValue(g);
   const h = hltbMain(g);
-  if (!d || r < 80) return false;
+  if (!d || !scoreInfoFor(g).credible || r < 80) return false;
   const onSale = (d.cut || 0) > 0 || d.isHistoricalLow;
   return onSale && h != null && h <= 15;
 }
@@ -310,7 +310,7 @@ export function quickWinSpeedIndex(snap, maxHrs = 15) {
     const st = getPersonal(g).status || 'backlog';
     if (st !== 'backlog') return false;
     const h = hltbMain(g);
-    return ratingValue(g) >= 75 && h != null && h <= maxHrs;
+    return shownRatingValue(g) >= 75 && scoreInfoFor(g).credible && h != null && h <= maxHrs;
   }).length;
   return qw;
 }

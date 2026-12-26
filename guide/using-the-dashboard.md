@@ -91,7 +91,7 @@ If you serve read-only via `python -m http.server`, the dashboard falls back to 
 ## Inline edits
 
 - Inline HLTB override and compact Main/Extra/Completionist display
-- Price and discount column from Steam app details (or ITAD when available)
+- Wishlist Price shows the store's own sale, plus the ITAD best price when ITAD is connected. Library Price still uses Steam app details (or ITAD when available)
 
 ## Paid tier highlights
 

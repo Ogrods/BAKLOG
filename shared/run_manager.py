@@ -70,7 +70,7 @@ def _active_profile_id() -> str:
     return get_active_profile_id()
 
 
-DEAL_ALERT_SOURCES = frozenset({"itad", "claims"})
+DEAL_ALERT_SOURCES = frozenset({"itad", "claims", "wishlistPsn", "wishlistXbox", "wishlistNintendo"})
 
 
 def _scan_deal_alerts(profile_id: str | None) -> None:

@@ -1,10 +1,12 @@
 /**
- * Hide wishlist/dashboard deal surfaces until ITAD is connected (validated API key).
+ * ITAD still gates historical lows, steals, radar, and the Wishlist Deals tab.
+ * Native store prices can show the wishlist Price column without ITAD.
  */
 import { isItadDealsAvailable } from './connections-status.js';
 import { state } from './state.js';
 import { savePrefs } from './prefs.js';
 import { applyColumnVisibility } from './table-columns.js';
+import { wishlistGamesBase } from './personal-storage.js';
 
 export { isItadDealsAvailable };
 
@@ -15,45 +17,34 @@ export function _resetItadDealGateForTests() {
   _lastItadAvailable = null;
 }
 
-/** Clear deal filters/sort prefs that only apply when ITAD pricing is active. */
+/** Clear ITAD-only deal filters. Native On sale / price prefs stay. */
 export function clearItadDealPrefs() {
   let changed = false;
-  if (state.prefs.dealOnSaleOnly) {
-    state.prefs.dealOnSaleOnly = false;
-    changed = true;
-  }
   if (state.prefs.dealHistoricalLowOnly) {
     state.prefs.dealHistoricalLowOnly = false;
-    changed = true;
-  }
-  if (state.prefs.dealHideOwned) {
-    state.prefs.dealHideOwned = false;
     changed = true;
   }
   if (state.prefs.dealStealsOnly) {
     state.prefs.dealStealsOnly = false;
     changed = true;
   }
-  if (+state.prefs.dealMinDiscount > 0) {
-    state.prefs.dealMinDiscount = 0;
-    changed = true;
-  }
-  if (+state.prefs.dealMaxPrice < 100) {
-    state.prefs.dealMaxPrice = 100;
-    changed = true;
-  }
-  const wishlistSort = state.prefs.sort?.wishlist;
-  if (wishlistSort?.key === 'deal_price') {
-    state.prefs.sort.wishlist = { key: 'steam', dir: -1 };
-    changed = true;
-  }
   if (changed) savePrefs();
   return changed;
 }
 
+export function wishlistRowHasNativePrice(g) {
+  if (!g) return false;
+  if (g.discount_percent != null && Number(g.discount_percent) > 0) return true;
+  if (g.discount_percent === 0 && g.price) return true;
+  const price = g.price;
+  if (price == null) return false;
+  return String(price).trim() !== '';
+}
+
 /** True when the price column should render on the wishlist table. */
 export function isWishlistPriceColumnAvailable() {
-  return isItadDealsAvailable();
+  if (isItadDealsAvailable()) return true;
+  return wishlistGamesBase().some(wishlistRowHasNativePrice);
 }
 
 /**

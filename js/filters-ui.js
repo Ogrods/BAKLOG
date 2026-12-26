@@ -45,6 +45,7 @@ import {
   effectiveDiscountPercent,
   effectiveSortPrice,
   isOwnedByTitle,
+  isWishlistOnSale,
 } from './deals.js';
 import { gameGenresCanonical } from './genres.js';
 import { getPersonal, filterOutHidden, filterCounted, countHiddenLibraryNoiseGames, wishlistGamesBase } from './personal-storage.js';
@@ -490,8 +491,9 @@ export function updateWishlistDrawerVisibility(options = {}) {
   const itadDeals = isItadDealsAvailable();
   const section = document.getElementById("wishlistDealsSection");
   if (section) {
-    section.classList.toggle("hidden", state.activeView !== "wishlist" || !itadDeals);
+    section.classList.toggle("hidden", state.activeView !== "wishlist");
   }
+  document.getElementById("dealHistoricalLowOnly")?.closest("label")?.classList.toggle("hidden", !itadDeals);
   const showWishlistDeals = state.activeView === "wishlist" && state.dashboardDataReady && itadDeals;
   const radar = document.getElementById("wishlistDealRadar");
   if (radar) {
@@ -815,23 +817,17 @@ export function renderSummary() {
     }
     const sourcesList = [...sourceSet].map(s => s.toUpperCase()).sort().join(", ");
     const itadDeals = isItadDealsAvailable();
-    const onSale = itadDeals
-      ? wl.filter(g => { const d = getDealInfo(g); return d && (d.cut || 0) > 0; })
-      : [];
+    const onSale = wl.filter(g => isWishlistOnSale(g));
     const lows = itadDeals
       ? wl.filter(g => { const d = getDealInfo(g); return d && d.isHistoricalLow; })
       : [];
-    const owned = itadDeals
-      ? wl.filter(g => isOwnedByTitle(g.name)).length
-      : 0;
+    const owned = wl.filter(g => isOwnedByTitle(g.name)).length;
     // 100%-off (free-to-claim) deals skew the averages (0 price, max discount),
     // so they're excluded from Avg discount / Avg price.
     const isFullyFree = g => effectiveDiscountPercent(g) >= 100;
-    const cuts = itadDeals ? onSale.map(g => effectiveDiscountPercent(g)).filter(c => c > 0 && c < 100) : [];
+    const cuts = onSale.map(g => effectiveDiscountPercent(g)).filter(c => c > 0 && c < 100);
     const avgDisc = cuts.length ? Math.round(cuts.reduce((s, c) => s + c, 0) / cuts.length) : null;
-    const prices = itadDeals
-      ? wl.filter(g => !isFullyFree(g)).map(g => effectiveSortPrice(g)).filter(p => p != null)
-      : [];
+    const prices = wl.filter(g => !isFullyFree(g)).map(g => effectiveSortPrice(g)).filter(p => p != null);
     const avgPrice = prices.length ? (prices.reduce((s, p) => s + p, 0) / prices.length).toFixed(2) : null;
     const onSaleActive = !!state.prefs.dealOnSaleOnly;
     const lowOnlyActive = !!state.prefs.dealHistoricalLowOnly;
@@ -851,7 +847,7 @@ export function renderSummary() {
       ? `<div class="summary-stat-chip" data-stat="sources" title="Wishlist sources: ${escapeAttr(sourcesList)}">Sources <span class="text-slate-100 font-semibold ml-1">${sourceSet.size}</span></div>`
       : "";
     const itadCta = !itadDeals
-      ? `<div class="summary-stat-chip text-slate-400" data-stat="itad-cta" title="Connect ITAD in Connections for cross-store deal prices">Connect ITAD in Connections for deal prices</div>`
+      ? `<div class="summary-stat-chip text-slate-400" data-stat="itad-cta" title="Connect ITAD in Connections for cross-store prices and historical lows">Connect ITAD for cross-store prices and historical lows</div>`
       : "";
     el.innerHTML = `
       <div class="w-full flex flex-wrap gap-2">

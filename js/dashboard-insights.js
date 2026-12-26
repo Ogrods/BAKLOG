@@ -8,8 +8,10 @@ import {
   normalizeGame,
   hltbMain,
   ratingValue,
-  steamRatingValue,
+  shownRatingValue,
+  reviewScoreLabel,
   hasEnoughReviews,
+  steamRatingValue,
   itchIsGame,
   combinedPlaytime,
   firstPlayedAt,
@@ -474,7 +476,7 @@ export function buildInsightPool(games, snapIn, ctxIn) {
   }
 
   const quickWins = backlog.filter(
-    (g) => ratingValue(g) >= 75 && (hltbMain(g) || 999) <= maxHrs,
+    (g) => shownRatingValue(g) >= 75 && hasEnoughReviews(g) && (hltbMain(g) || 999) <= maxHrs,
   ).length;
   if (quickWins)
     add(`Quick wins ready: <strong>${formatNum(quickWins)}</strong>`);
@@ -648,6 +650,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
   const status = (g) => getPersonal(g).status || "backlog";
   const playMin = (g) => combinedPlaytime(g);
   const rating = (g) => ratingValue(g);
+  const shown = (g) => shownRatingValue(g);
   const hltb = (g) => hltbMain(g);
 
   const total = ctxIn ? ctxIn.total : games.length;
@@ -918,11 +921,11 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
   }
 
   const top90 = backlog.filter(
-    (g) => rating(g) >= 90 && hasEnoughReviews(g),
+    (g) => shown(g) >= 90 && hasEnoughReviews(g),
   ).length;
   if (top90) push("*", "is-amber", formatNum(top90), "90%+ unplayed");
   const top80 = backlog.filter(
-    (g) => rating(g) >= 80 && hasEnoughReviews(g),
+    (g) => shown(g) >= 80 && hasEnoughReviews(g),
   ).length;
   if (top80) push("*", "is-amber", formatNum(top80), "80%+ unplayed");
   const qwIdx = quickWinSpeedIndex(snap, maxHrs);
@@ -945,7 +948,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
     push(
       "*",
       "is-amber",
-      `${topRated.name} · ${rating(topRated)}%`,
+      `${topRated.name} · ${reviewScoreLabel(topRated)}`,
       "top-rated unplayed",
     );
 

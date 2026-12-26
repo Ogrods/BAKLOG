@@ -66,11 +66,13 @@ describe('isItadDealsAvailable', () => {
 });
 
 describe('clearItadDealPrefs', () => {
-  it('resets deal filters and wishlist deal_price sort when gated', () => {
+  it('clears ITAD-only deal filters and keeps native On sale prefs', () => {
     const changed = clearItadDealPrefs();
     expect(changed).toBe(true);
-    expect(state.prefs.dealOnSaleOnly).toBe(false);
-    expect(state.prefs.sort.wishlist.key).toBe('steam');
+    expect(state.prefs.dealOnSaleOnly).toBe(true);
+    expect(state.prefs.dealHistoricalLowOnly).toBe(false);
+    expect(state.prefs.dealStealsOnly).toBeFalsy();
+    expect(state.prefs.sort.wishlist.key).toBe('deal_price');
   });
 });
 

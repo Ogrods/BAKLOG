@@ -27,9 +27,12 @@ from clients.psn_client import PsnAuthError, PsnClient, PsnWishlistEntry
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
+    add_refresh_arg,
+    apply_fx_before_wishlist_write,
     carry_enrichment_from_catalog,
     catalog_file,
     configure_stdout,
+    overlay_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -103,6 +106,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Fetch PSN wishlist into games_wishlist_psn.json")
     parser.add_argument("--hltb", action="store_true", help="Look up HowLongToBeat hours (slow)")
     add_only_new_arg(parser)
+    add_refresh_arg(parser)
     add_allow_empty_arg(parser)
     args = parser.parse_args()
     configure_stdout()
@@ -165,8 +169,8 @@ def main() -> int:
     for i, entry in enumerate(items, 1):
         row_id = f"psn-{entry.id}"
         cached = existing.get(row_id)
-        if args.only_new and cached:
-            rows.append(cached)
+        if args.only_new and cached and not args.refresh:
+            rows.append(overlay_wishlist_prices(cached, _build_row(entry, None)))
             continue
         print(f"[{i}/{len(items)}] {entry.name}")
         hltb = None
@@ -195,6 +199,7 @@ def main() -> int:
         "game_count": len(rows),
         "games": sorted(rows, key=lambda g: (g.get("name") or "").lower()),
     }
+    apply_fx_before_wishlist_write(payload)
     write_catalog_text(GAMES_WISHLIST_PSN_JSON, json.dumps(payload, indent=2, ensure_ascii=False))
     print(f"\nWrote {len(rows)} games to {GAMES_WISHLIST_PSN_JSON}.", flush=True)
     print("Reload the dashboard to see PSN items in the Wishlist tab.", flush=True)

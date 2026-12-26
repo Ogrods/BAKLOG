@@ -9,10 +9,14 @@ Unlike the browser loop (which needs an open dashboard tab), this keeps running
 as long as the server process is alive, so a pro user gets background refresh
 even when the app sits in the tray with no browser open.
 
+The same loop also refreshes connected wishlists. Catalog age uses the real
+wishlist JSON filename, not ``games_{metaKey}.json``.
+
 Deal alerts: when the user opted in (``dealAlertsEnabled``), idle ticks that
-found no stale library also refresh ITAD prices and the free games feed on
-their own ``alert_stale_hours`` clock. With the opt-in off, no extra fetch is
-ever queued. Every Pro tick ends with a cheap ``deal_alerts.scan()`` backstop
+found no stale library or wishlist also refresh ITAD prices, the free games
+feed, and native PlayStation / Xbox / Nintendo wishlists on their own
+``alert_stale_hours`` clock. With the opt-in off, no extra fetch is ever
+queued. Every Pro tick ends with a cheap ``deal_alerts.scan()`` backstop
 so CLI-started fetches still produce alerts.
 """
 
@@ -46,7 +50,13 @@ DEFAULT_PROBE_INTERVAL_SEC = 3600.0
 AUTH_COOLDOWN_SEC = 60 * 60
 DEFAULT_ALERT_STALE_SEC = 12 * 60 * 60
 # Fetcher key -> the profile file whose ``fetched_at`` marks freshness.
-ALERT_SOURCES = {"itad": "itad_prices.json", "claims": "free_claims.json"}
+ALERT_SOURCES = {
+    "itad": "itad_prices.json",
+    "claims": "free_claims.json",
+    "wishlistPsn": "games_wishlist_psn.json",
+    "wishlistXbox": "games_wishlist_xbox.json",
+    "wishlistNintendo": "games_wishlist_nintendo.json",
+}
 
 
 def _alert_attempt_field(key: str) -> str:
@@ -84,6 +94,20 @@ def _as_epoch(value: Any) -> float | None:
 def _catalog_age_sec(meta_key: str, profile_id: str, now: float) -> float | None:
     """Seconds since the store catalog was fetched; None when never fetched."""
     return _file_age_sec(f"games_{meta_key}.json", profile_id, now)
+
+
+def _refresh_catalog_age_sec(
+    key: str, spec: dict[str, Any], profile_id: str, now: float
+) -> float | None:
+    """Library age from metaKey; wishlist age from the real catalog filename."""
+    if spec.get("group") == "wishlist":
+        from fetchers.registry import WISHLIST_JSON_BY_KEY
+
+        filename = WISHLIST_JSON_BY_KEY.get(key)
+        if not filename:
+            return None
+        return _file_age_sec(filename, profile_id, now)
+    return _catalog_age_sec(spec.get("metaKey", key), profile_id, now)
 
 
 def _file_age_sec(filename: str, profile_id: str, now: float) -> float | None:
@@ -216,6 +240,10 @@ class BackgroundScheduler:
             spec = self._fetchers.get(key)
             if spec is None or key in cooldown:
                 continue
+            if spec.get("pausedReason") or spec.get("autoFetch") is False:
+                continue
+            if not platform_supported(spec.get("platforms")):
+                continue
             if self._missing_requirements(spec.get("requires") or []):
                 continue
             # A run that exits 0 without writing (empty wishlist) or is refused
@@ -242,17 +270,19 @@ class BackgroundScheduler:
         best_key: str | None = None
         best_age = -1.0
         for key, spec in self._fetchers.items():
-            if spec.get("group") != "library":
+            if spec.get("group") not in ("library", "wishlist"):
                 continue
             if spec.get("autoFetch") is False:
                 continue  # local launcher (GOG Galaxy, Amazon) — needs the app open
+            if spec.get("pausedReason"):
+                continue
             if not platform_supported(spec.get("platforms")):
                 continue
             if self._missing_requirements(spec.get("requires") or []):
                 continue  # not connected / missing credentials
             if key in cooldown:
                 continue
-            age = _catalog_age_sec(spec.get("metaKey", key), profile_id, now)
+            age = _refresh_catalog_age_sec(key, spec, profile_id, now)
             eff_age = float("inf") if age is None else age
             if eff_age < cfg["stale_age_sec"]:
                 continue

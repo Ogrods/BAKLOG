@@ -20,8 +20,11 @@ from fetchers._base import (
     STEAM_CREDENTIALS_HINT,
     add_allow_empty_arg,
     add_only_new_arg,
+    add_refresh_arg,
+    apply_fx_before_wishlist_write,
     configure_stdout,
     load_existing_games,
+    overlay_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -34,6 +37,37 @@ GAMES_WISHLIST_JSON = Path("games_wishlist.json")
 HLTB_DELAY_SEC = 1.0
 _STEAM_PLACEHOLDER_NAME_RE = re.compile(r"^Steam \d+$")
 _PLACEHOLDER_NAME_RATIO_MAX = 0.5
+
+
+def _steam_wishlist_price_fields(data: dict | None) -> dict:
+    """Native Steam price fields from appdetails ``data``. Missing overview is unusable."""
+    blank = {
+        "price": None,
+        "price_initial": None,
+        "discount_percent": None,
+        "currency": None,
+    }
+    if not isinstance(data, dict):
+        return blank
+    price_block = data.get("price_overview") or {}
+    if not isinstance(price_block, dict) or not price_block:
+        if data.get("is_free"):
+            return {
+                "price": "Free",
+                "price_initial": None,
+                "discount_percent": None,
+                "currency": None,
+            }
+        return blank
+    currency = normalize_currency_code(price_block.get("currency"))
+    final = price_block.get("final")
+    initial = price_block.get("initial")
+    return {
+        "price": format_price(final / 100 if final else None, currency),
+        "price_initial": format_price(initial / 100 if initial else None, currency),
+        "discount_percent": price_block.get("discount_percent"),
+        "currency": currency,
+    }
 
 
 def steam_placeholder_name_ratio(games: list[dict]) -> float:
@@ -95,6 +129,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Fetch Steam wishlist")
     parser.add_argument("--skip-hltb", action="store_true")
     add_only_new_arg(parser)
+    add_refresh_arg(parser)
     add_allow_empty_arg(parser)
     args = parser.parse_args()
     configure_stdout()
@@ -155,7 +190,7 @@ def main() -> int:
         if not appid:
             loop_hb.tick_progress(i, len(items), "Steam wishlist", "skip")
             continue
-        if args.only_new and str(appid) in existing:
+        if args.only_new and not args.refresh and str(appid) in existing:
             cached_row = backfill_from_cached_details(
                 dict(existing[str(appid)]), steam.cached_app_details(appid)
             )
@@ -167,6 +202,14 @@ def main() -> int:
                 except Exception:
                     mark_review_checked(cached_row)
                     print("  Review refresh warning: kept the cached score", flush=True)
+            try:
+                details = steam.get_app_details(appid, refresh=True)
+                data = (details or {}).get("data") if details else None
+                cached_row = overlay_wishlist_prices(
+                    cached_row, _steam_wishlist_price_fields(data if isinstance(data, dict) else None)
+                )
+            except Exception as e:
+                print(f"  price overlay warning: {e}", flush=True)
             games_out.append(cached_row)
             loop_hb.tick_progress(i, len(items), "Steam wishlist", "cached")
             continue
@@ -175,7 +218,7 @@ def main() -> int:
 
         details = None
         try:
-            details = steam.get_app_details(appid)
+            details = steam.get_app_details(appid, refresh=args.refresh)
         except Exception as e:
             print(f"  details warning: {e}", flush=True)
 
@@ -209,7 +252,7 @@ def main() -> int:
             except Exception as e:
                 print(f"  HLTB warning: {e}", flush=True)
 
-        price_block = (data or {}).get("price_overview") or {}
+        price_fields = _steam_wishlist_price_fields(data if isinstance(data, dict) else None)
         categories = (data or {}).get("categories") or []
         category_names = {str(c.get("description") or "").strip().lower() for c in categories}
         coop_online = "online co-op" in category_names or "lan co-op" in category_names
@@ -244,16 +287,10 @@ def main() -> int:
             "hltb_name": hltb_data.get("hltb_name") if hltb_data else None,
             "store_url": f"https://store.steampowered.com/app/{appid}/",
             "type": "game",
-            "price": format_price(
-                price_block.get("final", 0) / 100 if price_block.get("final") else None,
-                normalize_currency_code(price_block.get("currency")),
-            ),
-            "price_initial": format_price(
-                price_block.get("initial", 0) / 100 if price_block.get("initial") else None,
-                normalize_currency_code(price_block.get("currency")),
-            ),
-            "discount_percent": price_block.get("discount_percent"),
-            "currency": normalize_currency_code(price_block.get("currency")),
+            "price": price_fields["price"],
+            "price_initial": price_fields["price_initial"],
+            "discount_percent": price_fields["discount_percent"],
+            "currency": price_fields["currency"],
         }
         games_out.append(row)
         loop_hb.tick_progress(i, len(items), "Steam wishlist", name[:40])
@@ -288,6 +325,7 @@ def main() -> int:
         "game_count": len(games_out),
         "games": sorted(games_out, key=lambda g: str(g.get("name") or "").lower()),
     }
+    apply_fx_before_wishlist_write(payload)
     write_catalog_text(GAMES_WISHLIST_JSON, json.dumps(payload, indent=2, ensure_ascii=False))
     print(f"\nWrote {len(games_out)} games to {GAMES_WISHLIST_JSON}.", flush=True)
     stats.ok = len(games_out)

@@ -47,11 +47,15 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 - Auto-hide PeacockTV, Media Player, and 4 YoRHa as library noise. PlayStation also auto-hides the NFL and NBA apps, PSN skin titles, and Deluxe Upgrade add-ons. Epic auto-hides Map Pack
 - Clear button next to "Missing from last sync" removes every game the latest store sync did not return; Remove on a single flagged row does the same. Undo is available, and a game comes back on its own if the store lists it again
+- Pro scheduled refresh also updates connected wishlists, including store prices
+- Pro tray deal alerts can notify on PlayStation, Xbox, and Nintendo wishlist price drops
 - Switch info: Nintendo games and wishlist items get genres, release dates, publisher and box art from the US Nintendo eShop, including Switch exclusives with no Steam match
 - Nintendo store links open the game's eShop page
 - Non-Steam wishlists get Steam review scores the same way library rows do
 - Steam review scores refresh when they are more than 30 days old, for Steam and non-Steam games and wishlists alike
 - When a game has no Steam score, or Steam has fewer than 50 reviews, Metacritic can stand in for sorting, filters, picks, and deals (shown with an MC marker; toggle in Display). The minimum-rating filter and steal deals compare the number shown in the row
+- Wishlist shows each store's own sale, plus the ITAD best price when ITAD is connected. Store discounts appear even without ITAD
+- Shift+click a wishlist store chip to refresh every title, including current prices
 - Shift+click the Steam % cell of a non-Steam game to set a Steam app id or store link, or none, when the automatic match is wrong. Clear the box to go back to the automatic match; the change applies on the next Steam reviews refresh
 
 ### Fixed

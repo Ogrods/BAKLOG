@@ -624,6 +624,11 @@ export function ratingValue(g) {
   return scoreValue(g, scoreOptions());
 }
 
+/** Number shown on the row: Steam %, or raw Metacritic when that is the prevailing score. */
+export function shownRatingValue(g) {
+  return scoreInfoFor(g).shown ?? 0;
+}
+
 /** Steam review % only (no fallback); 0 when unknown. For Steam-vs-critic comparisons. */
 export function steamRatingValue(g) {
   return steamScore(g) ?? 0;

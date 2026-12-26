@@ -27,9 +27,11 @@ from clients.hltb_client import HltbClient
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
+    apply_fx_before_wishlist_write,
     carry_enrichment_from_catalog,
     configure_stdout,
     load_existing_games,
+    overlay_wishlist_prices,
     refuse_drift_result,
     refuse_empty_result,
     write_catalog_text,
@@ -201,7 +203,7 @@ def _build_row(gog_id: int, product: dict | None, price_doc: dict | None, hltb_d
             if isinstance(best.get("finalPrice"), str) and " " in best["finalPrice"]:
                 currency = currency or best["finalPrice"].split(" ")[-1]
             if final is not None:
-                price_str = f"${final:.2f}"
+                price_str = "Free" if final == 0 else format_price(final, currency or "USD")
             if final is not None and base and base > 0:
                 discount = round(100 * (1 - final / base))
 
@@ -300,8 +302,12 @@ def main() -> int:
     loop_hb = HeartbeatTimer(interval=25.0)
     for i, gog_id in enumerate(ids, 1):
         cached = existing.get(str(gog_id))
-        if args.only_new and cached:
-            rows.append(cached)
+        if args.only_new and cached and not args.refresh:
+            loop_hb.tick_progress(i, len(ids), "GOG wishlist", f"price {gog_id}")
+            price_doc = _fetch_price(session, gog_id, args.country)
+            time.sleep(GOG_PRODUCT_DELAY_SEC)
+            live = _build_row(gog_id, None, price_doc, None)
+            rows.append(overlay_wishlist_prices(cached, live))
             continue
         loop_hb.tick_progress(i, len(ids), "GOG wishlist", f"product {gog_id}")
         product = _fetch_product(session, gog_id, args.country)
@@ -325,6 +331,7 @@ def main() -> int:
         "game_count": len(rows),
         "games": sorted(rows, key=lambda g: (g.get("name") or "").lower()),
     }
+    apply_fx_before_wishlist_write(payload)
     write_catalog_text(GAMES_WISHLIST_GOG_JSON, json.dumps(payload, indent=2, ensure_ascii=False))
     print(f"\nWrote {len(rows)} games to {GAMES_WISHLIST_GOG_JSON}.", flush=True)
     return stats.finish("fetch_gog_wishlist", t0, exit_code=0, extra=f"{len(rows)} games")

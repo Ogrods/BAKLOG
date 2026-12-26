@@ -10,6 +10,8 @@ import { setAuthStatusSnapshot } from '../js/connections-status.js';
 import {
   parsePriceLike,
   getDealInfo,
+  getNativeDealInfo,
+  isWishlistOnSale,
   cutBucketClass,
   dealScore,
   computeWishlistWoba,
@@ -17,6 +19,7 @@ import {
   effectiveDiscountPercent,
   effectiveSortPrice,
   isStealDeal,
+  dealStealsCardHtml,
   dealShopShort,
   shopSlug,
   dealLowBadgeHtml,
@@ -124,6 +127,40 @@ describe('getDealInfo', () => {
     expect(d?.source).toBe('steam');
     expect(d?.cut).toBe(50);
     expect(d?.shop).toBe('Steam');
+  });
+
+  it('labels a PlayStation native sale with the store shop', () => {
+    const g = {
+      ...baseGame,
+      id: 'psn-1',
+      wishlist_store: 'psn',
+      price: '$19.99',
+      discount_percent: 50,
+    };
+    const native = getNativeDealInfo(g);
+    expect(native?.shop).toBe('PlayStation');
+    expect(native?.cut).toBe(50);
+    expect(getDealInfo(g)?.shop).toBe('PlayStation');
+  });
+
+  it('treats a native sale as on sale even when ITAD cut is 0', () => {
+    const g = {
+      ...baseGame,
+      id: 'psn-1',
+      wishlist_store: 'psn',
+      price: '$12.00',
+      discount_percent: 60,
+    };
+    state.itadByKey['wishlist:psn-1'] = { price: 18, cut: 10, shop: 'Steam' };
+    expect(getDealInfo(g)?.source).toBe('itad');
+    expect(isWishlistOnSale(g)).toBe(true);
+    expect(effectiveDiscountPercent(g)).toBe(60);
+    expect(effectiveSortPrice(g)).toBe(12);
+    state.prefs.dealOnSaleOnly = true;
+    state.prefs.dealMinDiscount = 50;
+    expect(passesDealFilters(g)).toBe(true);
+    state.prefs.dealMaxPrice = 15;
+    expect(passesDealFilters(g)).toBe(true);
   });
 
   it('returns null when no pricing', () => {
@@ -278,6 +315,26 @@ describe('effectiveDiscountPercent, effectiveSortPrice, isStealDeal', () => {
     expect(isStealDeal(weak)).toBe(false);
   });
 
+  it('isStealDeal uses Metacritic when that is the shown score', () => {
+    state.itadByKey['wishlist:wl-1'] = { price: 10, cut: 55, shop: 'Steam' };
+    const mcOnly = {
+      store: 'wishlist',
+      id: 'wl-1',
+      name: 'Deal Game',
+      metacritic_score: 84,
+    };
+    expect(isStealDeal(mcOnly)).toBe(true);
+    const shownBelow = { ...mcOnly, metacritic_score: 72 };
+    expect(isStealDeal(shownBelow)).toBe(false);
+    const thinSteam = {
+      ...baseGame,
+      steam_review_percent: 95,
+      steam_review_count: 8,
+      metacritic_score: 70,
+    };
+    expect(isStealDeal(thinSteam)).toBe(false);
+  });
+
 });
 
 describe('dealShopShort and shopSlug', () => {
@@ -321,6 +378,20 @@ describe('dealHeroCardHtml', () => {
     const html = dealHeroCardHtml({ ...baseGame, hltb_main_hours: 12 });
     expect(html).toContain('deal-hero-stat-dot-hltb');
     expect(html).toContain('12h');
+  });
+
+  it('shows Metacritic on the hero card when that is the prevailing score', () => {
+    state.itadByKey['wishlist:wl-1'] = { price: 8.99, regular: 14.99, cut: 40, shop: 'Steam' };
+    const html = dealHeroCardHtml({
+      store: 'wishlist',
+      id: 'wl-1',
+      name: 'Deal Game',
+      metacritic_score: 84,
+    });
+    expect(html).toContain('84');
+    expect(html).toContain('score-src-mc');
+    expect(html).toContain('Metacritic 84');
+    expect(html).not.toContain('Steam review score');
   });
 });
 
@@ -368,6 +439,25 @@ describe('buildWishlistStatsHtml visible wishlist', () => {
     expect(html).toContain('SIGNALIS');
     expect(html).toContain('Today&apos;s top deal');
     expect(html).toContain('Steals waiting');
+  });
+
+  it('lists a Metacritic-only steal with the MC marker', () => {
+    setAuthStatusSnapshot([{ key: 'itad', status: 'connected' }]);
+    const mcSteal = {
+      store: 'wishlist',
+      id: 'mc-steal',
+      name: 'Critic Pick',
+      metacritic_score: 86,
+    };
+    state.wishlistGames = [mcSteal];
+    state.itadByKey = {
+      'wishlist:mc-steal': { price: 9.99, regular: 29.99, cut: 66, shop: 'GOG' },
+    };
+    expect(isStealDeal(mcSteal)).toBe(true);
+    const html = dealStealsCardHtml([mcSteal]);
+    expect(html).toContain('Critic Pick');
+    expect(html).toContain('score-src-mc');
+    expect(html).toContain('86');
   });
 
   it('does not feature a cross-store-hidden wishlist game as Top Deal or Steal', () => {

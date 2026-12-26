@@ -380,6 +380,143 @@ def test_alert_source_that_writes_nothing_does_not_starve_the_other(monkeypatch)
     assert [k for k, _ in mgr.submitted] == ["itad", "claims"]
 
 
+def test_stale_wishlist_can_enqueue_with_refresh(monkeypatch):
+    fetchers = {
+        "steam": {**FETCHERS["steam"]},
+        "wishlistGog": {
+            "group": "wishlist",
+            "metaKey": "wishlistGog",
+            "requires": [],
+            "platforms": [],
+            "refreshArgs": ["--refresh"],
+        },
+    }
+    monkeypatch.setattr(
+        sched,
+        "_refresh_catalog_age_sec",
+        lambda key, spec, pid, now: {
+            "steam": 10,
+            "wishlistGog": sched.DEFAULT_STALE_AGE_SEC + 50,
+        }.get(key, 10),
+    )
+    mgr = FakeManager()
+    s = sched.BackgroundScheduler(
+        manager=mgr,
+        fetchers=fetchers,
+        missing_requirements=lambda reqs: [],
+        is_pro_fn=lambda: True,
+    )
+    assert s.tick(now=time.time()) == "wishlistGog"
+    assert mgr.submitted == [("wishlistGog", True)]
+
+
+def test_paused_humble_wishlist_is_skipped(monkeypatch):
+    fetchers = {
+        "wishlistHumble": {
+            "group": "wishlist",
+            "metaKey": "wishlistHumble",
+            "requires": [],
+            "platforms": [],
+            "refreshArgs": ["--refresh"],
+            "pausedReason": "Humble has wishlist offline",
+        },
+        "steam": {**FETCHERS["steam"]},
+    }
+    monkeypatch.setattr(
+        sched,
+        "_refresh_catalog_age_sec",
+        lambda key, spec, pid, now: sched.DEFAULT_STALE_AGE_SEC + 100,
+    )
+    mgr = FakeManager()
+    s = sched.BackgroundScheduler(
+        manager=mgr,
+        fetchers=fetchers,
+        missing_requirements=lambda reqs: [],
+        is_pro_fn=lambda: True,
+    )
+    assert s.tick(now=time.time()) == "steam"
+
+
+def test_wishlist_age_uses_real_catalog_filename(monkeypatch, tmp_path):
+    ages = {}
+
+    def fake_file_age(filename, profile_id, now):
+        ages[filename] = True
+        if filename == "games_wishlist_gog.json":
+            return sched.DEFAULT_STALE_AGE_SEC + 10
+        return 10
+
+    monkeypatch.setattr(sched, "_file_age_sec", fake_file_age)
+    monkeypatch.setattr(sched, "_catalog_age_sec", lambda mk, pid, now: 10)
+    spec = {"group": "wishlist", "metaKey": "wishlistGog"}
+    age = sched._refresh_catalog_age_sec("wishlistGog", spec, "testprof", time.time())
+    assert age == sched.DEFAULT_STALE_AGE_SEC + 10
+    assert "games_wishlist_gog.json" in ages
+    assert "games_wishlistGog.json" not in ages
+
+
+def test_library_still_wins_over_stale_wishlist(monkeypatch):
+    fetchers = {
+        "steam": {**FETCHERS["steam"]},
+        "wishlistGog": {
+            "group": "wishlist",
+            "metaKey": "wishlistGog",
+            "requires": [],
+            "platforms": [],
+            "refreshArgs": ["--refresh"],
+        },
+    }
+    monkeypatch.setattr(
+        sched,
+        "_refresh_catalog_age_sec",
+        lambda key, spec, pid, now: {
+            "steam": sched.DEFAULT_STALE_AGE_SEC + 200,
+            "wishlistGog": sched.DEFAULT_STALE_AGE_SEC + 50,
+        }.get(key, 10),
+    )
+    mgr = FakeManager()
+    s = sched.BackgroundScheduler(
+        manager=mgr,
+        fetchers=fetchers,
+        missing_requirements=lambda reqs: [],
+        is_pro_fn=lambda: True,
+    )
+    assert s.tick(now=time.time()) == "steam"
+
+
+def test_alert_clock_can_refresh_stale_console_wishlist(monkeypatch):
+    fetchers = {
+        **FETCHERS,
+        "wishlistPsn": {
+            "group": "wishlist",
+            "metaKey": "wishlistPsn",
+            "requires": [],
+            "platforms": [],
+            "refreshArgs": ["--refresh"],
+        },
+    }
+    _set_ages(monkeypatch, {"steam": 10})
+    _alerts_on(
+        monkeypatch,
+        {
+            "itad_prices.json": 60.0,
+            "free_claims.json": 60.0,
+            "games_wishlist_psn.json": STALE_ALERT,
+            "games_wishlist_xbox.json": 60.0,
+            "games_wishlist_nintendo.json": 60.0,
+        },
+    )
+    mgr = FakeManager()
+    s = sched.BackgroundScheduler(
+        manager=mgr,
+        fetchers=fetchers,
+        missing_requirements=lambda reqs: [],
+        is_pro_fn=lambda: True,
+    )
+    assert s.tick(now=time.time()) == "wishlistPsn"
+    assert mgr.submitted == [("wishlistPsn", True)]
+
+
 def test_probe_skipped_when_scheduler_disabled(monkeypatch):
     mgr = FakeManager()
     s = _make(mgr)

@@ -46,6 +46,7 @@ import {
   isCleanupCandidate,
   isOwnedByTitle,
   getDealInfo,
+  isWishlistOnSale,
 } from './deals.js';
 import { isPlatformToken } from './genres.js';
 import { syncCoverFits } from './covers.js';
@@ -1489,7 +1490,7 @@ function tableRowHtml(g, idx, { isWish }) {
   const heroAttr = heroStyle ? ` style="${heroStyle}"` : '';
   const hltbTxt = hltbLabel(g);
   const hltbEmpty = hltbTxt.replace(/[-\s/]/g, "") === "";
-  const priceHtml = formatPrice(g);
+  const priceHtml = formatPrice(g, { wishlist: isWish });
   const priceOccupied = priceHtml.trim() !== "-";
   const lastPlayedHtml = formatDate(g.last_played);
   const lastPlayedOccupied = lastPlayedHtml.trim() !== "-";
@@ -1655,7 +1656,7 @@ export function formatRowCountText(view, list) {
   const rows = list || [];
   let base;
   if (view === "wishlist") {
-    const onSale = rows.filter(g => { const d = getDealInfo(g); return d && (d.cut || 0) > 0; }).length;
+    const onSale = rows.filter(g => isWishlistOnSale(g)).length;
     const lows = rows.filter(g => { const d = getDealInfo(g); return d && d.isHistoricalLow; }).length;
     const dealBits = [];
     if (onSale) dealBits.push(`${onSale} on sale`);
@@ -1704,7 +1705,7 @@ export function renderRowCountEl(el, view, list) {
     return;
   }
   if (view === "wishlist") {
-    const onSale = rows.filter(g => { const d = getDealInfo(g); return d && (d.cut || 0) > 0; }).length;
+    const onSale = rows.filter(g => isWishlistOnSale(g)).length;
     const lows = rows.filter(g => { const d = getDealInfo(g); return d && d.isHistoricalLow; }).length;
     const dealBits = [];
     if (onSale) dealBits.push(`${onSale} on sale`);
@@ -1849,7 +1850,7 @@ export async function renderTable(opts) {
   const priceHdr = document.getElementById("priceHeader");
   if (priceHdr) {
     priceHdr.title = isWish
-      ? "Sort by best discount (ITAD cross-store price, then Steam). Shift+click header to sort by deal price."
+      ? "Click: sort by current store price (low to high). Shift-click: sort by discount % (biggest sale first)."
       : "";
   }
   document.getElementById("tableWrap").classList.toggle("cleanup-active", state.cleanupModeActive && state.activeView === "library");

@@ -25,8 +25,10 @@ import {
   dealScore,
   isStealDeal,
   cutBucketClass,
+  isWishlistOnSale,
+  effectiveDiscountPercent,
 } from "./deals.js";
-import { isItadDealsAvailable } from "./itad-deal-gate.js";
+import { isWishlistDealSurfacesAvailable } from "./itad-deal-gate.js";
 import { formatMoney, displayCurrency } from "./currency.js";
 import { registerPausable } from "./visibility.js";
 export {
@@ -431,15 +433,12 @@ export function buildInsightPool(games, snapIn, ctxIn) {
     );
   }
 
-  const deals = isItadDealsAvailable()
-    ? visibleWishlistGames().filter((g) => {
-        const d = getDealInfo(g);
-        return d && (d.cut || 0) > 0;
-      })
+  const deals = isWishlistDealSurfacesAvailable()
+    ? visibleWishlistGames().filter((g) => isWishlistOnSale(g))
     : [];
   if (deals.length) {
     const top = [...deals].sort((a, b) => dealScore(b) - dealScore(a))[0];
-    const cut = getDealInfo(top)?.cut || 0;
+    const cut = effectiveDiscountPercent(top);
     add(
       `Top deal: <strong>${escapeHtml(top.name)}</strong> · ${coloredCutHtml(cut)}`,
     );
@@ -486,7 +485,7 @@ export function buildInsightPool(games, snapIn, ctxIn) {
   ).length;
   if (hiddenGems) add(`Hidden gems: <strong>${formatNum(hiddenGems)}</strong>`);
 
-  const clutch = isItadDealsAvailable() ? backlog.filter((g) => isLeveragePick(g)) : [];
+  const clutch = isWishlistDealSurfacesAvailable() ? backlog.filter((g) => isLeveragePick(g)) : [];
   if (clutch[0])
     add(`Clutch pick: <strong>${escapeHtml(clutch[0].name)}</strong>`);
 
@@ -683,10 +682,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
     : games.filter((g) => rating(g) > 0);
 
   const wl = visibleWishlistGames();
-  const onSale = wl.filter((g) => {
-    const d = getDealInfo(g);
-    return d && (d.cut || 0) > 0;
-  });
+  const onSale = wl.filter((g) => isWishlistOnSale(g));
   const wlSources = new Set(
     wl
       .map(
@@ -1032,7 +1028,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
     push("^", "is-rose", formatNum(cleanup), "cleanup candidates", null, {
       weight: W.friendly,
     });
-  const clutchCount = isItadDealsAvailable()
+  const clutchCount = isWishlistDealSurfacesAvailable()
     ? backlog.filter((g) => isLeveragePick(g)).length
     : 0;
   if (clutchCount)
@@ -1221,7 +1217,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
     );
   }
 
-  if (isItadDealsAvailable()) {
+  if (isWishlistDealSurfacesAvailable()) {
     const stealsCount = wl.filter(isStealDeal).length;
     if (stealsCount)
       push("+", "is-emerald", formatNum(stealsCount), "steal-tier deals");
@@ -1229,7 +1225,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
       push("+", "is-emerald", formatNum(onSale.length), "on sale now");
     if (onSale.length) {
       const top = [...onSale].sort((a, b) => dealScore(b) - dealScore(a))[0];
-      const cut = getDealInfo(top)?.cut || 0;
+      const cut = effectiveDiscountPercent(top);
       push(
         "+",
         "is-emerald",
@@ -1238,7 +1234,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
         `${escapeHtml(top.name)} ${coloredCutHtml(cut, { className: "dash-marquee-cut" })}`,
       );
       const cuts = onSale
-        .map((g) => getDealInfo(g)?.cut || 0)
+        .map((g) => effectiveDiscountPercent(g))
         .filter((x) => x > 0);
       if (cuts.length) {
         const avgCut = Math.round(

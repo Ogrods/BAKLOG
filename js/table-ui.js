@@ -1850,7 +1850,7 @@ export async function renderTable(opts) {
   const priceHdr = document.getElementById("priceHeader");
   if (priceHdr) {
     priceHdr.title = isWish
-      ? "Click: sort by current store price (low to high). Shift-click: sort by discount % (biggest sale first)."
+      ? "Click: sort by lowest current price, store or ITAD (low to high). Shift-click: sort by discount % (biggest sale first)."
       : "";
   }
   document.getElementById("tableWrap").classList.toggle("cleanup-active", state.cleanupModeActive && state.activeView === "library");

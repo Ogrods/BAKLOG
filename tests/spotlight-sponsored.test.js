@@ -5,6 +5,7 @@ import { Window } from 'happy-dom';
 vi.mock('../js/personal-storage.js', () => ({
   getPersonal: vi.fn((g) => g._personal || { status: 'backlog' }),
   filterOutHidden: vi.fn((arr) => arr),
+  wishlistGamesBase: vi.fn(() => []),
 }));
 
 vi.mock('../js/deals.js', () => ({
@@ -12,6 +13,8 @@ vi.mock('../js/deals.js', () => ({
   dealScore: vi.fn(() => 10),
   cutBucketClass: vi.fn(() => ''),
   isStealDeal: vi.fn(() => false),
+  isWishlistOnSale: vi.fn(() => false),
+  effectiveDiscountPercent: vi.fn(() => 0),
   parsePriceLike: vi.fn(() => null),
 }));
 

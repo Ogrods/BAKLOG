@@ -48,6 +48,6 @@ describe('collectActiveFilters', () => {
     expect(kinds).toContain('dealMinDiscount');
     expect(kinds).toContain('dealMaxPrice');
     expect(kinds).not.toContain('dealLow');
-    expect(kinds).not.toContain('dealSteals');
+    expect(kinds).toContain('dealSteals');
   });
 });

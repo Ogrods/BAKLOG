@@ -4,11 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../js/personal-storage.js', () => ({
   getPersonal: vi.fn((g) => g._personal || { status: 'backlog' }),
   filterOutHidden: vi.fn((arr) => arr),
+  wishlistGamesBase: vi.fn(() => []),
 }));
 
 vi.mock('../js/deals.js', () => ({
   getDealInfo: vi.fn(() => null),
   cutBucketClass: vi.fn(() => 'cut-low'),
+  isWishlistOnSale: vi.fn(() => false),
+  effectiveDiscountPercent: vi.fn(() => 0),
 }));
 
 vi.mock('../js/creative-metrics.js', () => ({

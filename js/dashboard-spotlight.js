@@ -24,8 +24,8 @@ import {
 import { storeLogoHtml, storeDisplayName } from "./store-logos.js";
 import { getPersonal, wishlistGamesBase } from "./personal-storage.js";
 import { spotlightRecentKeysStorageKey } from "./profiles.js";
-import { getDealInfo, cutBucketClass } from "./deals.js";
-import { isItadDealsAvailable } from "./itad-deal-gate.js";
+import { getDealInfo, cutBucketClass, isWishlistOnSale, effectiveDiscountPercent } from "./deals.js";
+import { isWishlistDealSurfacesAvailable } from "./itad-deal-gate.js";
 import {
   isBarrel,
   isLeveragePick,
@@ -81,7 +81,7 @@ function isDeckReady(g) {
 
 function isOnSale(g) {
   const d = getDealInfo(g);
-  return !!(d && ((d.cut || 0) > 0 || d.isHistoricalLow));
+  return isWishlistOnSale(g) || !!(d && d.isHistoricalLow);
 }
 
 export const SPOTLIGHT_INTERVAL_MS = 9000;
@@ -907,7 +907,7 @@ export function gameSpotlightReason(g, recentKeys) {
   if (status === "next" && shown >= 70 && enough) {
     return { eyebrow: "Up next", score: rating + 10 };
   }
-  if (isItadDealsAvailable() && isLeveragePick(g)) {
+  if (isWishlistDealSurfacesAvailable() && isLeveragePick(g)) {
     return { eyebrow: "Clutch deal", score: rating + 12, isLeverage: true };
   }
   // "Supposedly perfect" — a flawless 100% score on a thin sample (<50 reviews),
@@ -1018,13 +1018,13 @@ export function pickSpotlightGames(games, snapIn) {
   // "On sale now" is sourced exclusively from the wishlist: surface discounts on
   // games you want but don't own yet. Same visible-wishlist universe as the
   // deal radar (cross-store-hidden + user-hidden excluded).
-  const wishlistOnSale = isItadDealsAvailable()
+  const wishlistOnSale = isWishlistDealSurfacesAvailable()
     ? wishlistGamesBase()
         .filter(hasArt)
         .filter((g) => isOnSale(g) && hasEnoughReviews(g) && shownRatingValue(g) >= 70)
         .map((g) => {
           const deal = getDealInfo(g);
-          const cut = deal?.cut || 0;
+          const cut = effectiveDiscountPercent(g);
           const ratingLabel = reviewScoreLabel(g);
           const metaParts = [`<strong>${escapeHtml(ratingLabel)}</strong> review`];
           if (cut > 0) {

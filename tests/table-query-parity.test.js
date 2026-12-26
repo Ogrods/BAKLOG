@@ -321,6 +321,8 @@ describe('deals primitive parity', () => {
     expect(dealsCanon.isWishlistOnSale(consoleSale)).toBe(true);
     expect(dealsCanon.effectiveDiscountPercent(consoleSale)).toBe(50);
     expect(dealsCanon.effectiveSortPrice(consoleSale)).toBe(12);
+    expect(dealsCanon.getDealInfo(consoleSale)?.cut).toBe(50);
+    expect(dealsCanon.getDealInfo(consoleSale)?.source).toBe('native');
   });
 
   it('isOwnedByTitle matches', () => {

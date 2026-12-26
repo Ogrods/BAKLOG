@@ -92,7 +92,7 @@ import {
   authStatusLoaded,
 } from './connections.js';
 import { visibleItchGames } from './connections-status.js';
-import { isItadDealsAvailable } from './itad-deal-gate.js';
+import { isItadDealsAvailable, isWishlistDealSurfacesAvailable } from './itad-deal-gate.js';
 import { collectActiveFilters } from './active-filters.js';
 
 export { collectActiveFilters } from './active-filters.js';
@@ -489,12 +489,13 @@ export function scheduleTableRerender() {
 export function updateWishlistDrawerVisibility(options = {}) {
   const deferRadar = !!options?.deferTableChrome;
   const itadDeals = isItadDealsAvailable();
+  const dealSurfaces = isWishlistDealSurfacesAvailable();
   const section = document.getElementById("wishlistDealsSection");
   if (section) {
     section.classList.toggle("hidden", state.activeView !== "wishlist");
   }
   document.getElementById("dealHistoricalLowOnly")?.closest("label")?.classList.toggle("hidden", !itadDeals);
-  const showWishlistDeals = state.activeView === "wishlist" && state.dashboardDataReady && itadDeals;
+  const showWishlistDeals = state.activeView === "wishlist" && state.dashboardDataReady && dealSurfaces;
   const radar = document.getElementById("wishlistDealRadar");
   if (radar) {
     // Wait for the library/wishlist data to land before showing the radar so
@@ -602,7 +603,7 @@ export function updatePickTabsVisibility() {
       hidden = hidden || !shouldShowCustomListTab(lists[idx], idx);
     }
     if (btn.dataset.tab === 'wishlistDeals') {
-      hidden = hidden || !isItadDealsAvailable();
+      hidden = hidden || !isWishlistDealSurfacesAvailable();
     }
     btn.classList.toggle("hidden", hidden);
   });

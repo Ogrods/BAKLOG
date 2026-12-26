@@ -234,28 +234,57 @@ export function isWishlistOnSale(itadByKey, g) {
   return nativeDiscountPercent(g) > 0 || itadDiscountPercent(itadByKey, g) > 0;
 }
 
+function cheaperDealPrice(a, b) {
+  const left = a != null && Number.isFinite(Number(a)) ? Number(a) : null;
+  const right = b != null && Number.isFinite(Number(b)) ? Number(b) : null;
+  if (left == null) return right;
+  if (right == null) return left;
+  return Math.min(left, right);
+}
+
+function nativeSaleUsable(native) {
+  return !!(native && (native.price != null || native.cut));
+}
+
 export function getDealInfo(itadByKey, g, displayCcy) {
   const itad = getItadForGame(itadByKey, g);
-  if (itad && itad.price != null) {
-    return {
-      price: itad.price,
-      cut: itad.cut || 0,
-      // Mirror deals.js getDealInfo: a 1-year low counts as a historical low for
-      // the wishlist "historical low only" filter and sort, so the worker/table
-      // path agrees with the dashboard steals card.
-      isHistoricalLow: !!itad.is_historical_low || !!itad.is_historical_low_year,
-    };
-  }
+  const itadDeal = itad && itad.price != null
+    ? {
+        price: itad.price,
+        cut: itad.cut || 0,
+        // Mirror deals.js getDealInfo: a 1-year low counts as a historical low for
+        // the wishlist "historical low only" filter and sort, so the worker/table
+        // path agrees with the dashboard steals card.
+        isHistoricalLow: !!itad.is_historical_low || !!itad.is_historical_low_year,
+      }
+    : null;
   const native = getNativeDealInfo(g, displayCcy);
-  if (!native) return null;
-  if (native.price == null && !native.cut) return null;
+  const nativeOk = nativeSaleUsable(native);
+  if (itadDeal && nativeOk) {
+    const nativeCut = native.cut || 0;
+    const itadCut = itadDeal.cut || 0;
+    const nativeWins = nativeCut > itadCut
+      || (nativeCut === itadCut && native.price != null && itadDeal.price != null && native.price < itadDeal.price);
+    if (nativeWins) {
+      return {
+        price: native.price,
+        cut: nativeCut,
+        isHistoricalLow: itadDeal.isHistoricalLow,
+      };
+    }
+    return itadDeal;
+  }
+  if (itadDeal) return itadDeal;
+  if (!nativeOk) return null;
   return native;
 }
 
 export function wishlistFilterPrice(itadByKey, g, displayCcy) {
   if (isWishlistRow(g)) {
     const native = comparableStorePrice(g, displayCcy);
-    if (native != null) return native;
+    const itad = getItadForGame(itadByKey, g);
+    const cheapest = cheaperDealPrice(native, itad?.price);
+    if (cheapest != null) return cheapest;
   }
   const d = getDealInfo(itadByKey, g, displayCcy);
   if (d && d.price != null) return d.price;

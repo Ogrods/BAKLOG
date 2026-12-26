@@ -16,8 +16,8 @@ import {
 } from "./game-core.js";
 import { gameGenresCanonical } from "./genres.js";
 import { getPersonal, wishlistGamesBase } from "./personal-storage.js";
-import { getDealInfo, dealScore } from "./deals.js";
-import { isItadDealsAvailable } from "./itad-deal-gate.js";
+import { getDealInfo, dealScore, isWishlistOnSale, effectiveDiscountPercent } from "./deals.js";
+import { isItadDealsAvailable, isWishlistDealSurfacesAvailable } from "./itad-deal-gate.js";
 import { formatMoney, displayCurrency } from "./currency.js";
 import { hoardRate, oldestWishlist } from "./sabermetrics.js";
 
@@ -388,14 +388,12 @@ export function computeCreativeMetrics(games, snap) {
       return d && d.isHistoricalLow;
     });
     if (atLow.length) out.patiencePays = atLow.length;
-
-    const onSaleWl = wl.filter((g) => {
-      const d = getDealInfo(g);
-      return d && (d.cut || 0) > 0;
-    });
+  }
+  if (isWishlistDealSurfacesAvailable()) {
+    const onSaleWl = wl.filter((g) => isWishlistOnSale(g));
     if (onSaleWl.length) {
       const top = [...onSaleWl].sort((a, b) => dealScore(b) - dealScore(a))[0];
-      const cut = getDealInfo(top)?.cut || 0;
+      const cut = effectiveDiscountPercent(top);
       out.gotAway = { name: top.name, cut };
     }
   }

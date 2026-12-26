@@ -214,7 +214,10 @@ class BackgroundScheduler:
 
     def _submit(self, key: str, profile_id: str, now: float, state_field: str, label: str) -> str | None:
         spec = self._fetchers[key]
-        refresh = bool(spec.get("refreshArgs"))
+        # Wishlist --only-new already overlays live store prices. A full
+        # --refresh rebuilds every cached title; that stays on Shift+click
+        # Fetcher health, not the background stale/alert clocks.
+        refresh = bool(spec.get("refreshArgs")) and spec.get("group") != "wishlist"
         try:
             self._manager.submit(key, refresh=refresh)
         except (ValueError, KeyError):

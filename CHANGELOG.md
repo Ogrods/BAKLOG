@@ -54,8 +54,9 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Non-Steam wishlists get Steam review scores the same way library rows do
 - Steam review scores refresh when they are more than 30 days old, for Steam and non-Steam games and wishlists alike
 - When a game has no Steam score, or Steam has fewer than 50 reviews, Metacritic can stand in for sorting, filters, picks, and deals (shown with an MC marker; toggle in Display). The minimum-rating filter and steal deals compare the number shown in the row
-- Wishlist shows each store's own sale, plus the ITAD best price when ITAD is connected. Store discounts appear even without ITAD
-- Shift+click a wishlist store chip to refresh every title, including current prices
+- Wishlist shows each store's own sale, plus the ITAD best price when ITAD is connected. Store discounts appear even without ITAD, including steals, top deal, picks, and the dashboard
+- Wishlist max-price and price sort use the cheaper of the store price and the ITAD price
+- Shift+click a Fetcher health wishlist chip to refresh every title, including current prices
 - Shift+click the Steam % cell of a non-Steam game to set a Steam app id or store link, or none, when the automatic match is wrong. Clear the box to go back to the automatic match; the change applies on the next Steam reviews refresh
 
 ### Fixed
@@ -77,6 +78,7 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - GOG wishlist games now pick up their Steam match and score correctly
 - Changing or clearing a game's Steam match also removes the Metacritic score, genres, and co-op tags that came from the old match
 - Turning the Metacritic fallback on or off updates picks, deals, and the dashboard right away, not just the table
+- A Steam wishlist sale at 100% off now shows $0 instead of keeping the previous paid price after a refresh
 
 ## [0.9.36] - 2026-12-01
 

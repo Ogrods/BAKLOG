@@ -23,6 +23,7 @@ beforeEach(() => {
     dealOnSaleOnly: true,
     dealHistoricalLowOnly: true,
     dealHideOwned: true,
+    dealStealsOnly: true,
     dealMinDiscount: 25,
     dealMaxPrice: 10,
     sort: { wishlist: { key: 'deal_price', dir: -1 } },
@@ -71,19 +72,36 @@ describe('clearItadDealPrefs', () => {
     expect(changed).toBe(true);
     expect(state.prefs.dealOnSaleOnly).toBe(true);
     expect(state.prefs.dealHistoricalLowOnly).toBe(false);
-    expect(state.prefs.dealStealsOnly).toBeFalsy();
+    expect(state.prefs.dealStealsOnly).toBe(true);
     expect(state.prefs.sort.wishlist.key).toBe('deal_price');
   });
 });
 
 describe('syncItadDealSurfaces', () => {
-  it('hides deal radar targets and shows ITAD CTA when disconnected', async () => {
+  it('hides deal radar targets and shows ITAD CTA when disconnected with no native prices', async () => {
     await syncItadDealSurfaces({ rerender: false });
     expect(document.documentElement.dataset.itadDeals).toBe('0');
     expect(document.getElementById('dashboardWishlistStats').classList.contains('hidden')).toBe(true);
     expect(document.querySelector('[data-tab="wishlistDeals"]').classList.contains('hidden')).toBe(true);
     expect(document.getElementById('wishlistItadCta').classList.contains('hidden')).toBe(false);
     expect(buildWishlistStatsHtml()).toBe('');
+  });
+
+  it('shows native deal cards and Wishlist Deals when ITAD is off but store prices exist', async () => {
+    state.wishlistGames = [{
+      store: 'wishlist',
+      id: 'psn-1',
+      name: 'Console Sale',
+      wishlist_store: 'psn',
+      price: '$12.00',
+      discount_percent: 50,
+    }];
+    await syncItadDealSurfaces({ rerender: false });
+    expect(document.documentElement.dataset.itadDeals).toBe('0');
+    expect(document.getElementById('dashboardWishlistStats').classList.contains('hidden')).toBe(false);
+    expect(document.querySelector('[data-tab="wishlistDeals"]').classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('wishlistItadCta').classList.contains('hidden')).toBe(false);
+    expect(buildWishlistStatsHtml()).toContain('Console Sale');
   });
 
   it('shows deal surfaces when ITAD is connected', async () => {

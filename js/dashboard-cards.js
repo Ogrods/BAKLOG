@@ -9,7 +9,7 @@ import { freeItchCount, paidItchCount, itchSpendTotal } from './sabermetrics.js'
 import { gameGenresCanonical } from './genres.js';
 import { getPersonal, wishlistGamesBase } from './personal-storage.js';
 import { wishlistGamesWithDeals, dealHeroCardHtml, dealHeroEmptyHtml, dealSaleScoreboardCardHtml, dealStealsCardHtml, getDealInfo, dealScore, effectiveDiscountPercent, isStealDeal, isWishlistOnSale } from './deals.js';
-import { isItadDealsAvailable } from './itad-deal-gate.js';
+import { isWishlistDealSurfacesAvailable } from './itad-deal-gate.js';
 import {
   sponsoredDealCardHtml,
   getAdsForLocation,
@@ -381,7 +381,7 @@ export function renderDashboardHouseSlot() {
 }
 
 export function buildWishlistStatsHtml(slot = 'wishlist') {
-  if (!isItadDealsAvailable()) return '';
+  if (!isWishlistDealSurfacesAvailable()) return '';
   const raw = state.wishlistGames || [];
   const wl = wishlistGamesBase();
   if (!raw.length) {
@@ -455,7 +455,7 @@ export function buildWishlistStatsHtml(slot = 'wishlist') {
 }
 
 export function renderDashboardWishlistStats() {
-  if (!isItadDealsAvailable()) return;
+  if (!isWishlistDealSurfacesAvailable()) return;
   // Re-used by both the dashboard mega-grid and the standalone wishlist deal
   // radar shown above the table on the Wishlist view. The three organic deal
   // cards share one builder; only the 4th ad slot varies per target.

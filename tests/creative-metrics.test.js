@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../js/personal-storage.js', () => ({
   getPersonal: vi.fn((g) => g._personal || { status: 'backlog' }),
+  wishlistGamesBase: vi.fn(() => []),
 }));
 
 vi.mock('../js/deals.js', () => ({
@@ -10,6 +11,8 @@ vi.mock('../js/deals.js', () => ({
     return g._deal || null;
   }),
   dealScore: vi.fn(() => 10),
+  isWishlistOnSale: vi.fn((g) => !!(g._deal && (g._deal.cut || 0) > 0)),
+  effectiveDiscountPercent: vi.fn((g) => g._deal?.cut || 0),
 }));
 
 import { state } from '../js/state.js';

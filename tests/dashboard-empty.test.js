@@ -30,7 +30,7 @@ describe('buildWishlistStatsHtml empty wishlist', () => {
     expect(html).toContain('Connect a store');
   });
 
-  it('returns empty html when ITAD is not connected', () => {
+  it('returns empty html when ITAD is not connected and no native prices exist', () => {
     setAuthStatusSnapshot([]);
     expect(buildWishlistStatsHtml()).toBe('');
   });

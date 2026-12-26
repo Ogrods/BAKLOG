@@ -124,7 +124,7 @@ describe('getDealInfo', () => {
   it('falls back to Steam price and discount on wishlist row', () => {
     const g = { ...baseGame, price: '$19.99', price_initial: '$39.99', discount_percent: 50 };
     const d = getDealInfo(g);
-    expect(d?.source).toBe('steam');
+    expect(d?.source).toBe('native');
     expect(d?.cut).toBe(50);
     expect(d?.shop).toBe('Steam');
   });
@@ -152,7 +152,9 @@ describe('getDealInfo', () => {
       discount_percent: 60,
     };
     state.itadByKey['wishlist:psn-1'] = { price: 18, cut: 10, shop: 'Steam' };
-    expect(getDealInfo(g)?.source).toBe('itad');
+    expect(getDealInfo(g)?.source).toBe('native');
+    expect(getDealInfo(g)?.cut).toBe(60);
+    expect(getDealInfo(g)?.shop).toBe('PlayStation');
     expect(isWishlistOnSale(g)).toBe(true);
     expect(effectiveDiscountPercent(g)).toBe(60);
     expect(effectiveSortPrice(g)).toBe(12);
@@ -160,6 +162,33 @@ describe('getDealInfo', () => {
     state.prefs.dealMinDiscount = 50;
     expect(passesDealFilters(g)).toBe(true);
     state.prefs.dealMaxPrice = 15;
+    expect(passesDealFilters(g)).toBe(true);
+  });
+
+  it('treats a deep native cut as a steal even when ITAD is only 10% off', () => {
+    const g = {
+      ...baseGame,
+      id: 'psn-1',
+      wishlist_store: 'psn',
+      price: '$12.00',
+      discount_percent: 60,
+    };
+    state.itadByKey['wishlist:psn-1'] = { price: 18, cut: 10, shop: 'Steam' };
+    expect(isStealDeal(g)).toBe(true);
+    expect(dealScore(g)).toBeGreaterThan(0);
+  });
+
+  it('keeps a cheaper ITAD price under the max-price filter', () => {
+    const g = {
+      ...baseGame,
+      id: 'psn-2',
+      wishlist_store: 'psn',
+      price: '$40.00',
+      discount_percent: 20,
+    };
+    state.itadByKey['wishlist:psn-2'] = { price: 10, cut: 50, shop: 'Steam' };
+    expect(effectiveSortPrice(g)).toBe(10);
+    state.prefs.dealMaxPrice = 20;
     expect(passesDealFilters(g)).toBe(true);
   });
 
@@ -423,6 +452,29 @@ function seedWishlistRadarDeals() {
     'wishlist:other': { price: 14.99, regular: 19.99, cut: 25, shop: 'Steam' },
   };
 }
+
+describe('buildWishlistStatsHtml native sales without ITAD', () => {
+  it('shows top deal and steals from a native store sale', () => {
+    setAuthStatusSnapshot([{ key: 'itad', status: 'disconnected' }]);
+    const nativeSteal = {
+      store: 'wishlist',
+      id: 'psn-steal',
+      name: 'Console Steal',
+      wishlist_store: 'psn',
+      price: '$9.99',
+      discount_percent: 60,
+      steam_review_percent: 88,
+      steam_review_count: 500,
+    };
+    state.wishlistGames = [nativeSteal];
+    state.itadByKey = {};
+    const html = buildWishlistStatsHtml();
+    expect(html).toContain('Console Steal');
+    expect(html).toContain('Today&apos;s top deal');
+    expect(html).toContain('Steals waiting');
+    expect(html).toContain('-60%');
+  });
+});
 
 describe('buildWishlistStatsHtml visible wishlist', () => {
   it('does not feature a user-hidden wishlist game as Top Deal or Steal', () => {

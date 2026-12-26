@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 from auth import mark_invalid, resolve_env
 from clients.hltb_client import HltbClient
 from clients.steam_client import SteamClient
-from clients.steam_metadata import backfill_from_cached_details, enrichment_from_appdetails
+from clients.steam_metadata import apply_wishlist_app_details, backfill_from_cached_details, enrichment_from_appdetails
 from clients.steam_prices import fetch_steam_prices
 from fetchers._base import (
     STEAM_CREDENTIALS_HINT,
@@ -224,6 +224,15 @@ def main() -> int:
                 except Exception:
                     mark_review_checked(cached_row)
                     print("  Review refresh warning: kept the cached score", flush=True)
+            try:
+                fresh = steam.refresh_catalog_app_details(appid)
+                cached_row = apply_wishlist_app_details(
+                    cached_row,
+                    fresh if isinstance(fresh, dict) else None,
+                    lambda: steam.cached_app_details(appid),
+                )
+            except Exception as e:
+                print(f"  details warning: {e}", flush=True)
             try:
                 data = batch_prices.get(appid)
                 if data == {}:

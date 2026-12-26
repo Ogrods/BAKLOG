@@ -68,6 +68,13 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Epic and GOG non-game items stay filtered, and restored copies remain visible after restarting
 - The header menu stays open when the window layout is rechecked
 - Trophy and achievement popups stay open while keyboard focus is inside them
+- Correcting or clearing a Steam match removes the previous match's metadata, ProtonDB data, and covers, including for games saved by older versions
+- Steam review enrichment stops without changing matches when personal data cannot be read
+- GOG wishlist covers use the saved Steam match, and the wishlist reloads after Steam review and co-op enrichment
+- Cloud restore applies cleared Steam metadata; the cloud viewer shows release dates on the correct day and scores and sorts games like the desktop app
+- Steam details refresh gradually, updating release dates and Early Access changes; unreleased games are checked daily
+- Nintendo wishlist sync keeps the previous wishlist when a page fails, and incremental syncs repair old Nintendo genres and store links
+- Store syncs and enrichment running at the same time keep each other's changes
 - Humble library sync gets past the first page again
 - Incomplete Humble library syncs keep existing games without marking them as missing from the last sync
 - HLTB lookups work again after HowLongToBeat started blocking browser-like clients

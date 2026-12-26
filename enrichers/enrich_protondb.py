@@ -153,6 +153,34 @@ def fetch_summary(appid: int) -> dict | None | False:
     return data
 
 
+def _clear_protondb(game: dict) -> bool:
+    changed = False
+    for key in (*PROTONDB_FIELDS, "protondb_appid"):
+        if key in game:
+            game.pop(key, None)
+            changed = True
+    return changed
+
+
+def _legacy_protondb_mismatch(game: dict, appid: int, mapping: dict) -> bool:
+    """True when cached summaries show legacy ProtonDB data came from another app."""
+
+    def matches(summary) -> bool:
+        if not isinstance(summary, dict):
+            return False
+        fields = summary_to_row_fields(summary)
+        return all(game.get(k) == v for k, v in fields.items())
+
+    current = mapping.get(str(appid))
+    if matches(current):
+        return False
+    return any(
+        str(k) != str(appid) and matches(v)
+        for k, v in mapping.items()
+        if isinstance(v, dict)
+    )
+
+
 def resolve_appid(store: str, game: dict, review_map: dict) -> int | None:
     if store == "steam":
         try:
@@ -225,10 +253,38 @@ def main(argv: list[str] | None = None) -> int:
             hb.tick_progress(i, len(games), f"protondb {filename}", f"{file_updated} updated")
             if row_filter is not None and not row_filter(g):
                 continue
-            if g.get("protondb_tier") is not None and not args.refresh:
-                continue
 
             appid = resolve_appid(store, g, review_map)
+            if store != "steam":
+                recorded = g.get("protondb_appid")
+                has_data = any(g.get(k) is not None for k in PROTONDB_FIELDS)
+                explicit_none = review_map.get(f"{store}:{g.get('id')}") == 0
+                if appid is None and not explicit_none and f"{store}:{g.get('id')}" not in review_map:
+                    # Review cache lost: the catalog row still records its match.
+                    try:
+                        row_appid = int(g.get("steam_appid") or 0)
+                    except (TypeError, ValueError):
+                        row_appid = 0
+                    if recorded and row_appid and str(recorded) != str(row_appid):
+                        appid = row_appid
+                changed = False
+                if explicit_none and (has_data or recorded):
+                    changed = True
+                elif appid is not None and recorded and str(recorded) != str(appid):
+                    changed = True
+                elif appid is not None and not recorded and has_data:
+                    changed = _legacy_protondb_mismatch(g, appid, mapping)
+                    if not changed:
+                        g["protondb_appid"] = appid
+                        file_updated += 1
+                if changed:
+                    _clear_protondb(g)
+                    file_updated += 1
+                    updated += 1
+                    stats.ok += 1
+
+            if g.get("protondb_tier") is not None and not args.refresh:
+                continue
             if appid is None:
                 continue
 
@@ -258,6 +314,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             for key, value in fields.items():
                 g[key] = value
+            g["protondb_appid"] = appid
             file_updated += 1
             updated += 1
             stats.ok += 1

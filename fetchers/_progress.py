@@ -37,6 +37,9 @@ EXIT_CODE_AUTH = 4
 
 def started(label: str) -> float:
     """Print a run header and return monotonic start time."""
+    from shared import catalog_sync
+
+    catalog_sync.reset(label)
     iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     print(f"=== {label} started at {iso} ===", flush=True)
     return time.monotonic()

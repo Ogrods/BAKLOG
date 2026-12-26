@@ -12,7 +12,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from clients.steam_metadata import FILL_IF_MISSING_FIELDS, STEAM_FILLED_FIELDS_FIELD
+from clients.steam_metadata import (
+    FILL_IF_MISSING_FIELDS,
+    STEAM_FILLED_FIELDS_FIELD,
+    STEAM_TAGS_APPID_FIELD,
+    drop_steam_fill_provenance,
+)
+from shared import catalog_sync
 from shared.json_util import dumps_games_json
 from shared.personal_lock import personal_file_lock
 from shared.profile_paths import personal_path, resolve_catalog_path
@@ -30,7 +36,7 @@ STEAM_PRIVATE_PROFILE_HINT = (
 
 def catalog_file(path: Path) -> Path:
     """Resolved on-disk path for a catalog JSON under the active profile."""
-    return resolve_catalog_path(path)
+    return catalog_sync.tracked(resolve_catalog_path(path))
 
 
 def _final_dual_source_rows(
@@ -75,37 +81,45 @@ def _parse_catalog(text: str) -> dict[str, Any] | None:
 
 def _write_with_pending(disk: Path, text: str) -> None:
     pending = _pending()
-    if pending is None:
-        safe_write_text(disk, text)
-        return
-    data = _parse_catalog(text)
-    if data is None:
-        safe_write_text(disk, text)
+    if pending is None or _parse_catalog(text) is None:
+        catalog_sync.write_merged(disk, text, lambda p, t: safe_write_text(p, t))
         return
     target = pending["path"]
     # No personal file means there is nothing to expire; still create the lock
     # only when the profile already has personal data.
     guard = personal_file_lock(target) if target.exists() else nullcontext()
     with guard:
-        rows = data["games"]
-        if pending["dual"]:
-            kept, changed = _final_dual_source_rows(pending, rows)
-            if changed:
-                rows = kept
-                data["games"] = kept
-                if "game_count" in data:
-                    if data.get("store") == "gog":
-                        from shared.library_noise import catalog_game_count
+        final_rows: list[Any] | None = None
 
-                        data["game_count"] = catalog_game_count(kept)
+        def transform(merged_text: str) -> str:
+            nonlocal final_rows
+            data = _parse_catalog(merged_text)
+            if data is None:
+                return merged_text
+            rows = data["games"]
+            if pending["dual"]:
+                kept, changed = _final_dual_source_rows(pending, rows)
+                if changed:
+                    rows = kept
+                    data["games"] = kept
+                    if "game_count" in data:
+                        if data.get("store") == "gog":
+                            from shared.library_noise import catalog_game_count
+
+                            data["game_count"] = catalog_game_count(kept)
+                        else:
+                            data["game_count"] = len(kept)
+                    if pending.get("compact"):
+                        merged_text = dumps_games_json(data)
                     else:
-                        data["game_count"] = len(kept)
-                if pending.get("compact"):
-                    text = dumps_games_json(data)
-                else:
-                    text = json.dumps(data, indent=2, ensure_ascii=False)
-        safe_write_text(disk, text)
-        _commit_pending_expiration(pending, rows)
+                        merged_text = json.dumps(data, indent=2, ensure_ascii=False)
+            final_rows = rows
+            return merged_text
+
+        catalog_sync.write_merged(
+            disk, text, lambda p, t: safe_write_text(p, t), transform=transform
+        )
+        _commit_pending_expiration(pending, final_rows)
 
 
 def write_catalog_text(path: Path, text: str) -> Path:
@@ -716,7 +730,7 @@ def write_catalog_guarded(
 
 
 def load_existing_games(path: Path, *, id_key: str = "id") -> dict[str, dict[str, Any]]:
-    path = resolve_catalog_path(path)
+    path = catalog_sync.tracked(resolve_catalog_path(path))
     if not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -799,6 +813,9 @@ ENRICHMENT_FIELDS = (
     "steam_reviews_checked_at",
     "steam_tags_appid",
     "steam_filled_fields",
+    "steam_applied_override",
+    "protondb_appid",
+    "steam_cover_reset",
 )
 
 # Pricing legitimately drops to 0/empty (free game, sale ends) — allow overwrite.
@@ -821,28 +838,95 @@ def _is_empty(value: Any) -> bool:
     return False
 
 
-def carry_enrichment(winner: dict, loser: dict | None) -> dict:
-    """Copy enricher-written fields from the displaced row when the winner lacks them."""
+_REVIEW_GROUP = ("steam_review_percent", "steam_review_count", "steam_review_desc")
+
+
+def _has_review_percent(row: dict) -> bool:
+    value = row.get("steam_review_percent")
+    if value is None or value == "" or isinstance(value, bool):
+        return False
+    if value == 0:
+        # A backed 0% is a real score.
+        count = row.get("steam_review_count")
+        return isinstance(count, (int, float)) and count > 0
+    return True
+
+
+def _tracks_steam_fill(row: dict) -> bool:
+    return row.get(STEAM_TAGS_APPID_FIELD) is not None or bool(row.get(STEAM_FILLED_FIELDS_FIELD))
+
+
+def carry_enrichment(
+    winner: dict,
+    loser: dict | None,
+    *,
+    authoritative: frozenset[str] = frozenset(),
+) -> dict:
+    """Copy enricher-written fields from the displaced row when the winner lacks them.
+
+    ``authoritative`` names fields the winner freshly supplied; an explicit False
+    there (for example, Early Access ended) is kept.
+    """
     if not loser:
         return winner
     out = dict(winner)
     for key in ENRICHMENT_FIELDS:
+        if key in _REVIEW_GROUP or key == STEAM_FILLED_FIELDS_FIELD:
+            continue
         win_val = out.get(key)
         lose_val = loser.get(key)
+        if key in authoritative and win_val is False:
+            continue
         if (win_val is None or win_val == "" or win_val is False) and lose_val not in (
             None,
             "",
             False,
         ):
             out[key] = lose_val
-    filled = out.get(STEAM_FILLED_FIELDS_FIELD)
-    if filled:
+
+    winner_scored = _has_review_percent(winner)
+    loser_scored = _has_review_percent(loser)
+    if not winner_scored and loser_scored:
+        for key in _REVIEW_GROUP:
+            if key in loser:
+                out[key] = loser[key]
+            else:
+                out.pop(key, None)
+        for key in ("steam_reviews_fetched_at", "steam_reviews_checked_at"):
+            if loser.get(key):
+                out[key] = loser[key]
+    elif not winner_scored and not loser_scored:
+        for key in _REVIEW_GROUP:
+            if key not in out and key in loser:
+                out[key] = loser[key]
+
+    if _tracks_steam_fill(winner):
+        # Incremental refresh reused a cached row: its provenance is already known,
+        # including fields a store merge removed from that list.
+        kept = list(winner.get(STEAM_FILLED_FIELDS_FIELD) or [])
+        same = winner.get(STEAM_TAGS_APPID_FIELD) in (None, loser.get(STEAM_TAGS_APPID_FIELD))
+        if same:
+            for key in loser.get(STEAM_FILLED_FIELDS_FIELD) or []:
+                if (
+                    key not in kept
+                    and key in ENRICHMENT_FIELDS
+                    and _is_empty(winner.get(key))
+                    and not _is_empty(loser.get(key))
+                    and out.get(key) == loser.get(key)
+                ):
+                    kept.append(key)
+    else:
         # A store refresh that supplied the field itself is no longer a Steam fill.
-        kept = [key for key in filled if key not in FILL_IF_MISSING_FIELDS or _is_empty(winner.get(key))]
-        if kept:
-            out[STEAM_FILLED_FIELDS_FIELD] = kept
-        else:
-            out.pop(STEAM_FILLED_FIELDS_FIELD, None)
+        kept = [
+            key
+            for key in (loser.get(STEAM_FILLED_FIELDS_FIELD) or [])
+            if key not in FILL_IF_MISSING_FIELDS
+            or _is_empty(winner.get(key))
+        ]
+    if kept:
+        out[STEAM_FILLED_FIELDS_FIELD] = kept
+    else:
+        out.pop(STEAM_FILLED_FIELDS_FIELD, None)
     return out
 
 
@@ -882,6 +966,7 @@ def merge_cached_row(
     if not cached:
         return fresh
     merged = dict(cached)
+    supplied: list[str] = []
     for key in authoritative:
         if key not in fresh:
             continue
@@ -894,6 +979,14 @@ def merge_cached_row(
         ):
             continue
         merged[key] = fresh[key]
+        if (
+            key in FILL_IF_MISSING_FIELDS
+            and not _is_empty(fresh[key])
+            and key not in (fresh.get(STEAM_FILLED_FIELDS_FIELD) or [])
+        ):
+            supplied.append(key)
+    if supplied:
+        drop_steam_fill_provenance(merged, supplied)
     if hltb_updated:
         for key in hltb_keys:
             fresh_val = fresh.get(key)

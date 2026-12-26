@@ -13,7 +13,9 @@ from dotenv import load_dotenv
 from auth import mark_invalid, resolve_env
 from clients.hltb_client import HltbClient
 from clients.steam_client import SteamClient
+from clients.steam_client import SteamClient as _SteamClient
 from clients.steam_metadata import (
+    apply_refreshed_steam_details,
     backfill_from_cached_details,
     coop_flags_from_categories,
     enrichment_from_appdetails,
@@ -157,7 +159,12 @@ def _build_game_row(
             }
         )
 
-    row = carry_enrichment(row, cached_row)
+    authoritative = (
+        frozenset()
+        if details.get("_from_cached_row")
+        else frozenset({"early_access", "coop_online", "coop_local"})
+    )
+    row = carry_enrichment(row, cached_row, authoritative=authoritative)
     return _finalize_steam_row(row)
 
 
@@ -176,6 +183,15 @@ def _refresh_stale_review(steam: SteamClient, row: dict, appid: int) -> None:
         # Fixed text only: request errors can echo the URL, which carries the API key.
         mark_review_checked(row)
         print("  Review refresh warning: kept the cached score", flush=True)
+
+
+def _cached_steam_metadata(steam: SteamClient, appid: int, row: dict) -> dict:
+    """Refresh a bounded number of expired store details for reused catalog rows."""
+    if isinstance(steam, _SteamClient):
+        fresh = steam.refresh_catalog_app_details(appid)
+        if fresh:
+            return apply_refreshed_steam_details(row, fresh)
+    return backfill_from_cached_details(row, steam.cached_app_details(appid))
 
 
 def _row_from_cached_catalog(owned: dict, cached_row: dict, details: dict | None = None) -> dict:
@@ -232,6 +248,7 @@ def _fetch_store_data(
             }
             if cached_row.get("type") == "game" or cached_row.get("genres"):
                 details_data = {
+                    "_from_cached_row": True,
                     "type": cached_row.get("type", "game"),
                     "name": cached_row.get("name"),
                     "genres": [{"description": g} for g in cached_row.get("genres", [])],
@@ -346,9 +363,7 @@ def main() -> int:
         name = owned.get("name", str(appid))
 
         if args.only_new and appid in existing and not args.refresh and not args.appid:
-            cached_only_row = backfill_from_cached_details(
-                dict(existing[appid]), steam.cached_app_details(appid)
-            )
+            cached_only_row = _cached_steam_metadata(steam, appid, dict(existing[appid]))
             if appid in stale_review_appids:
                 _refresh_stale_review(steam, cached_only_row, appid)
             games_out.append(_finalize_steam_row(cached_only_row))
@@ -404,7 +419,9 @@ def main() -> int:
             }
 
         if use_cached_only:
-            row = _row_from_cached_catalog(owned, cached_row, steam.cached_app_details(appid))
+            row = _cached_steam_metadata(
+                steam, appid, _row_from_cached_catalog(owned, cached_row)
+            )
             if appid in stale_review_appids:
                 _refresh_stale_review(steam, row, appid)
             if hltb:

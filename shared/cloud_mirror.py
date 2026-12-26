@@ -706,6 +706,77 @@ def _merge_personal_docs(local: dict[str, Any], remote: dict[str, Any]) -> dict[
     return out
 
 
+_STEAM_MATCH_FIELDS = (
+    "steam_appid",
+    "steam_review_percent",
+    "steam_review_count",
+    "steam_review_desc",
+    "steam_reviews_fetched_at",
+    "steam_reviews_checked_at",
+    "steam_tags_appid",
+    "steam_filled_fields",
+    "steam_applied_override",
+    "coop_online",
+    "coop_local",
+    "metacritic_score",
+    "protondb_tier",
+    "protondb_confidence",
+    "protondb_report_count",
+    "protondb_score",
+    "protondb_trending_tier",
+    "protondb_appid",
+)
+
+
+def _mirror_appid(value: Any) -> str | None:
+    if value in (None, "", 0, "0"):
+        return None
+    return str(value)
+
+
+def _merge_catalog_row(local: dict[str, Any], remote: dict[str, Any], *, filename: str) -> dict[str, Any]:
+    """Remote wins; when its Steam match changed or was cleared, drop the old match's data."""
+    merged = dict(local)
+    native_steam = filename in ("games_steam.json", "games_wishlist.json")
+    if not native_steam:
+        local_app = _mirror_appid(local.get("steam_appid")) or _mirror_appid(local.get("steam_tags_appid"))
+        remote_app = _mirror_appid(remote.get("steam_appid")) or _mirror_appid(remote.get("steam_tags_appid"))
+        remote_has_match = "steam_appid" in remote or "steam_tags_appid" in remote
+        local_tags = _mirror_appid(local.get("steam_tags_appid"))
+        remote_tags = _mirror_appid(remote.get("steam_tags_appid"))
+        changed = bool(
+            remote_has_match
+            and (
+                (local_app is not None and local_app != remote_app)
+                or (local_tags is not None and remote_tags is not None and local_tags != remote_tags)
+            )
+        )
+        if changed:
+            fields = set(_STEAM_MATCH_FIELDS)
+            filled = local.get("steam_filled_fields")
+            if isinstance(filled, list):
+                fields.update(k for k in filled if isinstance(k, str))
+            if local.get("image_source") in ("steam_search", "steam_search_upgrade"):
+                fields.update(("header_image", "library_image", "image_source"))
+            for key in fields:
+                merged.pop(key, None)
+        elif (
+            remote_tags is not None
+            and remote_tags == local_tags
+            and isinstance(local.get("steam_filled_fields"), list)
+        ):
+            # Same match: fields the remote copy no longer carries were cleared there.
+            for key in local["steam_filled_fields"]:
+                if isinstance(key, str) and key not in remote:
+                    merged.pop(key, None)
+        if remote_has_match and "steam_applied_override" in local and "steam_applied_override" not in remote:
+            # Remote catalog records the match without an applied override.
+            if changed or remote_app is not None:
+                merged.pop("steam_applied_override", None)
+    merged.update(remote)
+    return merged
+
+
 def _merge_catalog_docs(local: Any, remote: Any, *, filename: str) -> dict[str, Any]:
     if not isinstance(remote, dict):
         raise ValueError(f"{filename}: remote must be a JSON object")
@@ -742,9 +813,7 @@ def _merge_catalog_docs(local: Any, remote: Any, *, filename: str) -> dict[str, 
                 by_key[key] = dict(row)
                 continue
             if remote_side:
-                merged = dict(by_key[key])
-                merged.update(row)
-                by_key[key] = merged
+                by_key[key] = _merge_catalog_row(by_key[key], row, filename=filename)
 
     _ingest(local_games, remote_side=False)
     _ingest(remote_games, remote_side=True)

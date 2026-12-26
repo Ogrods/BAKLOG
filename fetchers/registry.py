@@ -80,7 +80,9 @@ ENRICH_FETCHER_KEYS = frozenset(
 # Enrich scripts that mutate wishlist JSON on disk — others only touch library
 # catalogs (see enrich_*.py STORE_FILES). reloadAfterFetcher uses this to skip
 # reloadAllWishlistStoreFiles when unnecessary.
-ENRICH_RELOAD_WISHLIST_KEYS = frozenset({"hltb", "steamCovers", "nintendoMeta"})
+ENRICH_RELOAD_WISHLIST_KEYS = frozenset(
+    {"hltb", "steamCovers", "nintendoMeta", "steamReviews", "steamTags"}
+)
 
 
 def load_manifest(path: Path | None = None) -> dict[str, Any]:

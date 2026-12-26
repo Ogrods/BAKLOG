@@ -99,6 +99,11 @@ const GAMES = [
     wishlist_store: 'psn', price: '$12.00', price_initial: '$24.00',
     discount_percent: 50, currency: 'USD',
   },
+  {
+    store: 'wishlist', id: 'jpy-1', name: 'Yen Sale',
+    wishlist_store: 'psn', price: '¥9,000', price_initial: '¥18,000',
+    discount_percent: 50, currency: 'JPY',
+  },
 ];
 
 const ITAD = {
@@ -110,6 +115,7 @@ const ITAD = {
   'wishlist:14': { price: 7.0, cut: 60, is_historical_low: true },
   'wishlist:15': { price: 6.0, cut: 70, is_historical_low: true },
   'wishlist:psn-1': { price: 18.0, cut: 10, shop: 'Steam' },
+  'wishlist:jpy-1': { price: 8000, cut: 50, shop: 'Steam' },
 };
 
 const PERSONAL = {
@@ -274,6 +280,22 @@ describe('deals primitive parity', () => {
     const ccy = displayCurrency();
     for (const g of GAMES) {
       expect(tq.comparableStorePrice(g, ccy)).toBe(dealsCanon.gameComparablePrice(g, ccy));
+    }
+  });
+
+  it('parses grouped yen prices the same in table-query and deals', () => {
+    const prev = state.libraryMeta;
+    state.libraryMeta = { itad: { currency: 'JPY' } };
+    try {
+      const g = GAMES.find(row => row.id === 'jpy-1');
+      expect(dealsCanon.gameComparablePrice(g, 'JPY')).toBe(9000);
+      expect(tq.comparableStorePrice(g, 'JPY')).toBe(9000);
+      const a = tq.getDealInfo(state.itadByKey, g, 'JPY');
+      const b = dealsCanon.getDealInfo(g);
+      expect(a.price).toBe(8000);
+      expect(b.price).toBe(8000);
+    } finally {
+      state.libraryMeta = prev;
     }
   });
 

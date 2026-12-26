@@ -73,6 +73,13 @@ export async function syncItadDealSurfaces(options = {}) {
   if (!available && prev !== false) {
     clearItadDealPrefs();
   }
+  if (!available) {
+    // Native deal surfaces stay up after disconnect. Drop cached ITAD so
+    // cards cannot keep showing that provider's cuts and historical lows.
+    if (state.libraryMeta) state.libraryMeta.itad = null;
+    state.itadByKey = {};
+    state.itadPriceDroppedKeys = new Set();
+  }
 
   applyColumnVisibility(state.activeView);
 

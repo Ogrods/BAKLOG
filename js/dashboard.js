@@ -116,12 +116,20 @@ export function dashboardFingerprint() {
       if (at > recentMax) recentMax = at;
     }
   }
-  let dealSig = 0;
   const wishlistBase = wishlistGamesBase();
+  const dealParts = [];
   for (const g of wishlistBase) {
     const d = getDealInfo(g);
-    dealSig += effectiveDiscountPercent(g) + (d?.isHistoricalLow ? 1000 : 0);
+    dealParts.push([
+      gameKey(g),
+      effectiveDiscountPercent(g),
+      d?.price ?? "",
+      d?.shop ?? "",
+      d?.source ?? "",
+      d?.isHistoricalLow ? 1 : 0,
+    ].join(":"));
   }
+  const dealSig = dealParts.join("|");
   return JSON.stringify({
     // Omit _dataVersion — it bumps on every merge (including no-op wishlist
     // re-fetches) and would defeat this fingerprint, forcing chart teardown.

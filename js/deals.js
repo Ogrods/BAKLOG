@@ -444,7 +444,9 @@ export function slimItadSnapshot(byKey) {
 export function parsePriceLike(v) {
   if (v == null) return null;
   if (typeof v === "number") return v;
-  const m = String(v).match(/-?\d+(?:\.\d+)?/);
+  // Drop grouping commas so ¥9,000 / $1,234.56 compare as 9000 / 1234.56.
+  const normalized = String(v).replace(/,(?=\d{3}(?:\D|$))/g, "");
+  const m = normalized.match(/-?\d+(?:\.\d+)?/);
   return m ? parseFloat(m[0]) : null;
 }
 

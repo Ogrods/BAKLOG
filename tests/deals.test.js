@@ -71,6 +71,10 @@ describe('parsePriceLike', () => {
   it('parses currency strings', () => {
     expect(parsePriceLike('$12.34')).toBe(12.34);
   });
+  it('parses grouped thousands', () => {
+    expect(parsePriceLike('¥9,000')).toBe(9000);
+    expect(parsePriceLike('$1,234.56')).toBe(1234.56);
+  });
   it('returns null for empty or unparseable', () => {
     expect(parsePriceLike(null)).toBeNull();
     expect(parsePriceLike('nope')).toBeNull();
@@ -176,6 +180,26 @@ describe('getDealInfo', () => {
     state.itadByKey['wishlist:psn-1'] = { price: 18, cut: 10, shop: 'Steam' };
     expect(isStealDeal(g)).toBe(true);
     expect(dealScore(g)).toBeGreaterThan(0);
+  });
+
+  it('keeps cheaper ITAD when grouped yen prices tie on discount', () => {
+    const prevMeta = state.libraryMeta;
+    state.libraryMeta = { ...(state.libraryMeta || {}), itad: { currency: 'JPY' } };
+    try {
+      const g = {
+        ...baseGame,
+        price: '¥9,000',
+        currency: 'JPY',
+        discount_percent: 50,
+      };
+      state.itadByKey['wishlist:wl-1'] = { price: 8000, cut: 50, shop: 'Steam' };
+      expect(getNativeDealInfo(g)?.price).toBe(9000);
+      expect(getDealInfo(g)?.source).toBe('itad');
+      expect(getDealInfo(g)?.price).toBe(8000);
+      expect(effectiveSortPrice(g)).toBe(8000);
+    } finally {
+      state.libraryMeta = prevMeta;
+    }
   });
 
   it('keeps a cheaper ITAD price under the max-price filter', () => {

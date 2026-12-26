@@ -11,7 +11,7 @@ import {
   _resetItadDealGateForTests,
 } from '../js/itad-deal-gate.js';
 import { setAuthStatusSnapshot } from '../js/connections-status.js';
-import { buildWishlistStatsHtml } from '../js/dashboard-cards.js';
+import { buildWishlistStatsHtml, renderDashboardWishlistStats } from '../js/dashboard-cards.js';
 import { loadItadPrices } from '../js/library-load.js';
 import * as apiClient from '../js/api-client.js';
 import { fetcherFreshness } from '../js/fetcher/freshness.js';
@@ -34,7 +34,7 @@ beforeEach(() => {
   state.libraryMeta = { ...(state.libraryMeta || {}), itad: null };
   state.itadByKey = {};
   document.body.innerHTML = `
-    <div id="dashboardWishlistStats"></div>
+    <div id="dashboardWishlistStats" class="dash-wishlist-stats-target"></div>
     <button class="pick-tab" data-tab="wishlistDeals" data-pick-view="wishlist"></button>
     <div id="wishlistItadCta" class="hidden"></div>
     <div id="wishlistDealRadar"></div>
@@ -102,6 +102,48 @@ describe('syncItadDealSurfaces', () => {
     expect(document.querySelector('[data-tab="wishlistDeals"]').classList.contains('hidden')).toBe(false);
     expect(document.getElementById('wishlistItadCta').classList.contains('hidden')).toBe(false);
     expect(buildWishlistStatsHtml()).toContain('Console Sale');
+  });
+
+  it('unhides dashboard deal cards when native prices arrive after an empty sync', async () => {
+    await syncItadDealSurfaces({ rerender: false });
+    expect(document.getElementById('dashboardWishlistStats').classList.contains('hidden')).toBe(true);
+    state.wishlistGames = [{
+      store: 'wishlist',
+      id: 'psn-1',
+      name: 'Console Sale',
+      wishlist_store: 'psn',
+      price: '$12.00',
+      discount_percent: 50,
+    }];
+    renderDashboardWishlistStats();
+    expect(document.getElementById('dashboardWishlistStats').classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('dashboardWishlistStats').innerHTML).toContain('Console Sale');
+  });
+
+  it('clears cached ITAD prices when ITAD disconnects', async () => {
+    setAuthStatusSnapshot([{ key: 'itad', status: 'connected' }]);
+    vi.spyOn(apiClient, 'dataFetch').mockResolvedValue({
+      ok: false,
+      json: async () => null,
+    });
+    await syncItadDealSurfaces({ rerender: false });
+    state.itadByKey = { 'wishlist:psn-1': { price: 9.99, cut: 40, shop: 'Steam' } };
+    state.libraryMeta.itad = { fetched_at: '2026-11-26T12:00:00Z', by_key: state.itadByKey };
+    state.itadPriceDroppedKeys = new Set(['wishlist:psn-1']);
+    state.wishlistGames = [{
+      store: 'wishlist',
+      id: 'psn-1',
+      name: 'Console Sale',
+      wishlist_store: 'psn',
+      price: '$12.00',
+      discount_percent: 50,
+    }];
+    setAuthStatusSnapshot([{ key: 'itad', status: 'disconnected' }]);
+    await syncItadDealSurfaces({ rerender: false });
+    expect(state.itadByKey).toEqual({});
+    expect(state.libraryMeta.itad).toBeNull();
+    expect(state.itadPriceDroppedKeys.size).toBe(0);
+    expect(document.getElementById('dashboardWishlistStats').classList.contains('hidden')).toBe(false);
   });
 
   it('shows deal surfaces when ITAD is connected', async () => {

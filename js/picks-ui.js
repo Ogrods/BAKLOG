@@ -62,6 +62,17 @@ export function pickCardHtml(g, opts = {}) {
     </div>`;
 }
 
+function dealCardRenderSig(g) {
+  const d = getDealInfo(g);
+  return [
+    d?.price ?? "",
+    effectiveDiscountPercent(g),
+    d?.shop || "",
+    d?.isHistoricalLow ? 1 : 0,
+    d?.source || "",
+  ].join(":");
+}
+
 export function dealCardHtml(g) {
   const key = gameKey(g);
   const headerFallback = coverFallbackFor(g);
@@ -83,8 +94,9 @@ export function dealCardHtml(g) {
   const ownedTxt = isOwnedByTitle(g.name) ? '<span class="text-amber-400/80 shrink-0">own</span>' : "";
   const shop = d && d.shop ? d.shop : "";
   const wishlistTarget = g.wishlist_store || g.store_target || (g.manual ? "manual" : "steam");
+  const dealSig = dealCardRenderSig(g);
   return `
-    <div class="pick-card relative rounded p-2 cursor-pointer" data-game-key="${escapeAttr(key)}" data-pick-context="wishlist" title="${escapeAttr(g.name)}${cutLabel ? ` · ${cutLabel}` : ""}${shop ? ` @ ${shop}` : ""}">
+    <div class="pick-card relative rounded p-2 cursor-pointer" data-game-key="${escapeAttr(key)}" data-deal-sig="${escapeAttr(dealSig)}" data-pick-context="wishlist" title="${escapeAttr(g.name)}${cutLabel ? ` · ${cutLabel}` : ""}${shop ? ` @ ${shop}` : ""}">
       <span class="pick-store" title="Wishlist · ${wishlistTarget.toUpperCase()}">${storeLogoHtml(wishlistTarget, { size: 'sm' })}</span>
       <div class="cover-wrap w-full block${window.coverLandscapeAttr(cover)}">
         <img class="pick-cover${window.coverLandscapeAttr(cover)}" src="${safeCoverAttrUrl(cover)}" data-fallback="${escapeAttr(headerFallback)}" data-name="${escapeAttr(g.name)}" alt="" loading="lazy" onload="window.markLandscape(this)" onerror="window.coverFallback(this)" />
@@ -290,6 +302,10 @@ export function renderPicks() {
       const overlap = Math.min(existingKeys.length, newKeys.length);
       for (let i = 0; i < overlap; i++) {
         if (existingKeys[i] !== newKeys[i]) { canIncremental = false; break; }
+        if (rendererTag === "deal" && (existingCards[i].dataset.dealSig || "") !== dealCardRenderSig(slice[i])) {
+          canIncremental = false;
+          break;
+        }
       }
     }
     if (canIncremental) {

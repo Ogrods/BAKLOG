@@ -187,13 +187,109 @@ def record_steam_fill(row: dict, before: dict, appid: int) -> None:
         row[STEAM_FILLED_FIELDS_FIELD] = sorted(filled)
 
 
-def clear_steam_filled_fields(row: dict) -> None:
+def drop_steam_fill_provenance(row: dict, keys) -> None:
+    """The store supplied these fields itself; Steam no longer owns them."""
+    filled = row.get(STEAM_FILLED_FIELDS_FIELD)
+    if not filled:
+        return
+    removed = set(keys)
+    kept = [key for key in filled if key not in removed]
+    if kept:
+        row[STEAM_FILLED_FIELDS_FIELD] = kept
+    else:
+        row.pop(STEAM_FILLED_FIELDS_FIELD, None)
+
+
+_NINTENDO_SOURCES = {
+    "genres": "nintendo_genres",
+    "release_date": "nintendo_release_date",
+    "publishers": "nintendo_publisher",
+    "developers": "nintendo_developer",
+}
+
+
+def nintendo_owns(row: dict, key: str) -> bool:
+    source = _NINTENDO_SOURCES.get(key)
+    return bool(source and row.get("nintendo_nsuid") and row.get(source))
+
+
+def _positive_appid(raw) -> int | None:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def legacy_steam_appid(row: dict, fallback=None) -> int | None:
+    """Previous Steam match of a row written before provenance tracking."""
+    for raw in (row.get("steam_appid"), fallback):
+        appid = _positive_appid(raw)
+        if appid:
+            return appid
+    return None
+
+
+def cached_steam_details(appid: int | None) -> dict | None:
+    """Read previously cached app details without making a network request."""
+    if not appid:
+        return None
+    import json
+
+    from shared.profile_paths import profile_cache_dir
+
+    path = profile_cache_dir() / "steam" / "appdetails" / f"{int(appid)}.json"
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(cached, dict) or not cached.get("success"):
+        return None
+    data = cached.get("data")
+    return data if isinstance(data, dict) and data else None
+
+
+def migrate_legacy_steam_fill(row: dict, appid: int | None, details: dict | None = None) -> None:
+    """Infer provenance for v0.9.36 rows from the previous match's cached details.
+
+    A populated field equal to what that Steam app supplied is attributed to
+    Steam. Different values, and values Nintendo supplied, stay store-owned.
+    """
+    if row.get(STEAM_TAGS_APPID_FIELD) is not None or not appid:
+        return
+    if row.get("store") == "steam":
+        return
+    if not isinstance(details, dict) or not details:
+        details = cached_steam_details(appid)
+    if not details:
+        return
+    try:
+        enrichment = enrichment_from_appdetails(details)
+    except (AttributeError, TypeError):
+        return
+    filled = set(row.get(STEAM_FILLED_FIELDS_FIELD) or [])
+    for key in FILL_IF_MISSING_FIELDS:
+        value = row.get(key)
+        if _is_empty(value) or nintendo_owns(row, key):
+            continue
+        if value == enrichment.get(key):
+            filled.add(key)
+    row[STEAM_TAGS_APPID_FIELD] = int(appid)
+    if filled:
+        row[STEAM_FILLED_FIELDS_FIELD] = sorted(filled)
+
+
+def clear_steam_filled_fields(row: dict, *, previous_appid=None) -> None:
     """Drop values Steam filled for an earlier (now wrong) match.
 
     Metacritic only ever comes from Steam for non-Steam rows, so it is cleared
     even for rows that predate the provenance fields.
     """
-    if row.get(STEAM_TAGS_APPID_FIELD) is not None:
+    if row.get(STEAM_TAGS_APPID_FIELD) is None:
+        migrate_legacy_steam_fill(row, legacy_steam_appid(row, previous_appid))
+    if row.get(STEAM_TAGS_APPID_FIELD) is not None or row.get("store") != "steam":
+        # Co-op flags on non-Steam rows only ever come from Steam, including
+        # legacy rows whose previous app details are no longer cached.
         for key in ALWAYS_WRITE_FIELDS:
             row.pop(key, None)
     for key in row.get(STEAM_FILLED_FIELDS_FIELD) or []:
@@ -244,3 +340,56 @@ def backfill_from_cached_details(row: dict, details: dict | None) -> dict:
     return apply_enrichment_to_row(
         row, {k: v for k, v in enrichment.items() if k in FILL_IF_MISSING_FIELDS}
     )
+
+def is_full_appdetails(details: dict | None) -> bool:
+    """Distinguish full store metadata from a price-only response."""
+    if not isinstance(details, dict) or not details:
+        return False
+    return any(k in details for k in ("genres", "categories", "release_date", "developers", "metacritic"))
+
+
+def apply_refreshed_steam_details(row: dict, details: dict | None) -> dict:
+    """Apply newly fetched details to a native Steam library or wishlist row."""
+    if not is_full_appdetails(details):
+        return row
+    assert details is not None
+    enrichment = enrichment_from_appdetails(details)
+    for key, value in enrichment.items():
+        if key in ("early_access", "coop_online", "coop_local"):
+            if key == "early_access" and ("genres" in details or "release_date" in details):
+                row[key] = bool(value)
+            elif key != "early_access" and "categories" in details:
+                row[key] = bool(value)
+            continue
+        if not _is_empty(value):
+            row[key] = value
+    categories = details.get("categories")
+    if isinstance(categories, list):
+        tags = [c.get("description") for c in categories[:16] if isinstance(c, dict) and c.get("description")]
+        if tags:
+            row["tags"] = tags
+    release = details.get("release_date")
+    if row.get("store") == "wishlist" and isinstance(release, dict):
+        row["release_coming_soon"] = bool(release.get("coming_soon"))
+    return row
+
+
+def apply_wishlist_app_details(row: dict, data: dict | None, cached) -> dict:
+    """Apply returned Steam wishlist metadata, falling back to full cached details."""
+    details = data if is_full_appdetails(data) else cached()
+    row.setdefault("store", "wishlist")
+    return apply_refreshed_steam_details(row, details)
+
+
+def refresh_steam_filled_fields(row: dict, details: dict) -> None:
+    """Update fields an earlier run of the same Steam match filled on a non-Steam row."""
+    enrichment = enrichment_from_appdetails(details)
+    for key in row.get(STEAM_FILLED_FIELDS_FIELD) or []:
+        if key not in FILL_IF_MISSING_FIELDS or key not in enrichment or nintendo_owns(row, key):
+            continue
+        value = enrichment[key]
+        if key == "early_access":
+            if "genres" in details or "release_date" in details:
+                row[key] = bool(value)
+        elif not _is_empty(value):
+            row[key] = value

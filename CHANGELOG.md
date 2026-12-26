@@ -61,6 +61,13 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- Correcting or clearing a Steam match removes the previous match's metadata, ProtonDB data, and covers, including for games saved by older versions
+- Steam review enrichment stops without changing matches when personal data cannot be read
+- GOG wishlist covers use the saved Steam match, and the wishlist reloads after Steam review and co-op enrichment
+- Cloud restore applies cleared Steam metadata; the cloud viewer shows release dates on the correct day and scores and sorts games like the desktop app
+- Steam details refresh gradually, and Steam wishlist syncs apply new release dates and Early Access changes immediately
+- Nintendo wishlist sync keeps the previous wishlist when a page fails, and incremental syncs repair old Nintendo genres and store links
+- Store syncs and enrichment running at the same time keep each other's changes
 - Restoring an auto-hidden library row keeps it visible after the next library refresh. Store-only noise such as Epic Map Pack or PlayStation NFL hides that store's row only
 - Trophy and achievement popups now close when you move away from them, switch tabs, click elsewhere, or press Escape, and the Deep sync button is easier to reach
 - Escape closes the library More actions menu and the profile menu

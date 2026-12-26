@@ -45,7 +45,10 @@ from clients.steam_metadata import (
     apply_enrichment_to_row,
     clear_steam_filled_fields,
     enrichment_from_appdetails,
+    legacy_steam_appid,
+    migrate_legacy_steam_fill,
     record_steam_fill,
+    refresh_steam_filled_fields,
 )
 from fetchers._base import STEAM_CREDENTIALS_HINT, catalog_file, configure_stdout, write_catalog_text
 from fetchers._progress import HeartbeatTimer, RunStats, started
@@ -205,10 +208,18 @@ def main(argv: list[str] | None = None) -> int:
             before = {k: g.get(k) for k in _MANAGED_FIELDS}
             matched = int(appid)
             prev_match = g.get(STEAM_TAGS_APPID_FIELD)
-            if prev_match is not None and prev_match != matched:
+            if prev_match is None:
+                previous = legacy_steam_appid(g, matched)
+                if previous == matched:
+                    migrate_legacy_steam_fill(g, matched, details)
+                else:
+                    clear_steam_filled_fields(g, previous_appid=previous)
+            elif prev_match != matched:
                 # The Steam match changed (override or re-match): drop what the old
                 # app filled so it cannot outrank the new match's data.
                 clear_steam_filled_fields(g)
+            if details and g.get(STEAM_TAGS_APPID_FIELD) == matched:
+                refresh_steam_filled_fields(g, details)
             fill_before = {k: g.get(k) for k in FILL_IF_MISSING_FIELDS}
             apply_enrichment_to_row(g, enrichment)
             record_steam_fill(g, fill_before, matched)

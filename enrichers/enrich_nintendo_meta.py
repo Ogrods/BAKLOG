@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         skus = {
             sku_for_nsuid(n)
             for rid, n in row_nsuid.items()
-            if rid not in search_hits and not nsuid_misses.get(n)
+            if rid not in search_hits and (args.refresh or n not in nsuid_misses)
         }
         print(f"Fetching {len(skus)} Nintendo catalog record(s)...", flush=True)
         records = fetch_records(sorted(skus), session=session) if skus else {}
@@ -303,6 +303,7 @@ def main(argv: list[str] | None = None) -> int:
                 no_match.add(row_key(store, row))
                 continue
             rows_matched += 1
+            nsuid_misses.pop(nsuid, None)
             if apply_record(row, record, now_iso):
                 file_updated += 1
         rows_updated += file_updated

@@ -32,7 +32,7 @@ from dotenv import load_dotenv
 from auth import mark_invalid
 from auth.secrets import profile_dir
 from clients.hltb_client import HltbClient
-from clients.nintendo_catalog import carry_catalog_fields, nintendo_link
+from clients.nintendo_catalog import carry_catalog_fields, nintendo_link, project_nintendo_catalog
 from fetchers._base import (
     add_allow_empty_arg,
     add_only_new_arg,
@@ -418,6 +418,30 @@ def _wishlist_graphql_ok(payload: Any) -> bool:
         return False
     wl = ((payload.get("data") or {}).get("customer") or {}).get("wishList")
     return isinstance(wl, dict) and isinstance(wl.get("items"), list)
+
+
+class IncompleteWishlistError(RuntimeError):
+    """The wishlist could not be read completely; keep the previous catalog."""
+
+
+def _wishlist_page_complete(payload: Any) -> bool:
+    return _wishlist_graphql_ok(payload) and not payload.get("errors")
+
+
+def _ssr_wishlist_incomplete(html: str) -> bool:
+    """True when server-rendered data explicitly says the wishlist has more pages."""
+    for doc in (
+        _extract_next_data(html),
+        _parse_json_assignment(html, "window.__PRELOADED_STATE__"),
+    ):
+        if not doc:
+            continue
+        for node in _walk(doc):
+            if isinstance(node, dict):
+                wl = node.get("wishList")
+                if isinstance(wl, dict) and wl.get("hasNextPage") is True:
+                    return True
+    return False
 
 
 def _wishlist_session_authenticated(api_payloads: list[Any]) -> bool:
@@ -1068,6 +1092,7 @@ def _fetch_with_profile(
             len(req_html) < 2000
             or cookie_signed_out
             or not cookie_parsed
+            or _ssr_wishlist_incomplete(req_html)
         )
         if need_render:
             page = _pick_render_page(ctx)
@@ -1164,21 +1189,50 @@ def _fetch_with_profile(
                     if direct_payload:
                         api_payloads.append(direct_payload)
 
-            graphql_pages = [p for p in api_payloads if _wishlist_graphql_ok(p)]
+            def _fetch_complete_page(number: int) -> dict | None:
+                result = None
+                if _graphql_auth_ready(auth_state):
+                    result = _direct_wishlist_graphql(ctx, auth_state, page=number)
+                if not _wishlist_page_complete(result):
+                    result = _direct_wishlist_graphql_via_page(
+                        page, auth_state, page_num=number
+                    )
+                return result if _wishlist_page_complete(result) else None
+
+            graphql_pages = [p for p in api_payloads if _wishlist_page_complete(p)]
+            failed_pages = [
+                p for p in api_payloads if _wishlist_graphql_ok(p) and p.get("errors")
+            ]
+            if failed_pages:
+                # Partial GraphQL data is not a complete wishlist. Prefer a clean
+                # response, retrying the first page when none was captured.
+                api_payloads[:] = [
+                    p
+                    for p in api_payloads
+                    if not (_wishlist_graphql_ok(p) and p.get("errors"))
+                ]
+                if not graphql_pages:
+                    recovered = _fetch_complete_page(1)
+                    if recovered is None:
+                        raise IncompleteWishlistError(
+                            "Nintendo returned a wish-list error. Previous wishlist kept; retry the sync."
+                        )
+                    api_payloads.append(recovered)
+                    graphql_pages = [recovered]
             if graphql_pages:
                 last_payload = graphql_pages[-1]
                 page_num = 1
-                while _wishlist_has_next_page(last_payload) and page_num < 40:
-                    page_num += 1
-                    nxt = None
-                    if _graphql_auth_ready(auth_state):
-                        nxt = _direct_wishlist_graphql(ctx, auth_state, page=page_num)
-                    if not nxt:
-                        nxt = _direct_wishlist_graphql_via_page(
-                            page, auth_state, page_num=page_num
+                while _wishlist_has_next_page(last_payload):
+                    if page_num >= 40:
+                        raise IncompleteWishlistError(
+                            "Nintendo wish list exceeded the page limit. Previous wishlist kept."
                         )
-                    if not nxt:
-                        break
+                    page_num += 1
+                    nxt = _fetch_complete_page(page_num)
+                    if nxt is None:
+                        raise IncompleteWishlistError(
+                            f"Nintendo wish-list page {page_num} failed. Previous wishlist kept; retry the sync."
+                        )
                     api_payloads.append(nxt)
                     last_payload = nxt
 
@@ -1252,6 +1306,58 @@ def _build_row(item: WishlistItem, hltb: dict | None) -> dict:
     return row
 
 
+_LEGACY_PLATFORM_GENRES = frozenset(
+    {
+        "games",
+        "nintendo switch",
+        "nintendo switch 2",
+        "nintendo 3ds",
+        "nintendo 3ds family",
+        "nintendo ds",
+        "wii",
+        "wii u",
+        "eshop_product",
+        "noa_product",
+    }
+)
+_LEGACY_PRODUCT_URL_RE = re.compile(
+    r"^https?://(?:www\.)?nintendo\.com/us/store/products/game/[^/?#]+/?(?:[?#].*)?$",
+    re.IGNORECASE,
+)
+
+
+def _migrate_cached_wishlist_row(cached: dict, live: dict) -> dict:
+    """Repair platform labels and broken product links saved by older versions."""
+    row = dict(cached)
+    genres = row.get("genres")
+    if not genres:
+        if live.get("genres"):
+            row["genres"] = list(live["genres"])
+    elif isinstance(genres, list):
+        kept = [
+            g
+            for g in genres
+            if not (isinstance(g, str) and g.strip().lower() in _LEGACY_PLATFORM_GENRES)
+        ]
+        if len(kept) != len(genres):
+            row["genres"] = list(dict.fromkeys([*kept, *(live.get("genres") or [])]))
+    if live.get("genres") and row.get("genres") and live["genres"] == row["genres"]:
+        from clients.steam_metadata import drop_steam_fill_provenance
+
+        drop_steam_fill_provenance(row, ["genres"])
+
+    url = str(row.get("store_url") or "")
+    if not url or _LEGACY_PRODUCT_URL_RE.match(url) or url.rstrip("/") == WISHLIST_URL.rstrip("/"):
+        if live.get("store_url"):
+            row["store_url"] = live["store_url"]
+    elif live.get("store_url") and "/pos-redirect/" in url and "/us/store/products/" in live["store_url"]:
+        row["store_url"] = live["store_url"]
+
+    if not row.get("release_date") and live.get("release_date"):
+        row["release_date"] = live["release_date"]
+    return project_nintendo_catalog(row)
+
+
 def _load_existing() -> dict[str, dict]:
     if not catalog_file(GAMES_NINTENDO_WISHLIST_JSON).exists():
         return {}
@@ -1288,6 +1394,9 @@ def main() -> int:
             lambda: _fetch_with_profile(dump=args.dump),
             "Nintendo wishlist capture",
         )
+    except IncompleteWishlistError as exc:
+        stats.error(str(exc))
+        return stats.finish("fetch_nintendo_wishlist", t0, exit_code=1)
     except Exception as exc:  # noqa: BLE001
         # CDP/transport failures (browser launch, websocket, command timeout) are
         # not auth problems — don't flip the Connections chip to "expired" for them.
@@ -1318,6 +1427,30 @@ def main() -> int:
         mark_invalid("nintendo_wishlist", error=msg)
         stats.error(msg)
         return stats.finish("fetch_nintendo_wishlist", t0, exit_code=EXIT_CODE_AUTH)
+
+    complete_graphql = any(_wishlist_page_complete(p) for p in api_payloads)
+    wishlist_error = False
+    for payload in api_payloads:
+        if not isinstance(payload, dict) or not payload.get("errors"):
+            continue
+        if _wishlist_graphql_ok(payload):
+            wishlist_error = True
+            continue
+        errors = payload.get("errors")
+        if isinstance(errors, list):
+            for error in errors:
+                if isinstance(error, dict):
+                    path = error.get("path") or []
+                    if isinstance(path, list) and "wishList" in path:
+                        wishlist_error = True
+    if not complete_graphql and (wishlist_error or _ssr_wishlist_incomplete(html)):
+        stats.error("Nintendo wish list was incomplete. Previous wishlist kept; retry the sync.")
+        return stats.finish("fetch_nintendo_wishlist", t0, exit_code=1)
+    if complete_graphql:
+        api_payloads = [
+            p for p in api_payloads
+            if not (_wishlist_graphql_ok(p) and p.get("errors"))
+        ]
 
     items = parse_wishlist_sources(html, api_payloads)
     print(
@@ -1403,7 +1536,8 @@ def main() -> int:
         row_id = f"nintendo-{item.product_id}"
         cached = existing.get(row_id)
         if args.only_new and cached and not args.refresh:
-            rows.append(overlay_wishlist_prices(cached, _build_row(item, None)))
+            live = _build_row(item, None)
+            rows.append(_migrate_cached_wishlist_row(overlay_wishlist_prices(cached, live), live))
             continue
         print(f"[{i}/{len(items)}] {item.title}", flush=True)
         hltb = None

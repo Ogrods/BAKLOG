@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 from auth import mark_invalid, resolve_env
 from clients.hltb_client import HltbClient
 from clients.steam_client import SteamClient
-from clients.steam_metadata import backfill_from_cached_details, enrichment_from_appdetails
+from clients.steam_metadata import apply_wishlist_app_details, backfill_from_cached_details, enrichment_from_appdetails
 from fetchers._base import (
     STEAM_CREDENTIALS_HINT,
     add_allow_empty_arg,
@@ -214,6 +214,7 @@ def main() -> int:
             try:
                 details = steam.get_app_details(appid, refresh=True)
                 data = (details or {}).get("data") if details else None
+                cached_row = apply_wishlist_app_details(cached_row, data, lambda: steam.cached_app_details(appid))
                 cached_row = overlay_wishlist_prices(
                     cached_row, _steam_wishlist_price_fields(data if isinstance(data, dict) else None)
                 )

@@ -60,8 +60,8 @@ export const PROPAGATION_SCENARIOS = [
   },
   {
     id: 'enrich-steam-tags',
-    title: 'Steam tags enrich (no wishlist bulk reload)',
-    trigger: 'reloadAfterFetcher(steamTags) — ENRICH_RELOAD_WISHLIST_KEYS excludes key',
+    title: 'Steam tags enrich (wishlist reload)',
+    trigger: 'reloadAfterFetcher(steamTags) — ENRICH_RELOAD_WISHLIST_KEYS includes key',
     activeView: 'library',
     expect: { fetcherReloads: { min: 1 }, merges: { min: 1 } },
     hooks: ['ENRICH_RELOAD_WISHLIST_KEYS', 'steamTags'],

@@ -61,6 +61,13 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ### Fixed
 
+- Clearing and restoring games during a library refresh keeps your changes, including for GOG, Amazon, and itch.io
+- Hiding or clearing a game now shows another owned copy from a different store, and bulk Clear includes missing duplicate copies
+- Undo only reverses the removals or restores from that action
+- Disconnecting the EA App stops its running refresh, and an earlier refresh cannot overwrite a newly connected EA account
+- Epic and GOG non-game items stay filtered, and restored copies remain visible after restarting
+- The header menu stays open when the window layout is rechecked
+- Trophy and achievement popups stay open while keyboard focus is inside them
 - Restoring an auto-hidden library row keeps it visible after the next library refresh. Store-only noise such as Epic Map Pack or PlayStation NFL hides that store's row only
 - Trophy and achievement popups now close when you move away from them, switch tabs, click elsewhere, or press Escape, and the Deep sync button is easier to reach
 - Escape closes the library More actions menu and the profile menu

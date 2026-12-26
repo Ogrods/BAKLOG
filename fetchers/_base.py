@@ -5,13 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 from collections.abc import Callable, Iterable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from clients.steam_metadata import FILL_IF_MISSING_FIELDS, STEAM_FILLED_FIELDS_FIELD
 from shared.json_util import dumps_games_json
+from shared.personal_lock import personal_file_lock
 from shared.profile_paths import personal_path, resolve_catalog_path
 from shared.safe_write import safe_write_text
 
@@ -30,10 +33,85 @@ def catalog_file(path: Path) -> Path:
     return resolve_catalog_path(path)
 
 
+def _final_dual_source_rows(
+    pending: dict[str, Any], rows: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], bool]:
+    dropped = load_dropped_ids(pending["path"])
+    if not dropped:
+        return rows, False
+    key_fn = pending["key_fn"]
+    fresh = {key_fn(r) for r in pending["fresh"]}
+    kept = [
+        r
+        for r in rows
+        if not isinstance(r, dict)
+        or key_fn(r) in fresh
+        or not _is_dropped(r, dropped, key_fn(r))
+    ]
+    return kept, len(kept) != len(rows)
+
+
+def _commit_pending_expiration(pending: dict[str, Any], rows: list[Any] | None) -> None:
+    _pending_local.value = None
+    key_fn = pending["key_fn"]
+    fresh = pending["fresh"]
+    if rows is not None:
+        written = {key_fn(r) for r in rows if isinstance(r, dict)}
+        fresh = [r for r in fresh if key_fn(r) in written]
+    dropped = load_dropped_ids(pending["path"])
+    if dropped and any(_is_dropped(r, dropped, key_fn(r)) for r in fresh):
+        _expire_returned_dropped_ids(fresh, key_fn=key_fn, path=pending["path"])
+
+
+def _parse_catalog(text: str) -> dict[str, Any] | None:
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(data, dict) and isinstance(data.get("games"), list):
+        return data
+    return None
+
+
+def _write_with_pending(disk: Path, text: str) -> None:
+    pending = _pending()
+    if pending is None:
+        safe_write_text(disk, text)
+        return
+    data = _parse_catalog(text)
+    if data is None:
+        safe_write_text(disk, text)
+        return
+    target = pending["path"]
+    # No personal file means there is nothing to expire; still create the lock
+    # only when the profile already has personal data.
+    guard = personal_file_lock(target) if target.exists() else nullcontext()
+    with guard:
+        rows = data["games"]
+        if pending["dual"]:
+            kept, changed = _final_dual_source_rows(pending, rows)
+            if changed:
+                rows = kept
+                data["games"] = kept
+                if "game_count" in data:
+                    if data.get("store") == "gog":
+                        from shared.library_noise import catalog_game_count
+
+                        data["game_count"] = catalog_game_count(kept)
+                    else:
+                        data["game_count"] = len(kept)
+                if pending.get("compact"):
+                    text = dumps_games_json(data)
+                else:
+                    text = json.dumps(data, indent=2, ensure_ascii=False)
+        safe_write_text(disk, text)
+        _commit_pending_expiration(pending, rows)
+
+
 def write_catalog_text(path: Path, text: str) -> Path:
     """Atomic write + rotated backup for a games_*.json / itad catalog file."""
     disk = resolve_catalog_path(path)
-    safe_write_text(disk, text)
+    _write_with_pending(disk, text)
     return disk
 
 
@@ -270,6 +348,21 @@ def _expire_returned_dropped_ids(
     """Remove dropped ids that a fresh store sync returned again; never raises."""
     target = path or personal_path()
     try:
+        if not target.exists():
+            return
+        with personal_file_lock(target):
+            _expire_returned_dropped_ids_locked(fresh_rows, key_fn=key_fn, target=target)
+    except OSError:
+        return
+
+
+def _expire_returned_dropped_ids_locked(
+    fresh_rows: list[dict[str, Any]],
+    *,
+    key_fn: RowKeyFn,
+    target: Path,
+) -> None:
+    try:
         doc = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return
@@ -332,6 +425,13 @@ def carry_forward_missing(
     return out
 
 
+_pending_local = threading.local()
+
+
+def _pending() -> dict[str, Any] | None:
+    return getattr(_pending_local, "value", None)
+
+
 def apply_carry_forward(
     games_out: list[dict[str, Any]],
     existing: dict[str, dict[str, Any]] | list[dict[str, Any]],
@@ -339,11 +439,40 @@ def apply_carry_forward(
     key_fn: RowKeyFn,
     no_carry: bool = False,
     now_iso: str | None = None,
+    current_rows: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Carry forward missing rows unless ``--rebuild`` / ``--no-carry``."""
+    """Carry forward missing rows unless ``--rebuild`` / ``--no-carry``.
+
+    ``current_rows`` is the actual upstream result of a dual-source fetcher.
+    Rows in ``games_out`` outside that result were retained from the other
+    source: they keep their missing state and never expire removal records.
+    Removal records expire only after the catalog is written successfully.
+    """
     dropped = load_dropped_ids()
-    if dropped and any(_is_dropped(r, dropped, key_fn(r)) for r in games_out):
-        _expire_returned_dropped_ids(games_out, key_fn=key_fn)
+    fresh_input = games_out
+    retained_keys: set[str] = set()
+    current_keys: set[str] = set()
+    if current_rows is not None:
+        current_keys = {key_fn(r) for r in current_rows}
+        fresh_input = []
+        combined: list[dict[str, Any]] = []
+        for r in games_out:
+            key = key_fn(r)
+            if key in current_keys:
+                fresh_input.append(r)
+                combined.append(r)
+            elif not _is_dropped(r, dropped, key):
+                retained_keys.add(key)
+                combined.append(r)
+        games_out = combined
+        fresh_input = [*fresh_input, *current_rows]
+
+    _pending_local.value = {
+        "path": personal_path(),
+        "key_fn": key_fn,
+        "fresh": [dict(r) for r in fresh_input],
+        "dual": current_rows is not None,
+    }
     if no_carry:
         return games_out
     existing_rows = list(existing.values()) if isinstance(existing, dict) else list(existing)
@@ -370,6 +499,10 @@ def apply_carry_forward(
         key_fn=key_fn,
         now_iso=now_iso,
     )
+    if retained_keys:
+        for i, original in enumerate(games_out):
+            if key_fn(original) in retained_keys:
+                carried[i] = dict(original)
     added = len(carried) - len(games_out)
     if added:
         print(
@@ -578,7 +711,10 @@ def write_games_json(
     }
     if dry_run:
         return False
-    safe_write_text(path, dumps_games_json(payload))
+    pending = _pending()
+    if pending is not None:
+        pending["compact"] = True
+    _write_with_pending(path, dumps_games_json(payload))
     return True
 
 
@@ -631,7 +767,7 @@ ENRICHMENT_FIELDS = (
 
 # Pricing legitimately drops to 0/empty (free game, sale ends) — allow overwrite.
 _ALLOW_EMPTY_OVERWRITE = frozenset(
-    {"price", "price_initial", "discount_percent", "currency"}
+    {"price", "price_initial", "discount_percent", "currency", "store_noise"}
 )
 
 

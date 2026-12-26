@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,7 +15,12 @@ from urllib.parse import quote
 from dotenv import load_dotenv
 
 from auth import mark_invalid, resolve_env
-from auth.manager import is_local_provider_disabled, mark_connected_if_enabled
+from auth.manager import (
+    connection_generation,
+    ea_connection_guard,
+    is_local_provider_disabled,
+    mark_connected_if_enabled,
+)
 from auth.secrets import get_provider_blob
 from clients.ea_client import (
     EA_PLAY_OWNERSHIP,
@@ -121,6 +127,20 @@ def _write_fetch_debug(debug: dict[str, Any]) -> None:
     path.write_text(json.dumps(safe, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+_run_generation: str | None = None
+
+
+def _generation_kwargs() -> dict[str, str]:
+    return {} if _run_generation is None else {"generation": _run_generation}
+
+
+def _connection_changed() -> bool:
+    if _run_generation is None:
+        return False
+    blob = get_provider_blob("ea")
+    return bool(blob.get("disabled")) or connection_generation(blob) != _run_generation
+
+
 def _resolve_juno_token(debug: dict[str, Any] | None = None) -> tuple[str, str, dict[str, Any]]:
     """Return ``(token, token_source, debug_info)``.
 
@@ -155,6 +175,7 @@ def _resolve_juno_token(debug: dict[str, Any] | None = None) -> tuple[str, str, 
             "ea",
             {"EA_BEARER_TOKEN": live_token, "enabled": "1"},
             extra={"EA_JUNO_SUB": live_account} if live_account else None,
+            **_generation_kwargs(),
         )
         return live_token, "ea_desktop_memory", debug
     except EaDesktopNotRunningError as exc:
@@ -338,6 +359,18 @@ def _build_row(
 
 
 def main() -> int:
+    global _run_generation
+    launched = os.environ.get("BAKLOG_EA_CONNECTION_GENERATION")
+    _run_generation = (
+        launched if launched is not None else connection_generation(get_provider_blob("ea"))
+    )
+    try:
+        return _main()
+    finally:
+        _run_generation = None
+
+
+def _main() -> int:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Fetch EA App library via EA Desktop Juno GraphQL")
     add_allow_empty_arg(parser)
@@ -363,6 +396,10 @@ def main() -> int:
         )
         return stats.finish("fetch_ea", t0, exit_code=1)
 
+    def _changed_exit() -> int:
+        stats.error("EA App connection changed during this refresh. Refresh the EA App library again.")
+        return stats.finish("fetch_ea", t0, exit_code=1)
+
     _dbg: dict[str, Any] = {}
     try:
         token, token_source, _dbg = run_with_heartbeat(
@@ -375,9 +412,11 @@ def main() -> int:
         stats.error(str(exc))
         return stats.finish("fetch_ea", t0, exit_code=1)
     except EaAuthError as exc:
+        if _connection_changed():
+            return _changed_exit()
         if args.dump_debug and _dbg:
             _write_fetch_debug(_dbg)
-        mark_invalid("ea", error=str(exc))
+        mark_invalid("ea", error=str(exc), **_generation_kwargs())
         stats.error(str(exc))
         return stats.finish("fetch_ea", t0, exit_code=EXIT_CODE_AUTH)
 
@@ -391,12 +430,14 @@ def main() -> int:
             _dbg["raw_item_count"] = len(raw_items)
             _write_fetch_debug(_dbg)
     except EaAuthError as exc:
+        if _connection_changed():
+            return _changed_exit()
         if args.dump_debug:
             _dbg["graphql_error"] = str(exc)
             _write_fetch_debug(_dbg)
         msg_low = str(exc).lower()
         if "unauthorized" in msg_low or "expired" in msg_low or "not authenticated" in msg_low:
-            mark_invalid("ea", error=str(exc))
+            mark_invalid("ea", error=str(exc), **_generation_kwargs())
             stats.error(str(exc))
             return stats.finish("fetch_ea", t0, exit_code=EXIT_CODE_AUTH)
         if token_source == "ea_desktop_memory":
@@ -410,6 +451,9 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001
         stats.error(f"EA GraphQL transport error: {exc}")
         return stats.finish("fetch_ea", t0, exit_code=1)
+
+    if _connection_changed():
+        return _changed_exit()
 
     items = [i for i in raw_items if _should_include(i)]
     deduped = _dedupe_items(items)
@@ -518,19 +562,24 @@ def main() -> int:
         "game_count": len(games_out),
         "games": sorted(games_out, key=lambda g: g["name"].lower()),
     }
-    refused = write_catalog_guarded(
-        GAMES_EA_JSON,
-        json.dumps(payload, indent=2, ensure_ascii=False),
-        count=games_out,
-        label="EA library",
-        allow_empty=args.allow_empty,
-        allow_drift=True,  # fresh-count drift already checked above
-    )
-    if refused:
-        return stats.finish("fetch_ea", t0, exit_code=refused)
+    with ea_connection_guard(_run_generation or "") as current:
+        if not current:
+            return _changed_exit()
+        refused = write_catalog_guarded(
+            GAMES_EA_JSON,
+            json.dumps(payload, indent=2, ensure_ascii=False),
+            count=games_out,
+            label="EA library",
+            allow_empty=args.allow_empty,
+            allow_drift=True,  # fresh-count drift already checked above
+        )
+        if refused:
+            return stats.finish("fetch_ea", t0, exit_code=refused)
 
-    # Do not restore credentials if the user disconnected while this run was in flight.
-    mark_connected_if_enabled("ea", {"EA_BEARER_TOKEN": token, "enabled": "1"})
+        # Do not restore credentials if the user disconnected while this run was in flight.
+        mark_connected_if_enabled(
+            "ea", {"EA_BEARER_TOKEN": token, "enabled": "1"}, **_generation_kwargs()
+        )
     print(f"\nWrote {len(games_out)} games to {GAMES_EA_JSON}.", flush=True)
     stats.ok = len(games_out)
     return stats.finish("fetch_ea", t0, exit_code=0, extra=f"{len(games_out)} games")

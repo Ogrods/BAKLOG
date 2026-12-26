@@ -44,16 +44,22 @@ function cancelHide() {
   hideTimer = null;
 }
 
+function popoverHasFocus() {
+  return !!(popEl && popEl.contains(document.activeElement));
+}
+
 /** Interactive popovers get a short grace delay; passive ones close at once. */
 function scheduleHide() {
   if (!isOpen()) return;
   cancelHide();
+  if (popoverHasFocus()) return;
   if (!popEl.classList.contains("trophy-pop--interactive")) {
     hidePop();
     return;
   }
   hideTimer = setTimeout(() => {
     hideTimer = null;
+    if (popoverHasFocus()) return;
     hidePop();
   }, HIDE_DELAY_MS);
 }
@@ -206,7 +212,12 @@ function showFor(pill) {
 }
 
 function onScrollOrResize() {
-  if (isOpen()) hidePop();
+  if (!isOpen()) return;
+  if (popoverHasFocus()) {
+    positionPop(anchorEl);
+    return;
+  }
+  hidePop();
 }
 
 function onEscape(e) {
@@ -252,7 +263,7 @@ export function initTrophyPopover() {
       return;
     }
     const pill = t.closest?.("[data-trophy-pop]");
-    if (pill) showFor(pill);
+    if (pill && !(isOpen() && pill !== anchorEl && popoverHasFocus())) showFor(pill);
   });
 
   // The pill and the popover form one hover area: only leaving both closes it.

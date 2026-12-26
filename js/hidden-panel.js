@@ -202,7 +202,7 @@ function restoreKey(key) {
   const entries = listUserHiddenEntries({ noiseOnly: _noiseOnlyFilter });
   const entry = entries.find(e => e.key === key);
   if (!entry) return;
-  pushPersonalUndo({
+  const sealUndo = pushPersonalUndo({
     label: `Restored ${entryName(entry)}`,
     keys: expandRestoreUndoKeys([entry]),
     afterUndo: () => {
@@ -210,7 +210,11 @@ function restoreKey(key) {
       afterHiddenChange();
     },
   });
-  unhideEntry(entry, { silent: true });
+  try {
+    unhideEntry(entry, { silent: true });
+  } finally {
+    sealUndo?.();
+  }
   flushSavePersonal();
   render();
   afterHiddenChange();
@@ -221,7 +225,7 @@ function restoreAll() {
   if (!entries.length) return;
   const scope = _noiseOnlyFilter ? 'auto-filtered non-games' : 'hidden games';
   if (!confirm(`Restore all ${entries.length} ${scope}?`)) return;
-  pushPersonalUndo({
+  const sealUndo = pushPersonalUndo({
     label: `Restored ${entries.length} hidden game${entries.length === 1 ? '' : 's'}`,
     keys: expandRestoreUndoKeys(entries),
     afterUndo: () => {
@@ -229,7 +233,11 @@ function restoreAll() {
       afterHiddenChange();
     },
   });
-  for (const entry of entries) unhideEntry(entry, { silent: true });
+  try {
+    for (const entry of entries) unhideEntry(entry, { silent: true });
+  } finally {
+    sealUndo?.();
+  }
   flushSavePersonal();
   close();
   afterHiddenChange();

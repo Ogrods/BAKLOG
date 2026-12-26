@@ -509,6 +509,7 @@ def main() -> int:
         if drift_exit is not None:
             return stats.finish("fetch_amazon", t0, exit_code=drift_exit)
 
+    carried_rows, _ = filter_user_dropped_rows(carried_rows, key_fn=_match_key)
     games_out = merge_amazon_sources(current_rows, carried_rows, source)
 
     games_out = apply_carry_forward(
@@ -516,6 +517,7 @@ def main() -> int:
         existing,
         key_fn=_match_key,
         no_carry=args.no_carry,
+        current_rows=current_rows,
     )
 
     payload = {

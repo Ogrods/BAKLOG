@@ -261,6 +261,8 @@ def is_library_noise_row(row: dict[str, Any], store: str | None = None) -> bool:
     if is_catalog_noise_row(row):
         return True
     store_key = str(store or row.get("store") or "").lower()
+    if store_key in ("epic", "gog") and row.get("store_noise") is True:
+        return True
     if store_key == "nintendo":
         return is_nintendo_noise_row(row)
     name = str(row.get("name") or "")

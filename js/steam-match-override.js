@@ -4,7 +4,8 @@
 
 import { escapeHtml } from './dom-util.js';
 import { findGameByKey } from './game-core.js';
-import { getPersonal, setPersonal } from './personal-storage.js';
+import { flushSavePersonal, getPersonal, setPersonal } from './personal-storage.js';
+import { personalStore } from './personal-store.js';
 import { parseSteamMatchInput, steamMatchOverridable } from './score.js';
 import { renderTable } from './table-ui.js';
 
@@ -42,6 +43,8 @@ export function handleSteamMatchClick(e) {
     return true;
   }
   setPersonal(g, 'steam_match_override', parsed.value);
+  flushSavePersonal();
+  void personalStore.flush();
   renderTable();
   notify('Steam match saved. The score updates the next time Steam reviews are refreshed.');
   return true;

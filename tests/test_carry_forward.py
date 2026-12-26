@@ -77,6 +77,9 @@ def test_dropped_id_does_not_block_a_row_the_store_returns_again(_no_real_person
     assert len(out) == 1
     assert STALE_FIELD not in out[0]
     # Returning fresh ends the prior drop decision so a later omission flags instead of deleting.
+    _base.write_games_json(
+        _no_real_personal.parent / "games_gog.json", store="gog", games=out
+    )
     assert load_dropped_ids(_no_real_personal) == {"psn": {"99"}}
     later = apply_carry_forward([], out, key_fn=row_key_by_id)
     assert len(later) == 1

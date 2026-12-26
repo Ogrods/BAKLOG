@@ -12,12 +12,9 @@ import {
   showReconnectBanner,
   clearReconnectBanner,
 } from '../../connections.js';
-import {
-  LS_FETCHER_SUPPRESSED_RUNS,
-  LS_FETCHER_LAST_SEQ,
-  profileScopedStorageKey,
-} from '../../profiles.js';
+import { LS_FETCHER_SUPPRESSED_RUNS, LS_FETCHER_LAST_SEQ, profileScopedStorageKey } from '../../profiles.js';
 import { createLogPanelHelpers } from './log-panel.js';
+import { flushPersonalBeforeFetch } from './flush-personal.js';
 import { authCooldownLabel, clearAuthCooldown } from '../../fetcher-cooldown.js';
 import {
   maybeAutoRefreshItad, maybeAutoRefreshClaims, maybeAutoFetchStale24h,
@@ -1129,6 +1126,7 @@ export const fetcherRunner = (() => {
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
       if (cancelInFlight) return false;
+      if (!(await flushPersonalBeforeFetch(logEvent)) || cancelInFlight) return false;
       try {
         res = await fetchWithTimeoutAndProbe(url, { method: 'POST' });
       } catch (err) {

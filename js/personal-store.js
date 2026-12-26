@@ -2,6 +2,31 @@ import { baklogFetch, BAKLOG_LOCAL_HEADER, BAKLOG_LOCAL_HEADER_VALUE } from './a
 import { getAccessToken, isAccountAuthMode, isLocalProfilesEnabled } from './auth-gate.js';
 import { state, STORAGE_KEY, MANUAL_KEY } from './state.js';
 import { activeProfileId, libraryFirstSeenStorageKey, prefsStorageKey, profileScopedStorageKey } from './profiles.js';
+import {
+  DROPPED_KEY, droppedMap, mergeDroppedChanges, sameDropped,
+  mergeStartupVisibility, visibilitySnapshot,
+} from './personal-visibility-merge.js';
+
+const VISIBILITY_BASE_KEY = 'baklog-personal-visibility-base';
+
+function loadVisibilityBase() {
+  try {
+    const raw = localStorage.getItem(profileScopedStorageKey(VISIBILITY_BASE_KEY));
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveVisibilityBase(doc) {
+  if (!doc || typeof doc !== 'object') return;
+  try {
+    localStorage.setItem(
+      profileScopedStorageKey(VISIBILITY_BASE_KEY),
+      JSON.stringify(visibilitySnapshot(doc.personal || {})),
+    );
+  } catch { /* quota / private mode */ }
+}
 
 function personalStorageKey() {
   return profileScopedStorageKey(STORAGE_KEY);
@@ -13,10 +38,12 @@ function manualStorageKey() {
 
 let getManualGamesFn = () => [];
 let setManualGamesFn = () => {};
+let flushLocalSaveFn = () => {};
 
-export function configurePersonalStore({ getManualGames, setManualGames }) {
+export function configurePersonalStore({ getManualGames, setManualGames, flushLocalSave }) {
   getManualGamesFn = getManualGames;
   setManualGamesFn = setManualGames;
+  if (flushLocalSave) flushLocalSaveFn = flushLocalSave;
 }
 
 export const personalStore = (() => {
@@ -28,7 +55,16 @@ export const personalStore = (() => {
   let initComplete = false;
   let pendingMigration = null;
   let profileSwitchSaveBlock = false;
+  let baseDropped = null;
+  let lastSaveFailed = false;
   const PUSH_DEBOUNCE_MS = 600;
+
+  function rememberServerDoc(doc) {
+    serverDoc = doc;
+    if (doc && typeof doc === 'object') {
+      baseDropped = droppedMap(doc.personal?.[DROPPED_KEY]);
+    }
+  }
 
   function isProfileSwitchSaveBlocked() {
     return profileSwitchSaveBlock;
@@ -75,7 +111,7 @@ export const personalStore = (() => {
     try {
       const res = await baklogFetch('/api/personal', { method: 'GET' });
       if (!res.ok) { apiAvailable = false; return false; }
-      serverDoc = await res.json();
+      rememberServerDoc(await res.json());
       apiAvailable = true;
       return true;
     } catch {
@@ -275,6 +311,12 @@ export const personalStore = (() => {
       let personal = serverDoc.personal || {};
       if (localHas) {
         personal = _mergePersonalPreferMeaningful(personal, localSnapBeforeProbe.personal);
+        personal = mergeStartupVisibility(
+          personal,
+          serverDoc.personal || {},
+          localSnapBeforeProbe.personal,
+          loadVisibilityBase(),
+        );
       }
       if (legacyPersonal) {
         personal = _mergePersonalPreferMeaningful(personal, legacyPersonal);
@@ -284,9 +326,13 @@ export const personalStore = (() => {
       const mergedDismissCount = _dismissalEntryCount(personal);
       const merged = _nonBacklogCount(personal) > _nonBacklogCount(serverPersonal);
       const dismissGrew = mergedDismissCount > serverDismissCount;
+      const visibilityChanged =
+        JSON.stringify(visibilitySnapshot(personal)) !==
+        JSON.stringify(visibilitySnapshot(serverPersonal));
+      saveVisibilityBase(serverDoc);
       applyServerDoc({ ...serverDoc, personal });
       initComplete = true;
-      if (merged || dismissGrew) {
+      if (merged || dismissGrew || visibilityChanged) {
         dirty = true;
         clearTimeout(pushTimer);
         pushTimer = setTimeout(flush, PUSH_DEBOUNCE_MS);
@@ -299,6 +345,7 @@ export const personalStore = (() => {
       return { migrated: false, pendingMigration };
     }
 
+    saveVisibilityBase(serverDoc || { personal: {} });
     applyServerDoc(serverDoc || { personal: {}, prefs: {}, manual: [] });
     initComplete = true;
     return { migrated: true, pendingMigration: null };
@@ -332,7 +379,28 @@ export const personalStore = (() => {
     pushTimer = setTimeout(flush, PUSH_DEBOUNCE_MS);
   }
 
-  async function putPayload(payload) {
+  function withBase(payload) {
+    return baseDropped ? { ...payload, base_dropped_ids: baseDropped } : payload;
+  }
+
+  function applyMergedResponse(payload, doc) {
+    if (!payload.base_dropped_ids || !doc?.personal || profileSwitchSaveBlock) return;
+    if (payload.profile && payload.profile !== activeProfileId()) return;
+    const sent = payload.personal?.[DROPPED_KEY];
+    const saved = doc.personal[DROPPED_KEY];
+    if (sameDropped(sent, saved)) return;
+    // The server merged changes made by a fetcher. Carry those into this tab
+    // while keeping any edits the user made while the request was in flight.
+    const current = state.personal?.[DROPPED_KEY];
+    state.personal[DROPPED_KEY] = mergeDroppedChanges(sent, saved, current);
+    window._dataVersion = (window._dataVersion || 0) + 1;
+    try {
+      localStorage.setItem(personalStorageKey(), JSON.stringify(state.personal));
+    } catch { /* quota / private mode */ }
+  }
+
+  async function putPayload(original) {
+    const payload = withBase(original);
     inFlight = (async () => {
       try {
         const res = await baklogFetch('/api/personal', {
@@ -353,7 +421,11 @@ export const personalStore = (() => {
           }
           return false;
         }
-        serverDoc = await res.json();
+        rememberServerDoc(await res.json());
+        if (!payload.profile || payload.profile === activeProfileId()) {
+          saveVisibilityBase(serverDoc);
+        }
+        applyMergedResponse(payload, serverDoc);
         return true;
       } catch (err) {
         console.warn('[personalStore] PUT errored', err);
@@ -368,16 +440,33 @@ export const personalStore = (() => {
   async function flush() {
     if (apiAvailable !== true) return;
     if (!initComplete) return;
-    if (inFlight) {
+    while (inFlight) {
       try { await inFlight; } catch (_) {}
     }
     if (!dirty) return;
     dirty = false;
+    clearTimeout(pushTimer);
     pushTimer = null;
     const snap = snapshotLocal();
     if (!isMeaningful(snap)) return;
     const ok = await putPayload(snap);
+    lastSaveFailed = !ok;
     if (!ok) dirty = true;
+  }
+
+  /** Persist every pending personal edit before a fetcher reads personal.json. */
+  async function flushBeforeFetch() {
+    if (profileSwitchSaveBlock) return true;
+    flushLocalSaveFn();
+    if (apiAvailable !== true || !initComplete) return true;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await flush();
+      flushLocalSaveFn();
+      if (profileSwitchSaveBlock) return false;
+      if (!dirty && !inFlight) return true;
+      if (lastSaveFailed) return false;
+    }
+    return !dirty && !inFlight;
   }
 
   function flushSync() {
@@ -390,7 +479,7 @@ export const personalStore = (() => {
     dirty = false;
     const snap = snapshotLocal();
     if (!isMeaningful(snap)) return;
-    const body = JSON.stringify(snap);
+    const body = JSON.stringify(withBase(snap));
     try {
       const headers = {
         'Content-Type': 'application/json',
@@ -434,6 +523,7 @@ export const personalStore = (() => {
     init,
     notify,
     flush,
+    flushBeforeFetch,
     flushSync,
     prepareForProfileSwitch,
     abortProfileSwitchSaveBlock,

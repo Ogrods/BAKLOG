@@ -183,6 +183,12 @@ def test_wishlist_only_new_overlays_steam_prices_with_refresh(
         },
     }
     steam.get_review_summary.side_effect = lambda appid, **_: _summary(80.0)
+    batch = MagicMock(
+        return_value={
+            20: steam.get_app_details.return_value["data"],
+        }
+    )
+    monkeypatch.setattr(fetch_wishlist, "fetch_steam_prices", batch)
 
     monkeypatch.setattr(fetch_wishlist, "resolve_env", lambda key, **_: "x")
     monkeypatch.setattr(fetch_wishlist, "fetch_wishlist_items", lambda *_a: [{"appid": 20}])
@@ -197,7 +203,8 @@ def test_wishlist_only_new_overlays_steam_prices_with_refresh(
                 fetch_wishlist.sys, "argv", ["fetch_wishlist.py", "--skip-hltb", "--only-new", "--allow-empty"]
             ):
                 assert fetch_wishlist.main() == 0
-    steam.get_app_details.assert_called_with(20, refresh=True)
+    batch.assert_called_once_with(steam, [20])
+    steam.get_app_details.assert_not_called()
     out = json.loads(catalog.read_text(encoding="utf-8"))["games"][0]
     assert out["price"] == "$9.99"
     assert out["discount_percent"] == 50

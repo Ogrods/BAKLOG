@@ -652,6 +652,10 @@ def _maybe_serve_empty_library_json(handler: SimpleHTTPRequestHandler, path: str
         return False
     filename = path.lstrip("/")
     if catalog_path(filename).is_file():
+        if filename.startswith("games_wishlist"):
+            from shared.wishlist_fx import repair_converted_wishlist_file
+
+            repair_converted_wishlist_file(filename)
         return False
     _send_json(handler, HTTPStatus.OK, {"game_count": 0, "games": []})
     return True

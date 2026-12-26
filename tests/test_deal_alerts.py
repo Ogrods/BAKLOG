@@ -35,6 +35,9 @@ def files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Path]:
             "wishlistNintendo": paths["nintendo"],
         },
     )
+    monkeypatch.setattr(
+        da, "catalog_path", lambda filename, profile_id=None: tmp_path / filename
+    )
     monkeypatch.setattr(da, "alerts_enabled", lambda profile_id=None: True)
     # take_pending()/ack() read the wall clock; pin it so NOW-dated events never age past the TTL.
     monkeypatch.setattr(da, "_now", lambda: NOW)

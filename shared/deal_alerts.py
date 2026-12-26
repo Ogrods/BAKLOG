@@ -29,7 +29,7 @@ from shared.free_claims_sources import claim_match_keys
 from shared.fx import parse_price_amount
 from shared.profile_paths import catalog_path, free_claims_path, itad_path, profile_cache_dir
 from shared.safe_write import atomic_write_text
-from shared.wishlist_keys import wishlist_lookup_key
+from shared.wishlist_keys import steam_appid_for, wishlist_lookup_key
 
 STATE_VERSION = 1
 MAX_PENDING = 25
@@ -101,6 +101,10 @@ def _normalize(raw: Any) -> State:
     ):
         if isinstance(raw.get(key), kind):
             state[key] = raw[key]
+    if isinstance(raw.get("recent_price_alerts"), list):
+        state["recent_price_alerts"] = [
+            e for e in raw["recent_price_alerts"] if isinstance(e, dict)
+        ]
     if isinstance(raw.get("seeded_at"), str):
         state["seeded_at"] = raw["seeded_at"]
     state["pending"] = [e for e in state["pending"] if isinstance(e, dict) and e.get("id")]
@@ -206,7 +210,9 @@ def _native_amount_and_currency(row: dict) -> tuple[float | None, str | None]:
     if isinstance(native_price, str) and native_price.strip().lower() == "free":
         amount = 0.0
     else:
-        amount = parse_price_amount(native_price)
+        amount = parse_price_amount(
+            native_price, currency=str(native_ccy).strip().upper() if native_ccy else None
+        )
     currency = str(native_ccy).strip().upper() if native_ccy else None
     return amount, currency
 
@@ -337,6 +343,191 @@ def trim(state: State, now: datetime | None = None) -> None:
         state["emitted"] = dict(newest)
 
 
+_WISHLIST_PREFIXES = (
+    ("gog-", "wishlistGog"),
+    ("epic-", "wishlistEpic"),
+    ("psn-", "wishlistPsn"),
+    ("ubisoft-", "wishlistUbisoft"),
+    ("xbox-", "wishlistXbox"),
+    ("nintendo-", "wishlistNintendo"),
+    ("humble-", "wishlistHumble"),
+)
+
+
+def _event_lookup(event: Event) -> str:
+    key = str(event.get("key") or "")
+    return key[len("native:"):] if key.startswith("native:") else key
+
+
+class _AlertContext:
+    """Current profile catalogs, read once per scan or delivery."""
+
+    def __init__(self, profile_id: str | None):
+        self.profile_id = profile_id
+        self.catalogs: dict[str, dict[str, dict] | None] = {}
+        self.rows: dict[str, tuple[str, dict]] = {}
+        for fetcher, filename in WISHLIST_JSON_BY_KEY.items():
+            doc = _read_json(catalog_path(filename, profile_id=profile_id))
+            games = doc.get("games") if isinstance(doc, dict) else None
+            if not isinstance(games, list):
+                self.catalogs[fetcher] = None
+                continue
+            index: dict[str, dict] = {}
+            for row in games:
+                if isinstance(row, dict):
+                    key = wishlist_lookup_key(fetcher, row)
+                    if key:
+                        index[key] = row
+                        self.rows[key] = (fetcher, row)
+            self.catalogs[fetcher] = index
+        doc = _read_json(itad_path(profile_id=profile_id))
+        by_key = doc.get("by_key") if isinstance(doc, dict) else None
+        self.itad = by_key if isinstance(by_key, dict) else None
+
+    def identity(self, event: Event) -> tuple[str, int | None, str]:
+        key = _event_lookup(event)
+        found = self.rows.get(key)
+        appid = steam_appid_for(found[0], found[1]) if found else None
+        if appid is None and key.startswith("wishlist:"):
+            suffix = key[len("wishlist:"):]
+            if suffix.isdigit():
+                appid = int(suffix)
+        title = str(event.get("title") or "").strip()
+        normalized = " ".join(title.casefold().replace("™", "").replace("®", "").split())
+        return key, appid, normalized
+
+    def same_game(self, a: Event, b: Event) -> bool:
+        ka, aa, ta = self.identity(a)
+        kb, ab, tb = self.identity(b)
+        if ka and ka == kb:
+            return True
+        if aa is not None and ab is not None:
+            return aa == ab
+        return bool(ta and ta == tb)
+
+    def current(self, event: Event) -> bool:
+        if event.get("kind") != "price_drop":
+            return True
+        key = _event_lookup(event)
+        if not key.startswith("wishlist:"):
+            return True
+        suffix = key[len("wishlist:"):]
+        fetcher = "wishlistSteam"
+        for prefix, candidate in _WISHLIST_PREFIXES:
+            if suffix.startswith(prefix):
+                fetcher = candidate
+                break
+        catalog = self.catalogs.get(fetcher)
+        row = catalog.get(key) if catalog is not None else None
+        if catalog is not None and row is None:
+            return False
+        if row is not None and row.get("stale"):
+            return False
+
+        event_price = _to_price(event.get("price"))
+        event_currency = str(event.get("currency") or "").strip().upper()
+        if str(event.get("key") or "").startswith("native:"):
+            if row is None:
+                return True
+            price, currency = _native_amount_and_currency(row)
+            if price is None:
+                return True
+        else:
+            if self.itad is None:
+                return True
+            deal = self.itad.get(key)
+            if not isinstance(deal, dict):
+                return False
+            price = _to_price(deal.get("price"))
+            currency = deal.get("currency")
+            if price is None:
+                return False
+        current_currency = str(currency or "").strip().upper()
+        if event_currency and current_currency and event_currency != current_currency:
+            return False
+        if event_price is not None and price > event_price + DROP_EPSILON:
+            return False
+        return True
+
+
+def _is_further_drop(event: Event, previous: Event, profile_id: str | None) -> bool:
+    price = _to_price(event.get("price"))
+    old = _to_price(previous.get("price"))
+    if price is None or old is None:
+        return False
+    cur = str(event.get("currency") or "").strip().upper()
+    old_cur = str(previous.get("currency") or "").strip().upper()
+    if cur and old_cur and cur != old_cur:
+        from shared.fx import convert, load_fx_rates
+
+        rates = load_fx_rates(profile_id=profile_id)
+        if not rates:
+            return False
+        converted = convert(price, cur, old_cur, rates)
+        if converted is None:
+            return False
+        price = converted
+    return price < old - DROP_EPSILON
+
+
+def _dedupe_price_alerts(
+    state: State, new_events: list[Event], ctx: _AlertContext, now: datetime
+) -> int:
+    """Suppress repeated alerts for one game reported by ITAD and native stores."""
+    recent: list[Event] = []
+    for event in state.get("recent_price_alerts", []):
+        created = _parse_iso(event.get("created_at"))
+        if created is not None and now - created <= PRICE_EVENT_TTL:
+            recent.append(event)
+
+    new_ids = {e["id"] for e in new_events}
+    # Include alerts queued before this version, which have no recent-alert record.
+    known = {e.get("id") for e in recent}
+    for event in state["pending"]:
+        if (
+            event.get("kind") == "price_drop"
+            and event.get("id") not in known
+            and event.get("id") not in new_ids
+        ):
+            recent.append(dict(event))
+            known.add(event.get("id"))
+
+    suppressed: set[str] = set()
+    for event in new_events:
+        duplicate = None
+        for previous in reversed(recent):
+            if previous.get("key") == event.get("key") or not ctx.same_game(event, previous):
+                continue
+            # A previous alert that is still pending but no longer valid should
+            # not hide a new, valid deal from another source.
+            pending = any(p.get("id") == previous.get("id") for p in state["pending"])
+            if pending and not ctx.current(previous):
+                continue
+            duplicate = previous
+            break
+        if duplicate is not None and not _is_further_drop(event, duplicate, ctx.profile_id):
+            suppressed.add(event["id"])
+            continue
+        if duplicate is not None:
+            # Replace an undelivered alert with the better price.
+            state["pending"] = [
+                p
+                for p in state["pending"]
+                if not (
+                    p.get("kind") == "price_drop"
+                    and p.get("id") != event["id"]
+                    and ctx.same_game(event, p)
+                )
+            ]
+        recent.append(dict(event))
+
+    if suppressed:
+        state["pending"] = [e for e in state["pending"] if e.get("id") not in suppressed]
+    if recent or "recent_price_alerts" in state:
+        state["recent_price_alerts"] = recent[-MAX_EMITTED:]
+    return len(new_events) - len(suppressed)
+
+
 def _default_pro() -> bool:
     try:
         from shared.entitlement import is_pro_background
@@ -385,14 +576,15 @@ def scan(
             before = json.dumps(state, sort_keys=True)
             seeded: dict = state["seeded"]
             queued = 0
+            price_events: list[Event] = []
             if itad_doc is not None:
-                queued += len(scan_prices(state, itad_doc, emit=emit and "prices" in seeded, now=now))
+                price_events += scan_prices(state, itad_doc, emit=emit and "prices" in seeded, now=now)
                 seeded.setdefault("prices", _iso(now))
             if claims_doc is not None:
                 queued += len(scan_claims(state, claims_doc, pro=is_pro, emit=emit and "claims" in seeded, now=now))
                 seeded.setdefault("claims", _iso(now))
             if any(doc is not None for doc in native_docs.values()):
-                queued += len(
+                price_events += (
                     scan_native_console_prices(
                         state,
                         native_docs,
@@ -401,6 +593,10 @@ def scan(
                     )
                 )
                 seeded.setdefault("native_console", _iso(now))
+            if price_events:
+                queued += _dedupe_price_alerts(
+                    state, price_events, _AlertContext(profile_id), now
+                )
             if seeded and not state["seeded_at"]:
                 state["seeded_at"] = _iso(now)
             trim(state, now)
@@ -419,6 +615,29 @@ def take_pending(limit: int | None = None, profile_id: str | None = None) -> lis
             state = load_state(profile_id)
         now = _now()
         live = [e for e in state["pending"] if _event_live(e, now)]
+        if any(e.get("kind") == "price_drop" for e in live):
+            ctx = _AlertContext(profile_id)
+            current: list[Event] = []
+            for event in live:
+                if not ctx.current(event):
+                    continue
+                if event.get("kind") == "price_drop":
+                    duplicate_at = next(
+                        (
+                            i
+                            for i, other in enumerate(current)
+                            if other.get("kind") == "price_drop"
+                            and other.get("key") != event.get("key")
+                            and ctx.same_game(event, other)
+                        ),
+                        None,
+                    )
+                    if duplicate_at is not None:
+                        if _is_further_drop(event, current[duplicate_at], profile_id):
+                            current[duplicate_at] = event
+                        continue
+                current.append(event)
+            live = current
         return live if limit is None else live[: max(0, limit)]
     except Exception as exc:
         _log(f"take_pending failed: {exc}")

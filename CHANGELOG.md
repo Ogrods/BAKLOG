@@ -63,6 +63,8 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 - Humble library sync gets past the first page again
 - Incomplete Humble library syncs keep existing games without marking them as missing from the last sync
+- HLTB lookups work again after HowLongToBeat started blocking browser-like clients
+- HLTB lookups retry later when HowLongToBeat is unavailable, instead of saving those games as having no match
 - Free games are treated as zero-price games when sorting and filtering by price
 - Combined wishlist rows show sales from other stores and choose the lowest-priced active sale; historical-low badges appear only when the displayed price qualifies
 - Wishlist prices use the configured display currency without ITAD, and show the store's original currency when conversion is unavailable
@@ -94,6 +96,13 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Dashboard wishlist deal cards show after store prices load when ITAD is disconnected
 - Disconnecting ITAD drops cached ITAD deal prices from wishlist cards
 - Grouped store prices such as yen amounts compare correctly against ITAD
+- Pro scheduled refresh skips disconnected stores and waits longer after failed or empty refreshes
+- Currency conversion and deal alerts read grouped prices and decimal commas, and previously converted wishlist prices are corrected
+- Steam wishlist price refreshes fetch many games per request, so large wishlists finish sooner
+- Xbox and PlayStation wishlists show games that became free as 100% off
+- Full wishlist refreshes keep the previous price when an individual price request fails
+- ITAD removes ended deals and saved prices in a different currency
+- Deal alerts notify once per game across ITAD and store prices, and skip ended sales or games removed from the wishlist
 
 ## [0.9.36] - 2026-12-01
 

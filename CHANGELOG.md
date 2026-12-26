@@ -65,7 +65,7 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Steam review enrichment stops without changing matches when personal data cannot be read
 - GOG wishlist covers use the saved Steam match, and the wishlist reloads after Steam review and co-op enrichment
 - Cloud restore applies cleared Steam metadata; the cloud viewer shows release dates on the correct day and scores and sorts games like the desktop app
-- Steam details refresh gradually, and Steam wishlist syncs apply new release dates and Early Access changes immediately
+- Steam details refresh gradually, updating release dates and Early Access changes; unreleased games are checked daily
 - Nintendo wishlist sync keeps the previous wishlist when a page fails, and incremental syncs repair old Nintendo genres and store links
 - Store syncs and enrichment running at the same time keep each other's changes
 - Free games are treated as zero-price games when sorting and filtering by price
@@ -99,6 +99,13 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 - Dashboard wishlist deal cards show after store prices load when ITAD is disconnected
 - Disconnecting ITAD drops cached ITAD deal prices from wishlist cards
 - Grouped store prices such as yen amounts compare correctly against ITAD
+- Pro scheduled refresh skips disconnected stores and waits longer after failed or empty refreshes
+- Currency conversion and deal alerts read grouped prices and decimal commas, and previously converted wishlist prices are corrected
+- Steam wishlist price refreshes fetch many games per request, so large wishlists finish sooner
+- Xbox and PlayStation wishlists show games that became free as 100% off
+- Full wishlist refreshes keep the previous price when an individual price request fails
+- ITAD removes ended deals and saved prices in a different currency
+- Deal alerts notify once per game across ITAD and store prices, and skip ended sales or games removed from the wishlist
 
 ## [0.9.36] - 2026-12-01
 

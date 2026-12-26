@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import threading
 from typing import Any
 
 from fetchers.registry import WISHLIST_JSON_BY_KEY
@@ -81,7 +83,7 @@ def apply_fx_to_game(
         game.get("price_initial_native") if was_converted else game.get("price_initial")
     )
 
-    amount = parse_price_amount(native_price)
+    amount = parse_price_amount(native_price, currency=native_ccy)
     if amount is None:
         return False
 
@@ -104,6 +106,7 @@ def apply_fx_to_game(
             "price_amount",
             "price_amount_initial",
             "fx_converted",
+            "fx_price_parser",
         ):
             game.pop(key, None)
         return _snapshot(game) != before
@@ -125,8 +128,9 @@ def apply_fx_to_game(
     game["price"] = format_price(converted, target_ccy)
     game["currency"] = target_ccy
     game["fx_converted"] = True
+    game["fx_price_parser"] = 2
 
-    initial_amount = parse_price_amount(native_initial)
+    initial_amount = parse_price_amount(native_initial, currency=native_ccy)
     initial_conv = (
         convert(initial_amount, native_ccy, target_ccy, rates_doc)
         if initial_amount is not None
@@ -230,3 +234,86 @@ def refresh_wishlist_fx_after_itad(
     except RuntimeError:
         rates = load_fx_rates(profile_id=profile_id)
     return apply_fx_to_all_wishlist_files(target, rates, profile_id=profile_id)
+
+
+_repair_lock = threading.Lock()
+_repair_checked: dict[str, tuple[int, int]] = {}
+
+
+def _legacy_price_amount(value: Any) -> float | None:
+    """Parser used before grouped-thousands support, to identify affected rows."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    m = re.search(r"-?\d+(?:\.\d+)?", str(value))
+    return float(m.group()) if m else None
+
+
+def repair_converted_wishlist_file(
+    filename: str, *, profile_id: str | None = None
+) -> int:
+    """Repair stored conversions made by the old price parser, using native prices."""
+    allowed = next((name for name in WISHLIST_FILENAMES if name == filename), None)
+    if allowed is None:
+        return 0
+    path = catalog_path(allowed, profile_id=profile_id)
+    try:
+        with _repair_lock:
+            st = path.stat()
+            sig = (st.st_mtime_ns, st.st_size)
+            cache_key = str(path)
+            if _repair_checked.get(cache_key) == sig:
+                return 0
+            original = path.read_bytes()
+            payload = json.loads(original.decode("utf-8"))
+            games = payload.get("games") if isinstance(payload, dict) else None
+            changed = 0
+            if isinstance(games, list):
+                rates = None
+                rates_loaded = False
+                for game in games:
+                    if not isinstance(game, dict) or not game.get("fx_converted"):
+                        continue
+                    native_ccy = game.get("currency_native")
+                    if not native_ccy:
+                        continue
+                    native_ccy = normalize_currency_code(native_ccy)
+                    affected = False
+                    for field in ("price_native", "price_initial_native"):
+                        raw = game.get(field)
+                        if isinstance(raw, str):
+                            new = parse_price_amount(raw, currency=native_ccy)
+                            if new is not None and new != _legacy_price_amount(raw):
+                                affected = True
+                    if not affected:
+                        continue
+                    # Mark repaired rows so later reads do not reconvert them
+                    # whenever exchange rates change.
+                    if game.get("fx_price_parser") == 2:
+                        continue
+                    if not rates_loaded:
+                        rates = load_fx_rates(profile_id=profile_id)
+                        rates_loaded = True
+                    target = normalize_currency_code(game.get("currency"))
+                    amount = parse_price_amount(game.get("price_native"), currency=native_ccy)
+                    usable = bool(rates) and amount is not None and (
+                        convert(amount, native_ccy, target, rates) is not None
+                    )
+                    if usable:
+                        apply_fx_to_game(game, target, rates)
+                        game["fx_price_parser"] = 2
+                    else:
+                        # Without rates, the original store price is still correct.
+                        apply_fx_to_game(game, native_ccy, rates or {"base": native_ccy, "rates": {}})
+                    changed += 1
+            if changed:
+                # A fetcher may have replaced the catalog while we were reading.
+                if path.read_bytes() != original:
+                    return 0
+                safe_write_text(path, json.dumps(payload, indent=2, ensure_ascii=False))
+            st = path.stat()
+            _repair_checked[cache_key] = (st.st_mtime_ns, st.st_size)
+            return changed
+    except (OSError, ValueError, UnicodeDecodeError):
+        return 0

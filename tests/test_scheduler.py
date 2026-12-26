@@ -73,6 +73,9 @@ def _isolate(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(sched, "_alerts_enabled", lambda _pid: False)
     monkeypatch.setattr(sched, "_scan_alerts", lambda _pid: None)
+    # These scheduling tests use synthetic connected stores; connection detection
+    # against the real manifest is covered in test_scheduler_connections.py.
+    monkeypatch.setattr(sched, "_profile_connected", lambda _key, _pid: True)
 
 
 def _make(manager, *, is_pro=True, missing=lambda reqs: list(reqs)):
@@ -363,6 +366,9 @@ def test_state_file_keeps_both_clocks(monkeypatch, tmp_path):
     s.tick(now=now)
     s.tick(now=now + 60)
     doc = json.loads((tmp_path / "runs" / "scheduler_state.json").read_text(encoding="utf-8"))
+    attempts = doc.pop("attempts")
+    assert attempts["steam"]["at"] == now
+    assert attempts["itad"]["at"] == now + 60
     assert doc == {"last_run": now, "last_alert_run": now + 60, "last_alert_attempt:itad": now + 60}
 
 

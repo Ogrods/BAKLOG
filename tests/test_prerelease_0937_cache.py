@@ -186,10 +186,14 @@ def test_wishlist_applies_new_metadata_immediately(env, monkeypatch, returned):
     env.write("games_wishlist.json", {"games": [row]})
     steam = MagicMock()
     steam.cached_app_details.side_effect = [None, FRESH] if returned == "price_only" else [None, FRESH]
-    steam.get_app_details.return_value = {
-        "success": True,
-        "data": FRESH if returned == "full" else {"price_overview": {}},
-    }
+    steam.refresh_catalog_app_details.return_value = FRESH if returned == "full" else {"price_overview": {}}
+    monkeypatch.setattr(
+        fw,
+        "fetch_steam_prices",
+        lambda *_: {
+            1: {"price_overview": {"currency": "USD", "final": 999, "initial": 1999, "discount_percent": 50}}
+        },
+    )
     monkeypatch.setattr(fw, "resolve_env", lambda *a, **k: "x")
     monkeypatch.setattr(fw, "fetch_wishlist_items", lambda *_a: [{"appid": 1}])
     monkeypatch.setattr(fw, "SteamClient", lambda *a, **k: steam)
@@ -202,3 +206,41 @@ def test_wishlist_applies_new_metadata_immediately(env, monkeypatch, returned):
     assert out["release_coming_soon"] is False
     assert out["release_date"] == "1 Dec, 2026"
     assert out["metacritic_score"] == 90
+
+@pytest.mark.parametrize("coming_soon", [True, False])
+def test_incremental_wishlist_combines_batched_prices_and_metadata(env, monkeypatch, coming_soon):
+    _, client, calls = _real_client(env, monkeypatch)
+    fw = importlib.import_module("fetchers.fetch_wishlist")
+    row = {**_old_row(), "store": "wishlist", "release_coming_soon": coming_soon}
+    env.write("games_wishlist.json", {"games": [row]})
+    age = 2 if coming_soon else 60
+    client._write_cache(
+        "appdetails",
+        "1",
+        {
+            "success": True,
+            "fetched_at": datetime.fromtimestamp(time.time() - age * 86400, UTC).isoformat(),
+            "data": {"type": "game", "release_date": {"date": "Coming soon", "coming_soon": coming_soon}},
+        },
+    )
+    price_calls = []
+
+    def prices(_steam, ids):
+        price_calls.append(list(ids))
+        return {1: {"price_overview": {"currency": "USD", "final": 999, "initial": 1999, "discount_percent": 50}}}
+
+    monkeypatch.setattr(fw, "fetch_steam_prices", prices)
+    monkeypatch.setattr(fw, "resolve_env", lambda *a, **k: "x")
+    monkeypatch.setattr(fw, "fetch_wishlist_items", lambda *_a: [{"appid": 1}])
+    monkeypatch.setattr(fw, "SteamClient", lambda *a, **k: client)
+    monkeypatch.setattr(fw, "HltbClient", MagicMock())
+    monkeypatch.setattr(fw, "apply_fx_before_wishlist_write", lambda p: p)
+    monkeypatch.setattr(sys, "argv", ["fetch_wishlist.py", "--skip-hltb", "--only-new"])
+    for _ in range(2):
+        assert fw.main() == 0
+    out = json.loads((env.root / "games_wishlist.json").read_text(encoding="utf-8"))["games"][0]
+    assert calls == [1]
+    assert price_calls == [[1], [1]]
+    assert out["release_coming_soon"] is False
+    assert out["release_date"] == "1 Dec, 2026"
+    assert out["price"] == "$9.99"

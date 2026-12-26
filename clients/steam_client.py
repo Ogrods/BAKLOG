@@ -17,6 +17,8 @@ REVIEW_DELAY_SEC = 0.75
 REVIEW_CACHE_TTL_SEC = 30 * 24 * 3600
 # Store metadata (Early Access, release dates, Metacritic) changes slowly.
 APP_DETAILS_CACHE_TTL_SEC = 30 * 24 * 3600
+# Unreleased games change status sooner; recheck them daily within the same run limit.
+UNRELEASED_APP_DETAILS_CACHE_TTL_SEC = 24 * 3600
 # Automatic refreshes of expired entries per client run; 1.5s throttle each.
 APP_DETAILS_REFRESH_LIMIT = 25
 APP_DETAILS_RETRY_SEC = 24 * 3600
@@ -230,7 +232,12 @@ class SteamClient:
                 fetched_at = datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat()
             except OSError:
                 return False
-        return _is_older_than(fetched_at, APP_DETAILS_CACHE_TTL_SEC)
+        data = cached.get("data")
+        release = data.get("release_date") if isinstance(data, dict) else None
+        ttl = APP_DETAILS_CACHE_TTL_SEC
+        if isinstance(release, dict) and release.get("coming_soon"):
+            ttl = UNRELEASED_APP_DETAILS_CACHE_TTL_SEC
+        return _is_older_than(fetched_at, ttl)
 
     def _can_refresh_app_details(self) -> bool:
         return (

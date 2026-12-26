@@ -17,12 +17,20 @@ def _similarity(a: str, b: str) -> float:
     return SequenceMatcher(None, _normalize_name(a), _normalize_name(b)).ratio()
 
 
+class HltbLookupError(RuntimeError):
+    """HowLongToBeat could not complete a search request."""
+
+
 class HltbClient:
     def __init__(self):
         self._client = HowLongToBeat()
 
     def lookup(self, game_name: str) -> dict | None:
         results = self._client.search(game_name)
+        if results is None and game_name:
+            # howlongtobeatpy returns None for failed requests (including non-200
+            # responses); a successful search without matches returns an empty list.
+            raise HltbLookupError("HowLongToBeat search request failed")
         if not results:
             return None
 

@@ -99,12 +99,31 @@ def read_commits(repo: Path) -> list[tuple[str, str]]:
     return [(parts[i].strip(), parts[i + 1]) for i in range(0, len(parts), 2)]
 
 
+def _is_pr_edit() -> bool:
+    if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        return False
+    path = os.environ.get("GITHUB_EVENT_PATH")
+    if not path:
+        return False
+    event = json.loads(Path(path).read_text(encoding="utf-8"))
+    return isinstance(event, dict) and event.get("action") == "edited"
+
+
 def main() -> int:
     try:
         repo = os.environ["GITHUB_REPOSITORY"]
         number = os.environ["PR_NUMBER"]
         token = os.environ["GH_TOKEN"]
-        commits = read_commits(Path.cwd())
+        try:
+            commits = read_commits(Path.cwd())
+        except subprocess.CalledProcessError:
+            # The PR may have been merged after the edit event was created.
+            if _is_pr_edit():
+                pr = fetch_pr(repo, number, token)
+                if pr.get("merged") is True:
+                    print("Skipping attribution check for an edit to a merged pull request.")
+                    return 0
+            raise
         pr = fetch_pr(repo, number, token)
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as exc:
         detail = ""

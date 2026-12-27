@@ -70,6 +70,8 @@ def pr_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
     monkeypatch.setenv("PR_NUMBER", "12")
     monkeypatch.setenv("GH_TOKEN", "test-token")
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+    monkeypatch.delenv("GITHUB_EVENT_PATH", raising=False)
     return repo
 
 
@@ -197,6 +199,95 @@ def test_ci_checks_edits_and_preserves_required_python_gate() -> None:
         assert "scripts/ci_reuse_results.py" in job
         header = job.split("    steps:\n", 1)[0]
         assert "CI_METADATA_EDIT" not in header
+
+
+@pytest.mark.parametrize(
+    ("event", "action", "merged", "base_changed", "skip"),
+    [
+        ("pull_request", "edited", True, False, True),
+        ("pull_request", "edited", True, True, True),
+        ("pull_request", "edited", False, False, False),
+        ("pull_request", "edited", False, True, False),
+        ("pull_request", "opened", False, False, False),
+        ("pull_request", "synchronize", False, False, False),
+        ("pull_request", "reopened", False, False, False),
+        ("push", "", False, False, False),
+        ("workflow_dispatch", "", False, False, False),
+    ],
+)
+def test_only_merged_pr_edits_skip_attribution(
+    event: str, action: str, merged: bool, base_changed: bool, skip: bool
+) -> None:
+    text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+
+    def evaluate(expression: str, env: dict[str, str]) -> object:
+        expression = expression.strip()
+        if expression.startswith("${{"):
+            expression = expression[3:-2].strip()
+        values = {
+            "github.event_name": event,
+            "github.event.action": action,
+            "github.event.pull_request.merged": merged,
+            "github.event.changes.base": base_changed,
+            **{f"env.{key}": value for key, value in env.items()},
+        }
+        expression = re.sub(r"\b(?:github|env)(?:\.[A-Za-z_]+)+", lambda m: repr(values[m.group(0)]), expression)
+        expression = expression.replace("&&", " and ").replace("||", " or ")
+        expression = re.sub(r"!(?!=)", " not ", expression)
+        return eval(expression, {"__builtins__": {}})
+
+    flag = re.search(r"(?m)^  CI_MERGED_PR_EDIT: (.+)$", text)
+    assert flag
+    env = {"CI_MERGED_PR_EDIT": str(evaluate(flag.group(1), {}))}
+    assert env["CI_MERGED_PR_EDIT"] == ("true" if skip else "false")
+
+    checks = 0
+    for job_name in ("pr-attribution", "python"):
+        job = _job(text, job_name)
+        header = job.split("    steps:\n", 1)[0]
+        job_if = re.search(r"(?m)^    if: (.+)$", header)
+        for step in job.split("      - ")[1:]:
+            if "run: python3 scripts/check_pr_attribution.py" in step:
+                checks += 1
+                step_if = re.search(r"(?m)^        if: (.+)$", step)
+                assert step_if
+                enabled = bool(evaluate(step_if.group(1), env))
+                if job_if:
+                    enabled = enabled and bool(evaluate(job_if.group(1), env))
+                assert enabled == (event == "pull_request" and not skip)
+    assert checks == 3
+
+    # Keep the marker that identifies metadata-only runs for result reuse.
+    marker = f"      - name: {reuse.EDIT_MARKER}\n        if: env.CI_METADATA_EDIT == 'true'\n"
+    assert marker in _job(text, "pr-attribution")
+
+
+@pytest.mark.parametrize(
+    ("action", "merged", "expected"),
+    [
+        ("edited", True, 0),
+        ("edited", False, 1),
+        ("synchronize", True, 1),
+        ("opened", True, 1),
+    ],
+)
+def test_pr_merged_during_edit_run(
+    pr_repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+    merged: bool,
+    expected: int,
+) -> None:
+    event_path = tmp_path / "event.json"
+    event_path.write_text(json.dumps({"action": action}), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setattr(
+        attribution, "fetch_pr", lambda *args: {"title": "ok", "body": "", "merged": merged}
+    )
+    _git(pr_repo, "checkout", "-q", "topic")
+    assert attribution.main() == expected
 
 
 def test_ci_and_packaging_use_dependency_lock() -> None:

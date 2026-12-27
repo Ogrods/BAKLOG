@@ -20,6 +20,8 @@ permissions:
 
 env:
   CI_METADATA_EDIT: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base && 'true' || 'false' }}
+  # Merged pull requests no longer have a test merge commit to check out.
+  CI_MERGED_PR_EDIT: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && github.event.pull_request.merged && 'true' || 'false' }}
 
 jobs:
   pr-attribution:
@@ -44,6 +46,7 @@ jobs:
           fetch-depth: 0
 
       - name: Reject automated tool attribution on PR commits and body
+        if: env.CI_MERGED_PR_EDIT != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -68,7 +71,7 @@ jobs:
           fetch-depth: 0
 
       - name: Reject automated tool attribution on PR commits and body
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && env.CI_MERGED_PR_EDIT != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,7 +118,7 @@ jobs:
         run: pytest --force-sugar -m "not integration and not slow and not release_smoke" --durations=20
 
       - name: Recheck current PR attribution
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && env.CI_MERGED_PR_EDIT != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

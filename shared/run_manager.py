@@ -977,7 +977,21 @@ class RunManager:
             claims_run_state.history_recorded(self, str(summary.get("id")))
         return recorded
 
+    def _retry_claims_finishes(self) -> bool:
+        with claims_run_state.LOCK:
+            pending = getattr(self, "_claims_pending_finishes", None)
+            if not pending:
+                return True
+            for run_id, run in list(pending.items()):
+                try:
+                    claims_run_state.finish(self, run)
+                except (OSError, claims_run_state.ClaimsRunStateError):
+                    return False
+                pending.pop(run_id, None)
+            return True
+
     def claims_status(self) -> dict[str, Any]:
+        self._retry_claims_finishes()
         with self._lock:
             candidates = list(self._pending)
             for run in (self._active, self._enrich_active, self._internal_active):
@@ -1246,7 +1260,12 @@ class RunManager:
                 internal=True,
                 extra_args=extra_args or [],
             )
-            claims_run_state.start(self, run)
+            with claims_run_state.LOCK:
+                if claims_run_state.is_claims_run(run) and not self._retry_claims_finishes():
+                    raise ValueError(
+                        "could not save the previous free-claims run state; try again"
+                    )
+                claims_run_state.start(self, run)
             self._pending.append(run)
             self._runs_by_id[run.id] = run
             self._internal_queue.put(run)
@@ -1554,11 +1573,17 @@ class RunManager:
                 return
             run._finalized = True
         if claims_run_state.is_claims_run(run):
-            try:
-                claims_run_state.finish(self, run)
-            except (OSError, claims_run_state.ClaimsRunStateError) as exc:
-                # Leave the journal entry in place so publishing remains blocked.
-                print(f"[runs] claims state write failed: {exc!r}", file=sys.stderr, flush=True)
+            with claims_run_state.LOCK:
+                try:
+                    if not self._retry_claims_finishes():
+                        raise OSError("previous claims completion is not yet saved")
+                    claims_run_state.finish(self, run)
+                except (OSError, claims_run_state.ClaimsRunStateError) as exc:
+                    # Leave the journal entry in place so publishing remains blocked.
+                    if not hasattr(self, "_claims_pending_finishes"):
+                        self._claims_pending_finishes = {}
+                    self._claims_pending_finishes[run.id] = run
+                    print(f"[runs] claims state write failed: {exc!r}", file=sys.stderr, flush=True)
         if not run._finished.is_set():
             if run.ended_at is None:
                 run.ended_at = time.time()

@@ -83,7 +83,9 @@ def _gh_recorder(
             calls.append(cmd)
             sub = cmd[1:3]
             out = ""
-            if sub == ["pr", "list"]:
+            if sub == ["pr", "list"] and "number,autoMergeRequest" in cmd:
+                out = "[]"
+            elif sub == ["pr", "list"]:
                 # --jq selects; emulate empty then object after create.
                 jq = ""
                 if "--jq" in cmd:
@@ -479,3 +481,41 @@ def test_unexplained_title_change_requires_manual_merge(public_clone):
     assert result["pushed"] is True
     assert result["auto_merge"] is False
     assert not any(c[1:3] == ["pr", "merge"] and "--auto" in c for c in calls)
+
+
+@pytest.mark.parametrize("failure", [None, "list", "disable"])
+def test_title_change_disables_existing_automerge_before_push(public_clone, failure):
+    repo, origin = public_clone
+    _write_feed(repo, [{"id": "a", "title": "Renamed", "claim_url": "https://example.com/a"}])
+    calls = []
+    base = _gh_recorder(calls)
+    state = {"enabled": True}
+
+    def runner(cmd, **kwargs):
+        if cmd[:3] == ["gh", "pr", "list"] and "number,autoMergeRequest" in cmd:
+            calls.append(cmd)
+            if failure == "list":
+                return subprocess.CompletedProcess(cmd, 1, "", "list failed")
+            rows = [{
+                "number": 42,
+                "autoMergeRequest": {"mergeMethod": "SQUASH"} if state["enabled"] else None,
+            }]
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(rows), "")
+        if cmd[:3] == ["gh", "pr", "merge"] and "--disable-auto" in cmd:
+            calls.append(cmd)
+            if failure == "disable":
+                return subprocess.CompletedProcess(cmd, 1, "", "disable failed")
+            state["enabled"] = False
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[0] == "git" and "push" in cmd:
+            assert state["enabled"] is False
+        return base(cmd, **kwargs)
+
+    if failure:
+        with pytest.raises(ClaimsSyncError, match="refusing to push"):
+            publish_public_feed(repo, runner=runner)
+        assert not _git(origin, "branch", "--list", STICKY_BRANCH)
+    else:
+        result = publish_public_feed(repo, runner=runner)
+        assert result["pushed"] is True
+        assert result["auto_merge"] is False

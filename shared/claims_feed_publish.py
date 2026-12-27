@@ -484,6 +484,7 @@ def validate_publish_candidate(
     from shared.claims_feed_validate import (
         ClaimsValidationError,
         load_approved,
+        load_manual_ids,
         unexplained_title_changes,
         validate_files,
     )
@@ -503,7 +504,11 @@ def validate_publish_candidate(
                 raise ClaimsValidationError(["baseline origin/main feed is invalid"])
         approved = load_approved(resolve_approved_path(root))
         doc = validate_files(
-            root / FEED_WEB, root / FEED_FALLBACK, before=before, approved=approved
+            root / FEED_WEB,
+            root / FEED_FALLBACK,
+            before=before,
+            approved=approved,
+            manual_ids=load_manual_ids(root, approved),
         )
     except ClaimsValidationError as exc:
         raise ClaimsSyncError(str(exc)) from exc
@@ -529,6 +534,41 @@ def _disable_open_feed_automerge(runner: Runner, repo_slug: str) -> None:
             _gh(runner, "pr", "merge", number, "--repo", repo_slug, "--disable-auto")
     except (ClaimsSyncError, OSError, subprocess.TimeoutExpired):
         LOG.warning("Could not disable auto-merge on the open free-claims PR")
+
+
+def _require_feed_automerge_disabled(runner: Runner, repo_slug: str) -> None:
+    """Revoke auto-merge before pushing a feed that requires human review."""
+    def list_prs() -> list[dict]:
+        listed = _gh(
+            runner, "pr", "list", "--repo", repo_slug, "--head", STICKY_BRANCH,
+            "--state", "open", "--json", "number,autoMergeRequest",
+        )
+        _check(listed, "gh pr list")
+        try:
+            rows = json.loads(listed.stdout or "")
+        except ValueError as exc:
+            raise ClaimsSyncError("cannot determine free-claims PR auto-merge state") from exc
+        if not isinstance(rows, list) or any(
+            not isinstance(row, dict) or not row.get("number") or "autoMergeRequest" not in row
+            for row in rows
+        ):
+            raise ClaimsSyncError("cannot determine free-claims PR auto-merge state")
+        return rows
+
+    try:
+        rows = list_prs()
+        enabled = [row for row in rows if row["autoMergeRequest"] is not None]
+        for row in enabled:
+            disabled = _gh(
+                runner, "pr", "merge", str(row["number"]), "--repo", repo_slug, "--disable-auto"
+            )
+            _check(disabled, "gh pr merge --disable-auto")
+        if enabled and any(row["autoMergeRequest"] is not None for row in list_prs()):
+            raise ClaimsSyncError("free-claims PR auto-merge is still enabled")
+    except (ClaimsSyncError, OSError, subprocess.TimeoutExpired) as exc:
+        raise ClaimsSyncError(
+            f"refusing to push free-claims feed requiring review: {exc}"
+        ) from exc
 
 
 def publish_public_feed(
@@ -625,14 +665,21 @@ def publish_public_feed(
             # second, causing Publish to return a false no-op.
             shutil.copy(root / rel, dest)
 
-        from shared.claims_feed_validate import ClaimsValidationError, load_approved, validate_files
+        from shared.claims_feed_validate import (
+            ClaimsValidationError,
+            load_approved,
+            load_manual_ids,
+            validate_files,
+        )
 
         try:
+            approved_now = load_approved(resolve_approved_path(root))
             validate_files(
                 worktree / FEED_WEB,
                 worktree / FEED_FALLBACK,
                 before=json.loads(main_blob.decode("utf-8-sig")) if main_blob is not None else None,
-                approved=load_approved(resolve_approved_path(root)),
+                approved=approved_now,
+                manual_ids=load_manual_ids(root, approved_now),
             )
         except ClaimsValidationError as exc:
             raise ClaimsSyncError(str(exc)) from exc
@@ -677,6 +724,17 @@ def publish_public_feed(
         pr_url = None
         pushed = False
         if push:
+            from shared.claims_feed_validate import unexplained_title_changes
+
+            copied_changes = unexplained_title_changes(
+                json.loads(main_blob.decode("utf-8-sig")) if main_blob is not None else None,
+                _read_json(worktree / FEED_WEB),
+                approved_now,
+            )
+            title_changes = sorted(set(title_changes) | set(copied_changes))
+            if title_changes:
+                auto_merge = False
+                _require_feed_automerge_disabled(runner, repo_slug)
             _push_sticky_branch(runner, worktree)
             pushed = True
             pr_meta = _open_or_update_sticky_pr(

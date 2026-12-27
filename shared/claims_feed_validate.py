@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -70,6 +71,7 @@ def validate_feed(
     check_fallback: bool = False,
     before: dict | None = None,
     approved: dict | None = None,
+    manual_ids: set[str] | None = None,
 ) -> list[str]:
     errors: list[str] = []
     if not isinstance(doc, dict) or not isinstance(doc.get("items"), list):
@@ -123,9 +125,9 @@ def validate_feed(
             if value not in (None, "") and parse_time(value) is None:
                 errors.append(f"{label}: {field} is not a valid date")
 
-        text = json.dumps(item, ensure_ascii=False)
+        title = item.get("title")
         for wrong, right in KNOWN_TITLE_CORRECTIONS.items():
-            if wrong in text:
+            if isinstance(title, str) and wrong in title:
                 errors.append(f"{label}: misspelled {wrong}; expected {right}")
 
         prior = previous.get(key)
@@ -142,7 +144,10 @@ def validate_feed(
                     )
 
         # Manual entries are authored directly and do not receive auto-feed overrides.
-        if item.get("source") == "manual":
+        if manual_ids is not None:
+            if key in manual_ids:
+                continue
+        elif item.get("source") == "manual":
             continue
         for field, expected in _override(approved, key).items():
             if field not in ("title", "claim_url", "claim_urls", "ends_at") or not expected:
@@ -183,12 +188,40 @@ def unexplained_title_changes(
     return sorted(changed)
 
 
+def load_manual_ids(root: Path, approved: dict | None) -> set[str] | None:
+    """Manual input rows win over auto-feed overrides; None when no input exists."""
+    if not approved or not (approved.get("field_overrides") or approved.get("store_overrides")):
+        return None
+    path = Path(root) / os.environ.get("BAKLOG_FREE_CLAIMS_INPUT", "free-claims.input.json")
+    if not path.is_file():
+        return None
+    try:
+        doc = read_feed(path)
+    except (OSError, ValueError) as exc:
+        raise ClaimsValidationError([f"cannot read manual claims {path.name}: {exc}"]) from exc
+    require = os.environ.get("BAKLOG_REQUIRE_MANUAL_APPROVAL") == "1"
+    ids: set[str] = set()
+    for row in doc["items"]:
+        if not isinstance(row, dict):
+            continue
+        if require:
+            if row.get("approved") is not True:
+                continue
+        elif row.get("approved") is False:
+            continue
+        key = str(row.get("id") or "").strip()
+        if key:
+            ids.add(key)
+    return ids
+
+
 def validate_files(
     web: Path,
     fallback: Path,
     *,
     before: dict | None = None,
     approved: dict | None = None,
+    manual_ids: set[str] | None = None,
 ) -> dict:
     docs = []
     errors = []
@@ -201,7 +234,12 @@ def validate_files(
     if errors:
         raise ClaimsValidationError(errors)
     errors = validate_feed(
-        docs[0], fallback=docs[1], check_fallback=True, before=before, approved=approved
+        docs[0],
+        fallback=docs[1],
+        check_fallback=True,
+        before=before,
+        approved=approved,
+        manual_ids=manual_ids,
     )
     if errors:
         raise ClaimsValidationError(errors)
@@ -271,6 +309,7 @@ def main(argv: list[str] | None = None) -> int:
             args.fallback or root / FALLBACK_FEED,
             before=before,
             approved=approved,
+            manual_ids=load_manual_ids(root, approved),
         )
         if args.scrape and args.before_scrape and args.before_scrape.is_file():
             errors = validate_scrape(read_feed(args.scrape), read_feed(args.before_scrape))

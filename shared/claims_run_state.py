@@ -133,6 +133,12 @@ def finish(manager: Any, run: Any, *, shutdown: bool = False) -> None:
         )
         if success and not entry.get("dry_run"):
             doc["interrupted"].pop(run.key, None)
+        elif not success and not interrupted and run.key == "buildClaims" and not entry.get("dry_run"):
+            doc["interrupted"][run.key] = _interrupted(
+                entry,
+                "free-claims build failed - rebuild the feed before publishing",
+                status="failed",
+            )
         elif interrupted and not entry.get("dry_run"):
             note = (
                 "interrupted - server stopped while this claims job was running"

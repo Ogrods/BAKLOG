@@ -185,3 +185,36 @@ def test_publishing_prevents_starting_claims_job(claims_manager):
     with mgr.claims_publish_guard():
         with pytest.raises(ValueError, match="being synced or published"):
             mgr.submit_internal("buildClaims")
+
+
+def test_failed_journal_finalization_is_retried(claims_manager, monkeypatch):
+    mgr = claims_manager
+    original = claims_run_state._write
+    state = {"fail": True}
+
+    def write(manager, doc):
+        if state["fail"] and not doc["active"]:
+            raise OSError("disk unavailable")
+        return original(manager, doc)
+
+    monkeypatch.setattr(claims_run_state, "_write", write)
+    finish_with(mgr, monkeypatch, "done")
+    run = mgr.submit_internal("buildClaims")
+    wait_final(run)
+    assert mgr.claims_status()["publish_blocked"]
+
+    state["fail"] = False
+    status = mgr.claims_status()
+    assert status["publish_blocked"] is None
+    assert status["interrupted"] == []
+
+
+def test_failed_build_blocks_publishing_until_rebuild(claims_manager, monkeypatch):
+    mgr = claims_manager
+    finish_with(mgr, monkeypatch, "failed")
+    wait_final(mgr.submit_internal("buildClaims"))
+    assert mgr.claims_status()["publish_blocked"]
+
+    finish_with(mgr, monkeypatch, "done")
+    wait_final(mgr.submit_internal("buildClaims"))
+    assert mgr.claims_status()["publish_blocked"] is None

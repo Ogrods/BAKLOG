@@ -255,3 +255,77 @@ def test_sync_preserves_private_first_seen_and_enrichment(env):
     row = read(e.private)["items"][0]
     assert row["first_seen"] == e.stamp(-4)
     assert row["header_image"] == "https://example.com/a.jpg"
+
+def test_seed_local_scrape_preserves_local_history(env):
+    e = env
+    write(e.local, {"fetched_at": e.stamp(-2), "items": [
+        e.claim("a", first_seen=e.stamp(-4), header_image="https://example.com/a.jpg"),
+        e.claim("removed", first_seen=e.stamp(-4)),
+    ]})
+    write(e.private, {"fetched_at": e.stamp(-1), "items": [
+        e.claim("a", title="Newer title", first_seen=e.stamp(-1)),
+    ]})
+    assert bfc._seed_local_scrape(e.root, e.local, e.private)
+    rows = read(e.local)["items"]
+    assert [r["id"] for r in rows] == ["a"]
+    assert rows[0]["title"] == "Newer title"
+    assert rows[0]["first_seen"] == e.stamp(-4)
+    assert rows[0]["header_image"] == "https://example.com/a.jpg"
+
+
+def test_carried_claim_keeps_older_published_enrichment(env):
+    e = env
+    old = e.claim(
+        "carried", first_seen=e.stamp(-3), ends_at=e.stamp(5),
+        header_image="https://example.com/cover.jpg", review_percent=90,
+    )
+    write(e.web, {"generated_at": e.stamp(-2), "items": [old]})
+    newest = {k: v for k, v in old.items() if k not in ("header_image", "review_percent")}
+    newest["title"] = "Newest title"
+    e.remote = {"generated_at": e.stamp(-1), "items": [newest]}
+    write(e.local, {"fetched_at": e.stamp(-1), "items": []})
+    write(e.approved, {"ids": ["carried"]})
+    assert e.build() == 0
+    for path in (e.web, e.fallback):
+        row = read(path)["items"][0]
+        assert row["title"] == "Newest title"
+        assert row["header_image"] == old["header_image"]
+        assert row["review_percent"] == 90
+
+
+def test_manual_claim_without_source_passes_publish_validation(env):
+    from shared.claims_feed_validate import load_manual_ids, validate_files
+
+    e = env
+    manual = e.claim("a", title="Manual title", first_seen=e.stamp(-1), ends_at=e.stamp(5))
+    manual.pop("source")
+    write(e.root / "free-claims.input.json", {"items": [manual]})
+    write(e.local, {"fetched_at": e.stamp(-1), "items": []})
+    approved = {"ids": [], "field_overrides": {"a": {"title": "Auto override"}}}
+    write(e.approved, approved)
+    assert e.build() == 0
+    doc = validate_files(
+        e.web, e.fallback, approved=approved,
+        manual_ids=load_manual_ids(e.root, approved),
+    )
+    assert doc["items"][0]["title"] == "Manual title"
+
+
+def test_owner_edit_during_final_write_is_preserved(env, monkeypatch):
+    e = env
+    expired = e.claim("expired", first_seen=e.stamp(-30), ends_at=e.stamp(-10))
+    current = e.claim("current", first_seen=e.stamp(-1))
+    write(e.local, {"fetched_at": e.stamp(-1), "items": [expired, current]})
+    write(e.approved, {"ids": ["expired", "current"]})
+    original = bfc.safe_write_text
+    changed = {"ids": ["expired", "current", "owner-added"]}
+
+    def write_and_edit(path, text, *args, **kwargs):
+        result = original(path, text, *args, **kwargs)
+        if Path(path).resolve() == e.fallback.resolve():
+            write(e.approved, changed)
+        return result
+
+    monkeypatch.setattr(bfc, "safe_write_text", write_and_edit)
+    assert e.build() == 1
+    assert read(e.approved) == changed

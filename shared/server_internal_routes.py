@@ -585,10 +585,13 @@ def handle_internal_free_claims_approved_put(handler: SimpleHTTPRequestHandler) 
     out = prepare_approved_document(**parsed, auto_items=auto_items, prior_rows_by_id=prior_rows)
     out_path = _approved_path(s, s.data_root())
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    safe_write_text(
-        out_path,
-        json.dumps(out, indent=2, ensure_ascii=False),
-    )
+    from shared.claims_paths import approved_write_lock
+
+    with approved_write_lock(out_path):
+        safe_write_text(
+            out_path,
+            json.dumps(out, indent=2, ensure_ascii=False),
+        )
     s._send_json(handler, HTTPStatus.OK, {"ok": True, "ids": len(out.get("ids") or [])})
 
 

@@ -120,3 +120,11 @@ def test_pre_push_maps_feed_changes_to_validation_tests():
     _, pytest_targets, vitest = hook.plan(["web/free-claims.json"], root)
     assert "tests/test_claims_feed_validate.py" in pytest_targets
     assert "tests/coderabbit-scores-0937.test.js" in vitest
+
+def test_title_spelling_check_ignores_source_descriptions():
+    row = claim(
+        title="World of Warships Ishizuchi",
+        blurb="World of Warships Ishizucki",
+        claim_url="https://example.com/Ishizucki",
+    )
+    assert validate_feed(feed(row)) == []

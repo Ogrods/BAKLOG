@@ -34,6 +34,7 @@ from shared.claims_history import (
     newest_published_rows,
     read_feed,
     reconcile_first_seen,
+    rows_by_id,
 )
 from shared.claims_paths import (
     resolve_approved_path,
@@ -44,6 +45,7 @@ from shared.free_claims_sources import (
     CLAIM_ENRICH_FIELDS,
     EPIC_MOBILE_STORE,
     GAMERPOWER_ATTRIBUTION,
+    carry_claim_enrichment,
     claim_match_keys,
     has_valid_claim_links,
     is_epic_mobile_store,
@@ -1062,6 +1064,22 @@ def _seed_local_scrape(root: Path, local: Path, selected: Path) -> bool:
         doc = read_feed(selected)
     except (OSError, ValueError):
         return False
+    if local.is_file():
+        try:
+            previous = rows_by_id(read_feed(local))
+        except (OSError, ValueError):
+            previous = {}
+        merged = []
+        for item in doc["items"]:
+            if isinstance(item, dict):
+                prior = previous.get(str(item.get("id") or "").strip())
+                if prior:
+                    item = carry_claim_enrichment(item, prior)
+                    first = earliest_first_seen(item.get("first_seen"), prior.get("first_seen"))
+                    if first:
+                        item["first_seen"] = first
+            merged.append(item)
+        doc["items"] = merged
     safe_write_text(local, json.dumps(doc, indent=2, ensure_ascii=False))
     return True
 
@@ -2041,6 +2059,7 @@ def main() -> int:
     approved_path = args.approved or _approved_path()
     if approved_path != APPROVED_PATH:
         stats.info(f"owner decisions: {approved_path.name} from {approved_path.parent.name}/")
+    approved_snapshot = approved_path.read_bytes() if approved_path.is_file() else None
     approved_ids = _load_approved_ids(approved_path)
     # Blocked ids are a permanent kill list; fold them into the dismissed filter
     # so they are excluded from the feed exactly like a soft-hidden claim.
@@ -2080,7 +2099,7 @@ def main() -> int:
         history = merge_history([{"items": list(history.values())}, remote_feed])
     auto_items_all = reconcile_first_seen(auto_items_all, history, fill_missing=False)
     manual_items = reconcile_first_seen(manual_items, history, fill_missing=True)
-    approved_snapshot = approved_path.read_bytes() if approved_path.is_file() else None
+
     def _rekey_current(
         ids_for_rekey: set[str],
     ) -> tuple[list[str], dict[str, str], dict[str, dict[str, str]], set[str]]:
@@ -2393,18 +2412,11 @@ def main() -> int:
         }
         # Manual rows are authored directly; validate their structure without
         # requiring auto-feed overrides.
-        checked = [
-            {**item, "source": "manual"}
-            if str(item.get("id") or "").strip() in {
-                str(m.get("id") or "").strip() for m in publish_manual if isinstance(m, dict)
-            }
-            else item
-            for item in items
-        ]
         validation_errors = validate_feed(
-            {**payload, "items": checked},
+            payload,
             before=remote_feed if remote_feed is not None else {"items": list(prior_published_rows.values())},
             approved=effective_approved,
+            manual_ids=manual_ids,
         )
         if validation_errors:
             for error in validation_errors:
@@ -2472,12 +2484,20 @@ def main() -> int:
             profile_out = free_claims_path()
             safe_write_text(profile_out, profile_text)
             written.append(profile_out)
-        if deferred_approved is not None:
-            safe_write_text(
-                approved_path, json.dumps(deferred_approved, indent=2, ensure_ascii=False)
-            )
-        if prune_from_approved:
-            _prune_expired_from_approved(approved_path, prune_from_approved)
+        if deferred_approved is not None or prune_from_approved:
+            from shared.claims_paths import approved_write_lock
+
+            with approved_write_lock(approved_path):
+                current_approved = approved_path.read_bytes() if approved_path.is_file() else None
+                if current_approved != approved_snapshot:
+                    stats.error("owner decisions changed during the build; rebuild the feed")
+                    return stats.finish("build_free_claims", t0, exit_code=1)
+                if deferred_approved is not None:
+                    safe_write_text(
+                        approved_path, json.dumps(deferred_approved, indent=2, ensure_ascii=False)
+                    )
+                if prune_from_approved:
+                    _prune_expired_from_approved(approved_path, prune_from_approved)
         print(
             f"Wrote {len(items)} item(s) to {', '.join(str(p) for p in written)}.",
             flush=True,

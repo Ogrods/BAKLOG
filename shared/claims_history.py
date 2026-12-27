@@ -231,6 +231,7 @@ def newest_published_rows(
             if key not in out:
                 out[key] = dict(row)
             else:
+                out[key] = carry_claim_enrichment(out[key], row)
                 first = earliest_first_seen(out[key].get("first_seen"), row.get("first_seen"))
                 if first:
                     out[key]["first_seen"] = first

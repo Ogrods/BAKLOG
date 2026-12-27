@@ -7,6 +7,7 @@ staged; nothing else in the private clone is touched.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -129,7 +130,41 @@ def _share_newer_local_scrape(repo_root: Path, internal: Path) -> bool:
     shared = internal / CLAIMS_SUBDIR / SCRAPE_NAME
     if not local.is_file() or resolve_scrape_path(repo_root, local) != local:
         return False
+    from shared.claims_history import earliest_first_seen, read_feed, rows_by_id
+    from shared.free_claims_sources import carry_claim_enrichment
+
     data = local.read_bytes()
+    try:
+        local_doc = read_feed(local)
+    except (OSError, ValueError) as exc:
+        raise ClaimsSyncError(f"cannot sync unreadable claims scrape {local.name}: {exc}") from exc
+    if shared.is_file():
+        try:
+            shared_doc = read_feed(shared)
+        except (OSError, ValueError):
+            shared_doc = None
+        if shared_doc is not None:
+            previous = rows_by_id(shared_doc)
+            changed = False
+            merged_items = []
+            for item in local_doc["items"]:
+                prior = (
+                    previous.get(str(item.get("id") or "").strip())
+                    if isinstance(item, dict)
+                    else None
+                )
+                if prior:
+                    row = carry_claim_enrichment(item, prior)
+                    first = earliest_first_seen(item.get("first_seen"), prior.get("first_seen"))
+                    if first:
+                        row["first_seen"] = first
+                    changed = changed or row != item
+                    merged_items.append(row)
+                else:
+                    merged_items.append(item)
+            if changed:
+                local_doc["items"] = merged_items
+                data = json.dumps(local_doc, indent=2, ensure_ascii=False).encode("utf-8")
     if shared.is_file() and shared.read_bytes() == data:
         return False
     fd, tmp_name = tempfile.mkstemp(dir=shared.parent, prefix=shared.name + ".", suffix=".tmp")
@@ -141,6 +176,17 @@ def _share_newer_local_scrape(repo_root: Path, internal: Path) -> bool:
         Path(tmp_name).unlink(missing_ok=True)
         raise
     return True
+
+
+def pull_claims_decisions(
+    repo_root: Path, *, runner: Runner = subprocess.run
+) -> dict:
+    """Retrieve private decisions before building, without publishing local changes."""
+    internal = internal_repo_dir(repo_root)
+    if internal is None or not (internal / CLAIMS_SUBDIR).is_dir():
+        raise ClaimsSyncError("baklog-internal/claims not found next to this repo")
+    _pull_rebase(runner, internal)
+    return {"changed": False}
 
 
 def sync_claims_decisions(

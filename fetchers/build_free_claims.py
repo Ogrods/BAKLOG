@@ -24,6 +24,17 @@ from shared.claims_expiry import (
     is_trusted_live_listing,
     parse_dt,
 )
+from shared.claims_history import (
+    ClaimsHistoryError,
+    correct_claim_title,
+    earliest_first_seen,
+    load_history,
+    load_origin_main_feed,
+    merge_history,
+    newest_published_rows,
+    read_feed,
+    reconcile_first_seen,
+)
 from shared.claims_paths import (
     resolve_approved_path,
     resolve_auto_decisions_path,
@@ -1005,6 +1016,67 @@ def _apply_field_overrides(
             item[field] = value
 
 
+def _apply_carried_overrides(
+    carried: list[dict],
+    *,
+    store_overrides: dict,
+    store_by_key: dict,
+    field_overrides: dict,
+    field_by_key: dict,
+    approved_ids: set[str],
+) -> None:
+    if store_overrides or store_by_key:
+        _apply_store_overrides(
+            carried,
+            store_overrides=store_overrides,
+            store_overrides_by_key=store_by_key,
+        )
+    if field_overrides or field_by_key:
+        _apply_field_overrides(
+            carried,
+            field_overrides,
+            field_overrides_by_key=field_by_key,
+            title_fallback_ids=set(approved_ids),
+        )
+    for item in carried:
+        if item.get("ends_at") is not None:
+            item["ends_at"] = _normalize_ends_at(item.get("ends_at"))
+
+
+def _finalize_claim_history(items: list[dict], history: dict[str, dict]) -> None:
+    for item in items:
+        if "title" in item:
+            item["title"] = correct_claim_title(item["title"])
+        prior = history.get(str(item.get("id") or "").strip())
+        if prior and item.get("first_seen"):
+            first = earliest_first_seen(item.get("first_seen"), prior.get("first_seen"))
+            if first and first != item.get("first_seen"):
+                item["first_seen"] = _normalize_ends_at(first)
+
+
+def _seed_local_scrape(root: Path, local: Path, selected: Path) -> bool:
+    """Copy the selected newer scrape into local storage before persisting enrichment."""
+    if selected.resolve() == local.resolve():
+        return local.is_file()
+    try:
+        doc = read_feed(selected)
+    except (OSError, ValueError):
+        return False
+    safe_write_text(local, json.dumps(doc, indent=2, ensure_ascii=False))
+    return True
+
+
+def _persist_scrape_history(path: Path, history: dict[str, dict]) -> None:
+    try:
+        doc = read_feed(path)
+    except (OSError, ValueError):
+        return
+    updated = reconcile_first_seen(doc["items"], history, fill_missing=False)
+    if updated != doc["items"]:
+        doc["items"] = updated
+        safe_write_text(path, json.dumps(doc, indent=2, ensure_ascii=False))
+
+
 def _effective_ends_at(
     item: dict,
     *,
@@ -1395,6 +1467,9 @@ def preview_publish_items(
     dismissed_keys = dismissed_keys or set()
     now = now or datetime.now(UTC)
     live_by_id = _live_items_by_id(live_items)
+    history = {key: dict(row) for key, row in live_by_id.items()}
+    auto_items_all = reconcile_first_seen(auto_items_all, history, fill_missing=False)
+    manual_items = reconcile_first_seen(manual_items, history, fill_missing=True)
 
     auto_by_id = _auto_items_by_id(auto_items_all)
     approved_keys = _resolve_approved_keys(approved_ids, auto_items_all, field_overrides)
@@ -1479,7 +1554,16 @@ def preview_publish_items(
         prior_rows_by_id=live_by_id,
         now=now,
     )
+    _apply_carried_overrides(
+        carried,
+        store_overrides=store_overrides,
+        store_by_key=store_by_key,
+        field_overrides=field_overrides,
+        field_by_key=field_by_key,
+        approved_ids=approved_ids,
+    )
     items.extend(carried)
+    _finalize_claim_history(items, history)
     _apply_premium_only(
         items,
         premium_only_ids=premium_only_ids or set(),
@@ -1972,9 +2056,31 @@ def main() -> int:
     # Snapshot the previously published rows BEFORE we overwrite the output, so an
     # approved claim that briefly drops out of the source feed can be carried
     # forward instead of silently vanishing.
-    prior_published_rows = _load_prior_published_rows(
-        [args.output, FALLBACK_PATH, free_claims_path()]
+    prior_paths = [args.output, FALLBACK_PATH, free_claims_path()]
+    use_origin = (
+        args.output.resolve() == Path("web/free-claims.json").resolve()
+        and AUTO_PATH.resolve() == Path("curated/free_claims.auto.json").resolve()
     )
+    remote_feed = load_origin_main_feed(Path.cwd()) if use_origin else None
+    prior_published_rows = newest_published_rows(prior_paths, remote_feed)
+    try:
+        history, _, history_warnings = load_history(
+            Path.cwd(),
+            AUTO_PATH,
+            published=prior_paths,
+            include_git=False,
+            strict=use_origin,
+        )
+    except ClaimsHistoryError as exc:
+        stats.error(str(exc))
+        return stats.finish("build_free_claims", t0, exit_code=1)
+    for warning in history_warnings:
+        stats.warn(warning)
+    if remote_feed is not None:
+        history = merge_history([{"items": list(history.values())}, remote_feed])
+    auto_items_all = reconcile_first_seen(auto_items_all, history, fill_missing=False)
+    manual_items = reconcile_first_seen(manual_items, history, fill_missing=True)
+    approved_snapshot = approved_path.read_bytes() if approved_path.is_file() else None
     def _rekey_current(
         ids_for_rekey: set[str],
     ) -> tuple[list[str], dict[str, str], dict[str, dict[str, str]], set[str]]:
@@ -2022,6 +2128,7 @@ def main() -> int:
         or field_overrides != orig_field_overrides
         or premium_only_ids != orig_premium_only_ids
     )
+    deferred_approved: dict | None = None
     if not args.dry_run and approved_changed and approved_path.is_file():
         try:
             appr_doc = json.loads(approved_path.read_text(encoding="utf-8"))
@@ -2040,7 +2147,7 @@ def main() -> int:
             appr_doc["premium_only_ids"] = sorted(premium_only_ids)
         else:
             appr_doc.pop("premium_only_ids", None)
-        safe_write_text(approved_path, json.dumps(appr_doc, indent=2, ensure_ascii=False))
+        deferred_approved = json.loads(json.dumps(appr_doc))
     now = datetime.now(UTC)
     auto_by_id = _auto_items_by_id(auto_items_all)
     approved_keys = _resolve_approved_keys(approved_ids, auto_items_all, field_overrides)
@@ -2116,7 +2223,17 @@ def main() -> int:
     if expired_approved_ids:
         stats.warn(f"skipped {len(expired_approved_ids)} expired approved auto item(s)")
     if prune_from_approved and not args.dry_run:
-        pruned = _prune_expired_from_approved(approved_path, prune_from_approved)
+        source_approved = deferred_approved
+        if source_approved is None and approved_path.is_file():
+            try:
+                source_approved = json.loads(approved_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                source_approved = {}
+        pruned = sum(
+            1
+            for item_id in (source_approved or {}).get("ids") or []
+            if str(item_id).strip() and str(item_id).strip() in prune_from_approved
+        )
         if pruned:
             stats.warn(f"pruned {pruned} expired/stuck item(s) from approved list")
             approved_ids -= prune_from_approved
@@ -2214,31 +2331,23 @@ def main() -> int:
             _debug_claims(
                 f"carry-forward ids: {', '.join(str(c.get('id')) for c in carried)}"
             )
+        _apply_carried_overrides(
+            carried,
+            store_overrides=store_overrides,
+            store_by_key=store_by_key,
+            field_overrides=field_overrides,
+            field_by_key=field_by_key,
+            approved_ids=approved_ids,
+        )
         items.extend(carried)
+
+    _finalize_claim_history(items, history)
 
     _apply_premium_only(
         items,
         premium_only_ids=premium_only_ids,
         manual_items=manual_items,
     )
-
-    if not args.dry_run:
-        auto_ids = {str(it.get("id") or "").strip() for it in auto_items}
-        manual_ids = {str(it.get("id") or "").strip() for it in publish_manual}
-        to_persist_auto = [
-            it for it in items
-            if str(it.get("id") or "").strip() in auto_ids
-        ]
-        to_persist_manual = [
-            it for it in items
-            if str(it.get("id") or "").strip() in manual_ids
-        ]
-        persisted_auto = merge_enriched_items_into_auto_feed(AUTO_PATH, to_persist_auto)
-        if persisted_auto:
-            stats.info(f"persisted enrichment onto {persisted_auto} auto feed row(s)")
-        persisted_manual = merge_enriched_items_into_input_feed(args.input, to_persist_manual)
-        if persisted_manual:
-            stats.info(f"persisted enrichment onto {persisted_manual} manual input row(s)")
 
     generated_at = datetime.now(UTC).isoformat()
     has_gamerpower = any(item.get("source") == "gamerpower" for item in items)
@@ -2275,6 +2384,33 @@ def main() -> int:
     text = json.dumps(payload, indent=2, ensure_ascii=False)
     profile_text = json.dumps(profile_payload, indent=2, ensure_ascii=False)
 
+    if use_origin:
+        from shared.claims_feed_validate import validate_feed
+
+        effective_approved = {
+            "field_overrides": field_overrides,
+            "store_overrides": store_overrides,
+        }
+        # Manual rows are authored directly; validate their structure without
+        # requiring auto-feed overrides.
+        checked = [
+            {**item, "source": "manual"}
+            if str(item.get("id") or "").strip() in {
+                str(m.get("id") or "").strip() for m in publish_manual if isinstance(m, dict)
+            }
+            else item
+            for item in items
+        ]
+        validation_errors = validate_feed(
+            {**payload, "items": checked},
+            before=remote_feed if remote_feed is not None else {"items": list(prior_published_rows.values())},
+            approved=effective_approved,
+        )
+        if validation_errors:
+            for error in validation_errors:
+                stats.error(error)
+            return stats.finish("build_free_claims", t0, exit_code=1)
+
     if args.dry_run:
         targets = [args.output, FALLBACK_PATH]
         if not args.no_profile:
@@ -2300,6 +2436,33 @@ def main() -> int:
         if empty_code:
             stats.error("refusing empty publish — re-run with --allow-empty if intentional")
             return stats.finish("build_free_claims", t0, exit_code=empty_code)
+
+        if deferred_approved is not None or prune_from_approved:
+            current_approved = approved_path.read_bytes() if approved_path.is_file() else None
+            if current_approved != approved_snapshot:
+                stats.error("owner decisions changed during the build; rebuild the feed")
+                return stats.finish("build_free_claims", t0, exit_code=1)
+
+        # Persist enrichment into the scrape that this build actually read.
+        latest_scrape = resolve_scrape_path(Path.cwd(), AUTO_PATH)
+        if latest_scrape.resolve() != AUTO_PATH.resolve():
+            _seed_local_scrape(Path.cwd(), AUTO_PATH, latest_scrape)
+        _persist_scrape_history(AUTO_PATH, history)
+        auto_ids = {str(it.get("id") or "").strip() for it in auto_items}
+        manual_publish_ids = {str(it.get("id") or "").strip() for it in publish_manual}
+        to_persist_auto = [
+            it for it in items if str(it.get("id") or "").strip() in auto_ids
+        ]
+        to_persist_manual = [
+            it for it in items if str(it.get("id") or "").strip() in manual_publish_ids
+        ]
+        persisted_auto = merge_enriched_items_into_auto_feed(AUTO_PATH, to_persist_auto)
+        if persisted_auto:
+            stats.info(f"persisted enrichment onto {persisted_auto} auto feed row(s)")
+        persisted_manual = merge_enriched_items_into_input_feed(args.input, to_persist_manual)
+        if persisted_manual:
+            stats.info(f"persisted enrichment onto {persisted_manual} manual input row(s)")
+
         args.output.parent.mkdir(parents=True, exist_ok=True)
         safe_write_text(args.output, text)
         FALLBACK_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -2309,6 +2472,12 @@ def main() -> int:
             profile_out = free_claims_path()
             safe_write_text(profile_out, profile_text)
             written.append(profile_out)
+        if deferred_approved is not None:
+            safe_write_text(
+                approved_path, json.dumps(deferred_approved, indent=2, ensure_ascii=False)
+            )
+        if prune_from_approved:
+            _prune_expired_from_approved(approved_path, prune_from_approved)
         print(
             f"Wrote {len(items)} item(s) to {', '.join(str(p) for p in written)}.",
             flush=True,

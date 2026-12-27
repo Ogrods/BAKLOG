@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import warnings
 from pathlib import Path
 
@@ -175,6 +176,22 @@ def _no_internal_claims_store(monkeypatch: pytest.MonkeyPatch, tmp_path_factory)
     )
     monkeypatch.delenv(claims_paths.APPROVED_ENV, raising=False)
     monkeypatch.delenv(claims_paths.AUTO_DECISIONS_ENV, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_claims_run_state(monkeypatch: pytest.MonkeyPatch, tmp_path_factory):
+    """Keep the shared claims journal out of the developer's profile store."""
+    from shared import claims_run_state
+
+    original = claims_run_state.path_for
+    isolated = tmp_path_factory.getbasetemp() / f"claims-state-{uuid.uuid4().hex}.json"
+
+    def _path(manager):
+        if getattr(manager, "_claims_state_dir", None) is not None:
+            return original(manager)
+        return isolated
+
+    monkeypatch.setattr(claims_run_state, "path_for", _path)
 
 
 @pytest.fixture(autouse=True)

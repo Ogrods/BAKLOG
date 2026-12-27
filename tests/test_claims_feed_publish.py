@@ -29,6 +29,7 @@ def _git(cwd: Path, *args: str) -> str:
 
 
 def _feed(items: list[dict], generated_at: str = "2026-10-29T12:00:00+00:00") -> str:
+    items = [{"store": "steam", **item} for item in items]
     return json.dumps({"generated_at": generated_at, "items": items}, indent=2) + "\n"
 
 
@@ -427,3 +428,54 @@ def test_publish_same_size_feed_with_matching_timestamp_seconds(public_clone, pu
 
     for rel in FEED_PATHS:
         assert (repo / rel).read_bytes() == expected[rel]
+
+@pytest.mark.parametrize("problem", ["regression", "mismatch", "missing-baseline", "audit"])
+def test_publish_rejects_invalid_feed_before_push(public_clone, problem):
+    repo, origin = public_clone
+    original = {"id": "a", "title": "A", "claim_url": "https://example.com/a",
+                "first_seen": "2026-10-01T00:00:00Z"}
+    _write_feed(repo, [original])
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "baseline")
+    _git(repo, "push", "-q", "origin", "main")
+
+    candidate = dict(original, title="Changed")
+    if problem == "regression":
+        candidate["first_seen"] = "2026-10-20T00:00:00Z"
+    _write_feed(repo, [candidate])
+    if problem == "mismatch":
+        (repo / FEED_FALLBACK).write_text(_feed([]), encoding="utf-8")
+    if problem == "missing-baseline":
+        _git(repo, "rm", "-q", "-f", FEED_WEB.as_posix())
+        _git(repo, "commit", "-q", "-m", "remove baseline")
+        _git(repo, "push", "-q", "origin", "main")
+        _write_feed(repo, [candidate])
+    if problem == "audit":
+        (repo / "scripts" / "audit_free_surface_data.py").write_text(
+            "raise SystemExit('high severity finding')\n", encoding="utf-8"
+        )
+
+    calls = []
+    base = _gh_recorder(calls)
+
+    def runner(cmd, **kwargs):
+        if cmd[:3] == ["gh", "pr", "list"]:
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "42\n", "")
+        return base(cmd, **kwargs)
+
+    with pytest.raises(ClaimsSyncError):
+        publish_public_feed(repo, runner=runner)
+    assert not _git(origin, "branch", "--list", STICKY_BRANCH)
+    assert not any(c[1:3] in (["pr", "create"], ["pr", "close"]) for c in calls)
+    assert any("--disable-auto" in c for c in calls)
+
+
+def test_unexplained_title_change_requires_manual_merge(public_clone):
+    repo, _ = public_clone
+    _write_feed(repo, [{"id": "a", "title": "Renamed", "claim_url": "https://example.com/a"}])
+    calls = []
+    result = publish_public_feed(repo, runner=_gh_recorder(calls))
+    assert result["pushed"] is True
+    assert result["auto_merge"] is False
+    assert not any(c[1:3] == ["pr", "merge"] and "--auto" in c for c in calls)

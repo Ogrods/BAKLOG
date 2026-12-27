@@ -246,6 +246,11 @@ def handle_internal_free_claims_enrich(handler: SimpleHTTPRequestHandler) -> Non
 
     root = s.data_root()
     auto_path = root / s.FREE_CLAIMS_AUTO_PATH
+    selected_scrape = _scrape_path(s, root)
+    if selected_scrape.resolve() != auto_path.resolve():
+        from fetchers.build_free_claims import _seed_local_scrape
+
+        _seed_local_scrape(root, auto_path, selected_scrape)
     input_path = root / s.FREE_CLAIMS_INPUT_PATH
     auto_doc = s._read_optional_json(auto_path) or {}
     input_doc = s._read_optional_json(input_path) or {}
@@ -365,6 +370,32 @@ def handle_internal_free_claims_preview(handler: SimpleHTTPRequestHandler) -> No
             return
 
     from fetchers.build_free_claims import preview_publish_items, require_manual_approval_enabled
+    from shared.claims_history import (
+        load_history,
+        load_origin_main_feed,
+        merge_history,
+        newest_published_rows,
+        reconcile_first_seen,
+    )
+
+    remote_feed = load_origin_main_feed(root)
+    live_items = list(
+        newest_published_rows(
+            [root / s.FREE_CLAIMS_BUILT_PATH, root / "curated" / "free_claims.fallback.json"],
+            remote_feed,
+        ).values()
+    )
+    preview_history, _, _ = load_history(
+        root,
+        root / s.FREE_CLAIMS_AUTO_PATH,
+        published=[root / s.FREE_CLAIMS_BUILT_PATH, root / "curated" / "free_claims.fallback.json"],
+        include_git=False,
+        strict=False,
+    )
+    if remote_feed is not None:
+        preview_history = merge_history([{"items": list(preview_history.values())}, remote_feed])
+    auto_list = reconcile_first_seen(auto_list, preview_history, fill_missing=False)
+    manual_list = reconcile_first_seen(manual_list, preview_history, fill_missing=True)
 
     approved_ids = {
         str(item_id).strip()
@@ -393,11 +424,6 @@ def handle_internal_free_claims_preview(handler: SimpleHTTPRequestHandler) -> No
         for item_id in (premium_only_ids_payload or [])
         if str(item_id).strip()
     }
-
-    built_doc = s._read_optional_json(root / s.FREE_CLAIMS_BUILT_PATH) or {}
-    live_items = [
-        it for it in (built_doc.get("items") or []) if isinstance(it, dict)
-    ]
 
     items = preview_publish_items(
         manual_items=manual_list,
@@ -434,6 +460,12 @@ def handle_internal_free_claims_preview(handler: SimpleHTTPRequestHandler) -> No
 
 def handle_internal_free_claims_get(handler: SimpleHTTPRequestHandler) -> None:
     s = _srv()
+    from urllib.parse import parse_qs, urlsplit
+
+    query = parse_qs(urlsplit(getattr(handler, "path", "") or "").query)
+    if query.get("runs") == ["1"]:
+        s._send_json(handler, HTTPStatus.OK, s.MANAGER.claims_status())
+        return
     root = s.data_root()
     approved_doc = s._read_optional_json(_approved_path(s, root)) or {}
     approved_ids = approved_doc.get("ids") or []
@@ -563,17 +595,39 @@ def handle_internal_free_claims_approved_put(handler: SimpleHTTPRequestHandler) 
 def handle_internal_free_claims_sync(handler: SimpleHTTPRequestHandler) -> None:
     """Commit + push claims/ in the sibling baklog-internal clone."""
     s = _srv()
-    from shared.claims_sync import ClaimsSyncError, sync_claims_decisions
+    from shared.claims_run_state import ClaimsRunStateError
+    from shared.claims_sync import ClaimsSyncError, pull_claims_decisions, sync_claims_decisions
 
     payload, err = s._read_json_body(handler)
     if err:
         payload = {}
-    message = str((payload or {}).get("message") or "").strip()[:200]
+    payload = payload or {}
+    message = str(payload.get("message") or "").strip()[:200]
+    prepare = payload.get("prepare") is True
+    for_publish = payload.get("for_publish") is True
     try:
-        result = sync_claims_decisions(
-            s.data_root(),
-            message=message or "claims: owner decisions from admin",
-        )
+        with s.MANAGER.claims_publish_guard(publish=prepare or for_publish):
+            root = s.data_root()
+            if prepare:
+                result = pull_claims_decisions(root)
+            else:
+                if for_publish:
+                    from shared import claims_feed_publish
+
+                    try:
+                        claims_feed_publish.validate_publish_candidate(root)
+                    except ClaimsSyncError:
+                        claims_feed_publish._disable_open_feed_automerge(
+                            subprocess.run, claims_feed_publish._public_repo_slug()
+                        )
+                        raise
+                result = sync_claims_decisions(
+                    root,
+                    message=message or "claims: owner decisions from admin",
+                )
+    except ClaimsRunStateError as exc:
+        s._send_json(handler, HTTPStatus.CONFLICT, {"ok": False, "error": str(exc)})
+        return
     except ClaimsSyncError as exc:
         s._send_json(handler, HTTPStatus.CONFLICT, {"ok": False, "error": str(exc)})
         return
@@ -587,10 +641,15 @@ def handle_internal_free_claims_dispatch(handler: SimpleHTTPRequestHandler) -> N
     """Push the local built free-claims feed to the sticky refresh PR."""
     s = _srv()
     from shared.claims_feed_publish import publish_public_feed
+    from shared.claims_run_state import ClaimsRunStateError
     from shared.claims_sync import ClaimsSyncError
 
     try:
-        result = publish_public_feed(s.data_root())
+        with s.MANAGER.claims_publish_guard(publish=True):
+            result = publish_public_feed(s.data_root())
+    except ClaimsRunStateError as exc:
+        s._send_json(handler, HTTPStatus.CONFLICT, {"ok": False, "error": str(exc)})
+        return
     except ClaimsSyncError as exc:
         s._send_json(handler, HTTPStatus.BAD_GATEWAY, {"ok": False, "error": str(exc)})
         return

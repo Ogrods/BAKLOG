@@ -26,7 +26,7 @@ import {
   gameKey,
   normalizeGame,
   ratingValue,
-  steamRatingValue,
+  reviewSourcesTitle,
   hltbMain,
   chipStatusKey,
   priorityScore,
@@ -174,7 +174,22 @@ export function applyPrefsChange(patch = {}, options = {}) {
   }
 }
 
+function syncReviewSourceTitles() {
+  const sources = reviewSourcesTitle();
+  const filter = document.getElementById("minRatingLabel");
+  if (filter) filter.title = `Show games whose Steam/MC score is at least this value. ${sources}`;
+  const input = document.getElementById("minRating");
+  if (input) input.title = `Show games whose Steam/MC score is at least this value. ${sources}`;
+  const header = document.querySelector('th[data-sort="steam_review_percent"]');
+  if (header) header.title = `${sources} Metacritic scores are shown with an MC marker. Click to sort; click again to reverse`;
+  const best = document.querySelector(".dash-versus-col--rated .dash-versus-col-head");
+  if (best) best.title = `Backlog games with the highest Steam/MC scores. ${sources}`;
+  const scatter = document.getElementById("chartScatterTitle");
+  if (scatter) scatter.title = `HLTB main hours vs Steam/MC. ${sources}`;
+}
+
 export function renderActiveFilterPills() {
+  syncReviewSourceTitles();
   const wrap = document.getElementById("activeFilterPills");
   if (!wrap) return;
   const pills = collectActiveFilters();
@@ -192,7 +207,7 @@ export function renderActiveFilterPills() {
   }
   wrap.classList.remove("hidden");
   wrap.innerHTML = pills.map(p => `
-    <button type="button" class="active-filter-pill" data-kind="${escapeAttr(p.kind)}" data-value="${escapeAttr(p.value)}" aria-label="Remove filter: ${escapeAttr(p.label)}" title="Remove this filter">
+    <button type="button" class="active-filter-pill" data-kind="${escapeAttr(p.kind)}" data-value="${escapeAttr(p.value)}" aria-label="Remove filter: ${escapeAttr(p.label)}" title="${p.kind === "minRating" || p.kind === "dealSteals" ? escapeAttr(`${reviewSourcesTitle()} Remove this filter`) : "Remove this filter"}">
       ${escapeHtml(p.label)}
       <span class="active-filter-pill-x" aria-hidden="true">×</span>
     </button>
@@ -872,8 +887,8 @@ export function renderSummary() {
     const backlog = itchGames.filter(g => getPersonal(g).status === "backlog" && (!hideNonGames || itchIsGame(g)));
     const totalHltb = backlog.reduce((s, g) => s + (hltbMain(g) || 0), 0);
     const backlogHltbTitle = hltbBacklogHoursTitle(totalHltb, backlog, 'Sum of HLTB main hours on itch backlog');
-    const rated = itchGames.filter(g => steamRatingValue(g) > 0 && (!hideNonGames || itchIsGame(g)));
-    const avg = rated.length ? (rated.reduce((s, g) => s + steamRatingValue(g), 0) / rated.length).toFixed(0) : " - ";
+    const rated = itchGames.filter(g => ratingValue(g) > 0 && (!hideNonGames || itchIsGame(g)));
+    const avg = rated.length ? (rated.reduce((s, g) => s + ratingValue(g), 0) / rated.length).toFixed(0) : " - ";
     const fetched = state.libraryMeta.itch?.fetched_at ? new Date(state.libraryMeta.itch.fetched_at).toLocaleString() : "";
     const countLabel = hideNonGames && gamesOnly !== total
       ? `${gamesOnly} of ${total}`
@@ -884,8 +899,8 @@ export function renderSummary() {
       <div class="w-full flex flex-wrap gap-2">
         <div class="summary-stat-chip summary-stat-chip--itch" title="itch.io items in your library">itch.io <span class="text-slate-100 font-semibold ml-1">${countLabel}</span></div>
         <div class="summary-stat-chip summary-stat-chip--itch" title="${escapeAttr(backlogHltbTitle)}">Backlog hours <span class="text-slate-100 font-semibold ml-1"${Math.round(totalHltb) <= 0 && backlogHltbTitle === HLTB_FETCH_TOOLTIP ? ` title="${escapeAttr(HLTB_FETCH_TOOLTIP)}"` : ''}>${formatNum(Math.round(totalHltb))}h</span></div>
-        <div class="summary-stat-chip summary-stat-chip--itch" title="itch.io items with a community rating">Rated <span class="text-slate-100 font-semibold ml-1">${rated.length}</span></div>
-        <div class="summary-stat-chip summary-stat-chip--itch" title="Mean itch.io review % (rated items)">Avg rating <span class="text-slate-100 font-semibold ml-1">${avg}${avg !== " - " ? "%" : ""}</span></div>
+        <div class="summary-stat-chip summary-stat-chip--itch" title="${escapeAttr(`itch.io items with a review score. ${reviewSourcesTitle()}`)}">Rated <span class="text-slate-100 font-semibold ml-1">${rated.length}</span></div>
+        <div class="summary-stat-chip summary-stat-chip--itch" title="${escapeAttr(`Mean review score across rated itch.io items. ${reviewSourcesTitle()}`)}">Avg rating <span class="text-slate-100 font-semibold ml-1">${avg}${avg !== " - " ? "%" : ""}</span></div>
         ${fetched ? `<div class="summary-stat-chip summary-stat-chip--itch text-slate-400" title="Last itch.io library fetch time">Fetched ${escapeHtml(fetched)}</div>` : ""}
         ${statusChips || ""}
       </div>`;

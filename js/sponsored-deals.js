@@ -1172,7 +1172,7 @@ export function sponsoredDealPickCardHtml(item) {
       : s.disc >= 50
         ? 'deal-flag-cut deal-flag-cut--big'
         : 'deal-flag-cut';
-  const rating = s.steam != null ? `${s.steam}%` : '';
+  const rating = sponsorReview(s)?.html || '';
   return `<button type="button"
     class="pick-card sponsored-pick-card relative rounded p-2 text-left w-full${sponsorHouseClass(item)}"
     ${sponsorActionAttrs(item)}
@@ -1230,6 +1230,27 @@ function sponsorFakeStats(item) {
 }
 
 const SP_DASH = '<span class="text-slate-600">-</span>';
+
+/** Combined review display from authored sponsor stats. */
+function sponsorReview(s) {
+  if (s.steam != null) {
+    const title = `Steam review: ${s.steam}%`;
+    return {
+      label: `${s.steam}%`,
+      html: `<span class="review-score" title="${escapeAttr(title)}">${escapeHtml(String(s.steam))}%</span>`,
+      title,
+    };
+  }
+  if (s.mc != null && s.mc > 0 && state.prefs?.mcScoreFallback !== false) {
+    const title = `Metacritic ${s.mc} (no Steam score)`;
+    return {
+      label: `${s.mc} MC`,
+      html: `<span class="review-score" title="${escapeAttr(title)}">${escapeHtml(String(s.mc))} <span class="score-src-mc">MC</span></span>`,
+      title,
+    };
+  }
+  return null;
+}
 
 /** BAKLOG-branded table row (no faux game stats or Deal pill). */
 export function houseTableRowHtml(item, { locationKey = 'lib-row' } = {}) {
@@ -1340,8 +1361,8 @@ export function sponsoredTableRowHtml(item, { isWish: _isWish, locationKey = 'li
     <td class="col-score p-2 text-right">${s.score != null ? s.score : SP_DASH}</td>
     <td class="col-played p-2 text-right text-slate-300">${SP_DASH}</td>
     <td class="col-hltb p-2 text-right text-slate-300">${s.hltb != null ? `${s.hltb}h` : SP_DASH}</td>
-    <td class="col-steam p-2 text-right">${s.steam != null ? `${s.steam}%` : SP_DASH}</td>
-    <td class="col-mc p-2 text-right text-slate-300">${s.mc != null ? s.mc : SP_DASH}</td>
+    <td class="col-steam p-2 text-right" title="${escapeAttr(sponsorReview(s)?.title || 'No review score')}">${sponsorReview(s)?.html || SP_DASH}</td>
+    <td class="col-mc p-2 text-right text-slate-300" title="${escapeAttr(s.mc != null ? `Metacritic: ${s.mc}` : 'No Metacritic score')}">${s.mc != null ? s.mc : SP_DASH}</td>
     <td class="col-price p-2 text-right">${priceCell}</td>
     <td class="col-released p-2 text-slate-300 whitespace-nowrap">${s.year != null ? s.year : SP_DASH}</td>
     <td class="col-lastplayed p-2 text-slate-300">${SP_DASH}</td>
@@ -1365,7 +1386,7 @@ export function sponsoredVersusRowHtml(item, { metric = 'rating', locationKey = 
   const s = sponsorFakeStats(item);
   const scoreLabel = metric === 'hltb'
     ? (s.hltb != null ? `${s.hltb}h` : '')
-    : (s.steam != null ? `${s.steam}%` : '');
+    : (sponsorReview(s)?.label || '');
   const accentCls = metric === 'hltb' ? 'dash-versus-row--fast' : 'dash-versus-row--rated';
   return `<button type="button"
     class="dash-list-row dash-versus-row ${accentCls} sponsored-versus-row${sponsorHouseClass(item)}"
@@ -1378,7 +1399,7 @@ export function sponsoredVersusRowHtml(item, { metric = 'rating', locationKey = 
         ${sponsorBadgeHtml(item, 'sponsored-versus-badge')}
       </span>
     </span>
-    <span class="text-slate-400 sponsored-versus-score">${escapeHtml(scoreLabel)}</span>
+    <span class="text-slate-400 sponsored-versus-score">${metric !== 'hltb' && sponsorReview(s) ? sponsorReview(s).html : escapeHtml(scoreLabel)}</span>
     ${sponsorDismissHtml(item)}
   </button>`;
 }
@@ -1393,7 +1414,7 @@ export function sponsoredCoopPickRowHtml(item, locationKey = 'dash-coop-online')
     ? `<img class="coop-pick-cover" src="${escapeAttr(coverUrl)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
     : `<div class="coop-pick-cover placeholder flex items-center justify-center text-slate-500 text-xs">Ad</div>`;
   const s = sponsorFakeStats(item);
-  const rating = s.steam != null ? `${s.steam}%` : '';
+  const rating = sponsorReview(s)?.html || '';
   return `<button type="button"
     class="coop-pick-row sponsored-coop-row${sponsorHouseClass(item)}"
     ${sponsorActionAttrs(item)}
@@ -1412,14 +1433,14 @@ export function sponsoredCoopPickRowHtml(item, locationKey = 'dash-coop-online')
 // missing values omit the chip rather than inventing scores.
 function sponsoredFeatureStatsHtml(s) {
   const chips = [
-    s.steam != null ? { label: 'Steam', value: `${s.steam}%`, cls: ' is-rating' } : null,
-    s.mc != null ? { label: 'Metacritic', value: String(s.mc), cls: ' is-mc' } : null,
+    s.steam != null ? { label: 'Steam', value: `${s.steam}%`, cls: ' is-rating', title: `Steam review: ${s.steam}%` } : null,
+    s.mc != null ? { label: 'Metacritic', value: String(s.mc), cls: ' is-mc', title: `Metacritic: ${s.mc}` } : null,
     s.hltb != null ? { label: 'Main story', value: `${s.hltb}h`, cls: '' } : null,
     s.year != null ? { label: 'Released', value: String(s.year), cls: '' } : null,
   ].filter(Boolean);
   if (!chips.length) return '';
   return chips
-    .map(c => `<span class="sponsored-feature-stat${c.cls}">
+    .map(c => `<span class="sponsored-feature-stat${c.cls}"${c.title ? ` title="${escapeAttr(c.title)}"` : ''}>
         <span class="sponsored-feature-stat-value">${escapeHtml(c.value)}</span>
         <span class="sponsored-feature-stat-label">${escapeHtml(c.label)}</span>
       </span>`)

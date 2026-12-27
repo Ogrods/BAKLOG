@@ -1837,8 +1837,8 @@
               </div>
             </div>
             <div class="dash-card">
-              <h3 class="text-sm font-semibold text-slate-200 mb-2">
-                HLTB vs Steam rating
+              <h3 id="chartScatterTitle" class="text-sm font-semibold text-slate-200 mb-2" title="HLTB main hours vs Steam/MC. Uses Steam reviews, with Metacritic standing in when a game has no Steam score or fewer than 50 Steam reviews.">
+                HLTB vs Steam/MC
               </h3>
               <div class="dash-chart-wrap tall">
                 <canvas id="chartScatter"></canvas>
@@ -1883,7 +1883,7 @@
                   <div class="dash-versus-col dash-versus-col--rated">
                     <div
                       class="dash-versus-col-head"
-                      title="Backlog games with the highest Steam review %"
+                      title="Backlog games with the highest Steam/MC scores. Uses Steam reviews, with Metacritic standing in when a game has no Steam score or fewer than 50 Steam reviews."
                     >
                       <span class="dash-versus-dot"></span>Best rated
                     </div>
@@ -1976,7 +1976,7 @@
                 <col class="col-score" style="width: 60px" />
                 <col class="col-played" style="width: 64px" />
                 <col class="col-hltb" style="width: 112px" />
-                <col class="col-steam" style="width: 76px" />
+                <col class="col-steam" style="width: 112px" />
                 <col class="col-mc" style="width: 52px" />
                 <col class="col-price" style="width: 138px" />
                 <col class="col-released" style="width: 120px" />
@@ -2058,7 +2058,7 @@
                     class="col-steam p-2 text-right"
                     title="Steam review %. When a game has no Steam score, or Steam has fewer than 50 reviews, Metacritic can stand in (shown with an MC marker). Click to sort; click again to reverse"
                   >
-                    Steam %
+                    Steam/MC
                   </th>
                   <th
                     data-sort="metacritic_score"
@@ -2517,7 +2517,9 @@
             <span class="drawer-section-label">Refine</span>
           </div>
           <label class="block text-xs text-slate-300"
-            >Min rating %
+            id="minRatingLabel"
+            title="Show games whose Steam/MC score is at least this value. Uses Steam reviews, with Metacritic standing in when a game has no Steam score or fewer than 50 Steam reviews."
+            >Min Steam/MC
             <span id="minRatingVal" class="text-slate-100">0</span>
             <input
               id="minRating"

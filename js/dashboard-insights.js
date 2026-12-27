@@ -10,6 +10,9 @@ import {
   ratingValue,
   shownRatingValue,
   reviewScoreLabel,
+  reviewScoreHtml,
+  reviewScoreTitle,
+  reviewSourcesTitle,
   hasEnoughReviews,
   steamRatingValue,
   itchIsGame,
@@ -284,7 +287,7 @@ export function buildMegaLibraryContext(games) {
   for (const g of games) {
     const st = getPersonal(g).status || "backlog";
     const playMin = combinedPlaytime(g);
-    const rating = steamRatingValue(g);
+    const rating = ratingValue(g);
     const hltb = hltbMain(g);
     const row = { g, st, playMin, rating, hltb };
 
@@ -446,16 +449,16 @@ export function buildInsightPool(games, snapIn, ctxIn) {
 
   const rated = ctxIn
     ? gamesFromMegaCtx(ctxIn, "rated")
-    : games.filter((g) => steamRatingValue(g) > 0);
+    : games.filter((g) => ratingValue(g) > 0);
   if (rated.length) {
     const avg = ctxIn
       ? Math.round(
           ctxIn.rated.reduce((s, r) => s + r.rating, 0) / ctxIn.rated.length,
         )
       : Math.round(
-          rated.reduce((s, g) => s + steamRatingValue(g), 0) / rated.length,
+          rated.reduce((s, g) => s + ratingValue(g), 0) / rated.length,
         );
-    add(`Average review: <strong>${avg}%</strong>`);
+    add(`Average review: <strong title="${escapeAttr(`Mean review score across rated games. ${reviewSourcesTitle()}`)}">${avg}%</strong>`);
   }
 
   const withDate = games
@@ -492,7 +495,7 @@ export function buildInsightPool(games, snapIn, ctxIn) {
   const snap = snapIn || getLibrarySnapshot(games);
   if (games.length > 0) {
     const mendoza = Math.round(snap.mendozaLine);
-    add(`Mendoza line: <strong>${mendoza}%</strong>`, METRIC_WEIGHT.moderate);
+    add(`Mendoza line: <strong title="${escapeAttr(`Median review score of your backlog. ${reviewSourcesTitle()}`)}">${mendoza}%</strong>`, METRIC_WEIGHT.moderate);
   }
 
   const tracked = ctxIn
@@ -704,6 +707,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
       family: familyForLabel(label),
       w: opts.weight ?? METRIC_WEIGHT.normal,
       iconTitle: opts.iconTitle,
+      reviewTitle: opts.reviewTitle,
     });
   };
   const W = METRIC_WEIGHT;
@@ -946,6 +950,8 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
       "is-amber",
       `${topRated.name} · ${reviewScoreLabel(topRated)}`,
       "top-rated unplayed",
+      `${escapeHtml(topRated.name)} · ${reviewScoreHtml(topRated)}`,
+      { reviewTitle: reviewScoreTitle(topRated) },
     );
 
   const compAvg = completionAverage(snap);
@@ -1213,7 +1219,7 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
       `${luckSwing.name} · ${luckAdjustedRating(luckSwing, snap.rBar)}%`,
       "luck-adjusted",
       null,
-      { weight: W.cryptic },
+      { weight: W.cryptic, reviewTitle: reviewScoreTitle(luckSwing) },
     );
   }
 
@@ -1588,8 +1594,8 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
       "is-amber",
       `${darling.g.name} · ${darling.score}`,
       "critics' darling",
-      null,
-      { weight: W.moderate },
+      `${escapeHtml(darling.g.name)} · <span class="review-score" title="Metacritic: ${escapeAttr(String(darling.score))}">${escapeHtml(String(darling.score))}</span>`,
+      { weight: W.moderate, reviewTitle: `Metacritic: ${darling.score}` },
     );
   }
   const overrated = overratedLeader(games);
@@ -1994,12 +2000,28 @@ export function buildMarqueeItems(games, snapIn, ctxIn) {
   });
 }
 
+const COMBINED_REVIEW_METRICS = new Set([
+  "avg review score", "avg backlog review", "of library rated", "median review score",
+  "league avg rating", "90%+ unplayed", "80%+ unplayed", "barrel rate",
+  "cleanup candidates", "clutch picks", "quick-win speed index", "BV+ leader",
+  "avg BV+ (100 = avg)", "Genre+", "weakest Genre+", "Store+", "below Mendoza",
+  "Average review", "Quick wins ready", "Mendoza line", "top WAR", "Top WAR pick",
+]);
+
+function withReviewSources(tip, key) {
+  if (!tip || !COMBINED_REVIEW_METRICS.has(key)) return tip;
+  return `${tip} ${reviewSourcesTitle()}`;
+}
+
 /** Inner HTML for `.dash-marquee-track`: one copy of the chips, twice (seamless loop). */
 export function renderMarqueeTrackInner(items) {
   if (!items.length) return "";
   const itemHtml = items
     .map((it) => {
-      const chipTip = marqueeTip(it.label);
+      const baseTip = withReviewSources(marqueeTip(it.label), metricKeyForLabel(it.label));
+      const chipTip = it.reviewTitle
+        ? [baseTip, it.reviewTitle].filter(Boolean).join(" ")
+        : baseTip;
       const chipTitle = chipTip ? ` title="${escapeAttr(chipTip)}"` : "";
       const iconTip =
         it.iconTitle && !chipTip ? ` title="${escapeAttr(it.iconTitle)}"` : "";
@@ -2067,8 +2089,9 @@ export function startInsightRotation(insights) {
     _insightFadeTimer = setTimeout(() => {
       const html = htmlList[i % htmlList.length];
       el.innerHTML = html;
-      const tip = insightTip(html);
-      el.title = tip || "";
+      const tip = withReviewSources(insightTip(html), metricKeyForInsight(html));
+      const review = el.querySelector(".review-score[title]");
+      el.title = [tip, review?.getAttribute("title")].filter(Boolean).join(" ");
       el.classList.add("is-visible");
     }, 250);
   };

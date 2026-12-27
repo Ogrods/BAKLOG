@@ -3,7 +3,7 @@
 
 import { STATUS_CHIP_DEFS } from './state.js';
 import { escapeAttr, escapeHtml, formatNum } from './dom-util.js';
-import { gameKey, normalizeGame, hltbMain, ratingValue, steamRatingValue, libraryCoverFor, sanitizeCoverUrl, chipStatusKey } from './game-core.js';
+import { gameKey, normalizeGame, hltbMain, ratingValue, steamRatingValue, reviewScoreLabel, reviewScoreTitle, reviewSourcesTitle, libraryCoverFor, sanitizeCoverUrl, chipStatusKey } from './game-core.js';
 import { gameGenresCanonical } from './genres.js';
 import { getPersonal } from './personal-storage.js';
 import { focusGame } from './table-ui.js';
@@ -528,7 +528,7 @@ export function computeDashboardAggregates(games) {
     else if (steamRatingValue(g) > 0) reviewBuckets.Mixed++;
     else reviewBuckets.Unreviewed++;
 
-    const rating = steamRatingValue(g);
+    const rating = ratingValue(g);
     if (rating > 0) {
       ratedSum += rating;
       ratedCount++;
@@ -561,6 +561,8 @@ export function computeDashboardAggregates(games) {
       scatterPts.push({
         x: hrs,
         y: rating,
+        reviewLabel: reviewScoreLabel(g),
+        reviewTitle: reviewScoreTitle(g),
         label: g.name,
         key: gameKey(g),
         status: st || 'backlog',
@@ -643,7 +645,7 @@ function updateEraTooltip(chart, labelHit, decadeStats, evt) {
   ].filter(Boolean);
   el.innerHTML = `
     <div class="era-title" style="color:${labelHit.era.textColor}">${escapeHtml(labelHit.era.label)} <span style="font-weight:400;opacity:0.85">(${labelHit.era.start}–${end})</span></div>
-    ${rows.map(([k, v]) => `<div class="era-row"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`).join("")}
+    ${rows.map(([k, v]) => `<div class="era-row"${k === "Avg review" ? ` title="${escapeAttr(`Mean review score across rated games from this era. ${reviewSourcesTitle()}`)}"` : ""}><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`).join("")}
   `;
   const wrap = chart.canvas.parentElement;
   const x = evt.x + 12;
@@ -1030,7 +1032,7 @@ function renderScatterList(hits) {
     return `<button type="button" class="dash-scatter-list-row" data-key="${escapeAttr(pt.key)}" title="Jump to ${escapeAttr(pt.label)} in Library">
       ${coverHtml}
       <span class="dash-scatter-list-name">${escapeHtml(pt.label)}</span>
-      <span class="dash-scatter-list-meta" title="Steam review % · HLTB main hours">${pt.y}% · ${pt.x}h</span>
+      <span class="dash-scatter-list-meta" title="${escapeAttr(`${pt.reviewTitle || "No review score"} · HLTB main hours`)}">${escapeHtml(pt.reviewLabel ?? `${pt.y}%`)} · ${pt.x}h</span>
     </button>`;
   }).join('');
 
@@ -1273,7 +1275,7 @@ export function renderDashboardCharts(games, aggIn) {
   if (reviewHeadlineEl) {
     if (ratedTotal) {
       reviewHeadlineEl.innerHTML = `<strong>${positivePct}%</strong> positive`;
-      reviewHeadlineEl.title = `${positivePct}% of rated games are Mostly Positive or better`;
+      reviewHeadlineEl.title = `${positivePct}% of games with Steam reviews are Mostly Positive or better on Steam`;
     } else {
       reviewHeadlineEl.innerHTML = '<strong>-</strong> no rated games';
       reviewHeadlineEl.title = 'No Steam review scores in library yet';
@@ -1491,7 +1493,7 @@ export function renderDashboardCharts(games, aggIn) {
           },
           grid: { color: "#334155" },
         },
-        y: { title: { display: true, text: "Steam review %", color: "#94a3b8" }, min: 0, max: 100, ticks: { color: "#94a3b8" }, grid: { color: "#334155" } },
+        y: { title: { display: true, text: "Steam/MC", color: "#94a3b8" }, min: 0, max: 100, ticks: { color: "#94a3b8" }, grid: { color: "#334155" } },
       },
       plugins: {
         legend: { display: false },
@@ -1514,7 +1516,7 @@ export function renderDashboardCharts(games, aggIn) {
             },
             label(ctx) {
               const pt = scatterPts[ctx.dataIndex];
-              return pt ? `${pt.x}h · ${pt.y}%` : "";
+              return pt ? [`${pt.x}h · ${pt.reviewLabel ?? `${pt.y}%`}`, pt.reviewTitle].filter(Boolean) : "";
             },
           },
         },

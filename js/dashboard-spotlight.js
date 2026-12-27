@@ -12,6 +12,8 @@ import {
   scoreInfoFor,
   steamRatingValue,
   reviewScoreLabel,
+  reviewScoreHtml,
+  reviewScoreTitle,
   steamAppIdFromGame,
   spotlightArtCandidates,
   hasEnoughReviews,
@@ -1024,8 +1026,7 @@ export function pickSpotlightGames(games, snapIn) {
         .map((g) => {
           const deal = getDealInfo(g);
           const cut = effectiveDiscountPercent(g);
-          const ratingLabel = reviewScoreLabel(g);
-          const metaParts = [`<strong>${escapeHtml(ratingLabel)}</strong> review`];
+          const metaParts = [`${reviewScoreHtml(g, "strong")} review`];
           if (cut > 0) {
             metaParts.push(
               `<strong class="dash-spotlight-cut ${cutBucketClass(cut)}">-${cut}%</strong> off`,
@@ -1063,7 +1064,7 @@ export function pickSpotlightGames(games, snapIn) {
       score: rating + 11,
       metaParts: [
         `<strong>${mvp.war} WAR</strong>`,
-        `<strong>${escapeHtml(reviewScoreLabel(mvp.g))}</strong> review`,
+        `${reviewScoreHtml(mvp.g, "strong")} review`,
         `<strong>${escapeHtml(hltbStr)}</strong> main`,
       ],
     });
@@ -1445,7 +1446,6 @@ export function spotlightInnerHtml(g) {
   const candidates = spotlightArtCandidates(g);
   const art = candidates[0] || "";
   const candidateAttr = escapeAttr(candidates.join("|"));
-  const rating = reviewScoreLabel(g);
   const status = getPersonal(g).status || "backlog";
   const statusLabel =
     g.store === "wishlist"
@@ -1469,7 +1469,7 @@ export function spotlightInnerHtml(g) {
     ? [storeGlyph, ...customMeta]
     : [
         storeGlyph,
-        `<strong>${escapeHtml(rating)}</strong> review`,
+        `${reviewScoreHtml(g, "strong")} review`,
         ...(secondaryStat ? [secondaryStat] : []),
         escapeHtml(statusLabel),
       ];
@@ -1484,7 +1484,7 @@ export function spotlightInnerHtml(g) {
     <div class="dash-spotlight-body">
       <span class="dash-spotlight-eyebrow"${eyebrowTitleAttr}>${escapeHtml(displayEyebrow)}</span>
       <span class="dash-spotlight-title">${escapeHtml(g.name)}</span>
-      <span class="dash-spotlight-meta" title="Review score · HLTB main · status (or sale info)">${renderMetaParts(metaParts)}</span>
+      <span class="dash-spotlight-meta" title="${escapeAttr(g._spotlightAd ? "HLTB main · status (or sale info)" : reviewScoreTitle(g))}">${renderMetaParts(metaParts)}</span>
     </div>
     <div class="dash-spotlight-veil" aria-hidden="true"></div>`;
 }

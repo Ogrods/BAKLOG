@@ -6,7 +6,8 @@ import {
   normalizeGame,
   ratingValue,
   shownRatingValue,
-  reviewScoreCellHtml,
+  scoreInfoFor,
+  reviewScoreHtml,
   reviewScoreLabel,
   hltbMain,
   hasEnoughReviews,
@@ -60,7 +61,7 @@ export function pickCardHtml(g, opts = {}) {
         ${earlyAccessRibbonHtml(g)}
       </div>
       <div class="text-xs text-slate-200 mt-1 truncate font-medium">${escapeHtml(g.name)}</div>
-      <div class="text-xs text-slate-400 flex justify-between"><span>${rating}</span><span>${h != null ? `${h}h` : ""}</span></div>
+      <div class="text-xs text-slate-400 flex justify-between"><span>${reviewScoreHtml(g)}</span><span>${h != null ? `${h}h` : ""}</span></div>
     </div>`;
 }
 
@@ -91,7 +92,7 @@ export function dealCardHtml(g) {
     ? `<span class="deal-flag-low" title="${d.lowKind === "year" ? "1-year low" : "All-time low"}">★ ${d.lowKind === "year" ? "1yr" : "low"}</span>`
     : "";
   const dropFlag = dealDroppedBadgeHtml(g);
-  const rating = g.steam_review_percent != null || g.metacritic_score != null ? reviewScoreCellHtml(g) : "";
+  const rating = scoreInfoFor(g).source ? reviewScoreHtml(g) : "";
   const ownedTxt = isOwnedByTitle(g.name) ? '<span class="text-amber-400/80 shrink-0">own</span>' : "";
   const shop = d && d.shop ? d.shop : "";
   const wishlistTarget = g.wishlist_store || g.store_target || (g.manual ? "manual" : "steam");

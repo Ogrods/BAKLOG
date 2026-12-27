@@ -110,6 +110,13 @@ jobs:
         if: steps.reuse.outputs.reuse != 'true'
         run: ruff check .
 
+      - name: Validate free-claims feed against PR base
+        if: github.event_name == 'pull_request' && steps.reuse.outputs.reuse != 'true'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python shared/claims_feed_validate.py --base-ref "$BASE_SHA"
+
       # --force-sugar streams a live "NN%" progress bar to the Actions log even
       # though it is not a TTY, so a long run shows how far it has gotten instead
       # of looking hung. --durations=20 prints the slowest tests at the end.

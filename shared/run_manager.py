@@ -11,9 +11,11 @@ import threading
 import time
 import uuid
 from collections import deque
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from shared import claims_run_state
 from shared.dev_server_pids import pid_alive as _pid_alive
 from shared.dev_server_pids import terminate_pid as _terminate_pid_native
 from shared.install_paths import data_root
@@ -487,6 +489,8 @@ class RunManager:
         restore_durable: bool = True,
     ) -> None:
         self._runs_dir = runs_dir if runs_dir is not None else profile_runs_dir()
+        self._claims_state_dir = runs_dir
+        self._claims_publishing = 0
         self._runs_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         # Three parallel lanes, each cap=1: fetcher (library/wishlist/prices),
@@ -957,11 +961,122 @@ class RunManager:
                 f"abandoning it and advancing the queue",
             )
 
+    def _flush_claims_history(self) -> set[str]:
+        doc = claims_run_state.read(self)
+        recorded: set[str] = set()
+        for summary in doc["pending_history"]:
+            profile_id = str(summary.get("profile_id") or _active_profile_id())
+            if profile_id == _active_profile_id():
+                hist_file = _run_history_path()
+            else:
+                hist_file = profile_runs_dir(profile_id=profile_id) / "history.json"
+            existing = _load_run_history_from(hist_file)
+            if not any(h.get("id") == summary.get("id") for h in existing):
+                self._append_history(summary, profile_id=profile_id)
+            recorded.add(str(summary.get("id")))
+            claims_run_state.history_recorded(self, str(summary.get("id")))
+        return recorded
+
+    def _retry_claims_finishes(self) -> bool:
+        with claims_run_state.LOCK:
+            pending = getattr(self, "_claims_pending_finishes", None)
+            if not pending:
+                return True
+            for run_id, run in list(pending.items()):
+                try:
+                    claims_run_state.finish(self, run)
+                except (OSError, claims_run_state.ClaimsRunStateError):
+                    return False
+                pending.pop(run_id, None)
+            return True
+
+    def claims_status(self) -> dict[str, Any]:
+        self._retry_claims_finishes()
+        with self._lock:
+            candidates = list(self._pending)
+            for run in (self._active, self._enrich_active, self._internal_active):
+                if run is not None and run not in candidates:
+                    candidates.append(run)
+            # Cancellation can remove a run from the queue before its process exits.
+            for run in self._runs_by_id.values():
+                if (
+                    claims_run_state.is_claims_run(run)
+                    and not run._finalized
+                    and run not in candidates
+                    and run.profile_id == _active_profile_id()
+                ):
+                    candidates.append(run)
+            active = [
+                run.to_summary()
+                for run in candidates
+                if claims_run_state.is_claims_run(run) and not run._finalized
+            ]
+        try:
+            doc = claims_run_state.read(self)
+        except claims_run_state.ClaimsRunStateError as exc:
+            return {
+                "active": active,
+                "interrupted": [
+                    {
+                        "id": "unknown",
+                        "key": "buildClaims",
+                        "label": "Build free claims feed",
+                        "note": str(exc),
+                    }
+                ],
+                "sync_blocked": str(exc),
+                "publish_blocked": str(exc),
+            }
+        interrupted = list(doc["interrupted"].values())
+        active_ids = {a["id"] for a in active}
+        leftover = [e for rid, e in doc["active"].items() if rid not in active_ids]
+        for entry in leftover:
+            if not entry.get("dry_run"):
+                interrupted.append(dict(entry, interrupted=True))
+
+        sync_blocked = None
+        publish_blocked = None
+        if active:
+            sync_blocked = "A free-claims fetch or build is running. Wait for it to finish."
+            publish_blocked = sync_blocked
+        elif any(e.get("key") == "buildClaims" for e in interrupted):
+            publish_blocked = (
+                "The last free-claims build was interrupted. Rebuild the feed before publishing."
+            )
+        return {
+            "active": active,
+            "interrupted": interrupted,
+            "sync_blocked": sync_blocked,
+            "publish_blocked": publish_blocked,
+        }
+
+    @contextmanager
+    def claims_publish_guard(self, *, publish: bool = True):
+        with self._lock:
+            self._claims_publishing += 1
+        try:
+            status = self.claims_status()
+            reason = status["publish_blocked"] if publish else status["sync_blocked"]
+            if reason:
+                raise claims_run_state.ClaimsRunStateError(reason)
+            yield
+        finally:
+            with self._lock:
+                self._claims_publishing -= 1
+
     def _reap_orphan_processes(self) -> None:
+        recovered: set[str] = set()
+        try:
+            claims_run_state.recover(self)
+            recovered = self._flush_claims_history()
+        except (OSError, claims_run_state.ClaimsRunStateError) as exc:
+            print(f"[runs] claims recovery failed: {exc!r}", file=sys.stderr, flush=True)
         for entry in _read_active_runs():
             pid = int(entry.get("pid") or 0)
             if _pid_alive(pid):
                 _terminate_pid(pid)
+            if str(entry.get("id")) in recovered:
+                continue
             summary = {
                 "id": entry.get("id", "?"),
                 "key": entry.get("key", "?"),
@@ -981,6 +1096,30 @@ class RunManager:
         with self._lock:
             pending = list(self._pending)
             actives = [self._active, self._enrich_active, self._internal_active]
+        claims_runs: list[Run] = []
+        for run in [*pending, *actives]:
+            if run is not None and claims_run_state.is_claims_run(run) and run not in claims_runs:
+                claims_runs.append(run)
+        for run in claims_runs:
+            with run._lock:
+                if run._finalized:
+                    continue
+                try:
+                    claims_run_state.finish(self, run, shutdown=True)
+                except (OSError, claims_run_state.ClaimsRunStateError) as exc:
+                    # The active journal entry remains for recovery on next start.
+                    print(
+                        f"[runs] claims shutdown state write failed: {exc!r}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    continue
+                run._finalized = True
+        try:
+            self._flush_claims_history()
+        except (OSError, claims_run_state.ClaimsRunStateError) as exc:
+            print(f"[runs] claims history write failed: {exc!r}", file=sys.stderr, flush=True)
+
         kill_pids: list[int] = []
         for run in pending:
             changed, pids = run.cancel()
@@ -1108,6 +1247,11 @@ class RunManager:
                     "an admin job is already running; "
                     "wait for it to finish before starting another"
                 )
+            if key in claims_run_state.CLAIMS_JOBS and self._claims_publishing:
+                raise ValueError(
+                    "free claims are being synced or published; "
+                    "wait for that to finish before starting another job"
+                )
             pid = profile_id or _active_profile_id()
             run = Run(
                 key,
@@ -1116,6 +1260,12 @@ class RunManager:
                 internal=True,
                 extra_args=extra_args or [],
             )
+            with claims_run_state.LOCK:
+                if claims_run_state.is_claims_run(run) and not self._retry_claims_finishes():
+                    raise ValueError(
+                        "could not save the previous free-claims run state; try again"
+                    )
+                claims_run_state.start(self, run)
             self._pending.append(run)
             self._runs_by_id[run.id] = run
             self._internal_queue.put(run)
@@ -1422,6 +1572,18 @@ class RunManager:
             if run._finalized:
                 return
             run._finalized = True
+        if claims_run_state.is_claims_run(run):
+            with claims_run_state.LOCK:
+                try:
+                    if not self._retry_claims_finishes():
+                        raise OSError("previous claims completion is not yet saved")
+                    claims_run_state.finish(self, run)
+                except (OSError, claims_run_state.ClaimsRunStateError) as exc:
+                    # Leave the journal entry in place so publishing remains blocked.
+                    if not hasattr(self, "_claims_pending_finishes"):
+                        self._claims_pending_finishes = {}
+                    self._claims_pending_finishes[run.id] = run
+                    print(f"[runs] claims state write failed: {exc!r}", file=sys.stderr, flush=True)
         if not run._finished.is_set():
             if run.ended_at is None:
                 run.ended_at = time.time()

@@ -28,6 +28,7 @@ ZERO_SHA = "0" * 40
 PYTEST_NO_TESTS_COLLECTED = 5
 JS_SUFFIXES = (".js", ".mjs")
 JS_ROOTS = ("js/", "web/", "tests/", "scripts/")
+FEED_FILES = {"web/free-claims.json", "curated/free_claims.fallback.json"}
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -116,6 +117,14 @@ def plan(files: list[str], repo: Path) -> tuple[list[str], list[str], list[str]]
     vitest = [
         f for f in existing if f.endswith(JS_SUFFIXES) and f.startswith(JS_ROOTS)
     ]
+    if FEED_FILES.intersection(files):
+        for name in ("tests/test_claims_feed_validate.py",):
+            if (repo / name).is_file():
+                pytest_targets.add(name)
+        feed_test = "tests/coderabbit-scores-0937.test.js"
+        if (repo / feed_test).is_file() and feed_test not in vitest:
+            vitest.append(feed_test)
+
     deleted_py = [f for f in files if f.endswith(".py") and not (repo / f).is_file()]
     deleted_js = [
         f for f in files
@@ -203,13 +212,26 @@ def main() -> int:
     for note in skip_notes:
         print(f"[pre-push] {note}")
     ruff, pytest_targets, vitest = plan(files, repo)
-    if not (ruff or pytest_targets or vitest):
+    feed_changed = bool(FEED_FILES.intersection(files))
+    if not (ruff or pytest_targets or vitest or feed_changed):
         if not skip_notes:
             print("[pre-push] No code changes to test.")
         return 0
 
     ok = True
     py = _python(repo)
+    if feed_changed:
+        validator = repo / "shared" / "claims_feed_validate.py"
+        if validator.is_file():
+            cmd = [py, str(validator), "--root", str(repo)]
+            try:
+                _git(repo, "rev-parse", "--verify", "origin/main")
+            except subprocess.CalledProcessError:
+                print("[pre-push] cannot read origin/main baseline for free-claims feed", file=sys.stderr)
+                ok = False
+            else:
+                cmd.extend(["--base-ref", "origin/main"])
+                ok &= _run("free-claims feed validation", cmd, repo)
     if ruff:
         ok &= _run(f"ruff on {len(ruff)} file(s)", [py, "-m", "ruff", "check", *ruff], repo)
     if pytest_targets:

@@ -189,6 +189,20 @@ jobs:
             review-report.json
           if-no-files-found: warn
 
+      - name: Validate rebuilt free-claims feed
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--before /tmp/landing-before.json --json-out /tmp/claims-validation.json)
+          if [ "${{ steps.source.outputs.mode }}" = "internal" ]; then
+            args+=(--approved "$BAKLOG_FREE_CLAIMS_APPROVED")
+            if [ -f "$INTERNAL_DIR/claims/free_claims.auto.json" ]; then
+              args+=(--scrape curated/free_claims.auto.json --before-scrape "$INTERNAL_DIR/claims/free_claims.auto.json")
+            fi
+          fi
+          python shared/claims_feed_validate.py "${args[@]}"
+
       - name: Fingerprint gate
         id: gate
         run: |
@@ -227,14 +241,20 @@ jobs:
               --manual free-claims.input.json
             code=$?
             set -e
-            if [ "$code" -eq 0 ]; then echo "auto_merge=true" >> "$GITHUB_OUTPUT";
-            elif [ "$code" -eq 3 ]; then echo "auto_merge=false" >> "$GITHUB_OUTPUT";
+            if [ "$code" -eq 0 ]; then AUTO_MERGE=true;
+            elif [ "$code" -eq 3 ]; then AUTO_MERGE=false;
             else exit "$code"; fi
           else
             ADDED=$(python3 -c "import json; print(len(json.load(open('/tmp/claims-fp-diff.json'))['added']))")
-            if [ "$ADDED" -eq 0 ]; then echo "auto_merge=true" >> "$GITHUB_OUTPUT";
-            else echo "auto_merge=false" >> "$GITHUB_OUTPUT"; fi
+            if [ "$ADDED" -eq 0 ]; then AUTO_MERGE=true;
+            else AUTO_MERGE=false; fi
           fi
+          TITLE_CHANGES=$(python3 -c "import json; print(len(json.load(open('/tmp/claims-validation.json'))['title_changes']))")
+          if [ "$TITLE_CHANGES" -ne 0 ]; then
+            echo "Existing claim titles changed without an owner override; human review required."
+            AUTO_MERGE=false
+          fi
+          echo "auto_merge=$AUTO_MERGE" >> "$GITHUB_OUTPUT"
 
       - name: Push autopilot decisions + scrape to private repo
         if: steps.source.outputs.mode == 'internal' && env.DRY_RUN != 'true'
@@ -330,6 +350,23 @@ jobs:
             exit 0
           fi
           git commit -m "Refresh free-claims feed"
+
+          if [ "$AUTO_MERGE" != "true" ]; then
+            # Revoke any earlier auto-merge request before exposing this revision.
+            EXISTING_PRS=$(gh pr list --head chore/claims-feed-refresh --state open --json number --jq '.[].number')
+            for EXISTING_PR in $EXISTING_PRS; do
+              ENABLED=$(gh pr view "$EXISTING_PR" --json autoMergeRequest --jq '.autoMergeRequest != null')
+              if [ "$ENABLED" = "true" ]; then
+                echo "Disabling auto-merge on #$EXISTING_PR before pushing."
+                gh pr merge "$EXISTING_PR" --disable-auto
+                ENABLED=$(gh pr view "$EXISTING_PR" --json autoMergeRequest --jq '.autoMergeRequest != null')
+              fi
+              if [ "$ENABLED" != "false" ]; then
+                echo "::error::Could not confirm auto-merge is disabled on #$EXISTING_PR; refusing to push."
+                exit 1
+              fi
+            done
+          fi
 
           git push -u origin HEAD:chore/claims-feed-refresh --force
 

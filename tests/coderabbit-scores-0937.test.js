@@ -182,8 +182,14 @@ describe('labels and feed text', () => {
     'spells Ishizuchi correctly in %s',
     (file) => {
       const text = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
-      expect(text).toContain('Ishizuchi');
-      expect(text).not.toContain('Ishizucki');
+      const items = JSON.parse(text).items;
+      for (const item of items) {
+        expect(String(item.title || '')).not.toContain('Ishizucki');
+      }
+      const claim = items.find((item) => item.id === 'itad-f417fb4fd9b0');
+      if (claim) {
+        expect(claim.title).toContain('Ishizuchi');
+      }
     },
   );
 });

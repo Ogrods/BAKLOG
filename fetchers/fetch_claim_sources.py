@@ -13,6 +13,12 @@ import requests
 
 from fetchers._base import configure_stdout, refuse_empty_result
 from fetchers._progress import RunStats, started
+from shared.claims_history import (
+    ClaimsHistoryError,
+    earliest_first_seen,
+    load_history,
+    rows_by_id,
+)
 from shared.free_claims_sources import (
     EPIC_FREE_GAMES_URL,
     GAMERPOWER_ATTRIBUTION,
@@ -251,14 +257,39 @@ def main() -> int:
     items, counts = collect_claims(sources, stats=stats)
     fetched_at = datetime.now(UTC).isoformat()
 
-    existing_by_id, prior_count = _load_existing_items(args.output)
+    is_default_output = args.output.resolve() == OUTPUT_PATH.resolve()
+    carry_by_id: dict[str, dict] | None = None
+    history_doc: dict | None = None
+    if is_default_output:
+        root = Path.cwd()
+        try:
+            existing_by_id, scrapes, warnings = load_history(root, args.output)
+        except ClaimsHistoryError as exc:
+            stats.error(str(exc))
+            return stats.finish("fetch_claim_sources", t0, exit_code=1)
+        for warning in warnings:
+            stats.warn(warning)
+        if scrapes:
+            history_doc = scrapes[0]
+            carry_by_id = {
+                key: existing_by_id.get(key, row)
+                for key, row in rows_by_id(history_doc).items()
+            }
+            prior_count = sum(1 for row in history_doc["items"] if isinstance(row, dict))
+        else:
+            # Published feeds provide metadata, but do not resurrect removed scrape rows.
+            carry_by_id = {}
+            prior_count = 0
+    else:
+        existing_by_id, prior_count = _load_existing_items(args.output)
     if existing_by_id:
         items = [
             carry_claim_enrichment(item, existing_by_id.get(str(item.get("id") or "").strip()))
             for item in items
         ]
     _stamp_last_seen(items, fetched_at)
-    if existing_by_id:
+    carry_source = existing_by_id if carry_by_id is None else carry_by_id
+    if carry_source:
         # A source that raised (network/parse hiccup) is absent from `counts`,
         # unlike a source that genuinely returned 0 (key present, value 0). When
         # at least one other source succeeded, carry that failed source's prior
@@ -270,7 +301,7 @@ def main() -> int:
             present_ids = {str(it.get("id") or "").strip() for it in items}
             carried = [
                 row
-                for row in existing_by_id.values()
+                for row in carry_source.values()
                 if str(row.get("source") or "") in failed_sources
                 and str(row.get("id") or "").strip() not in present_ids
             ]
@@ -282,6 +313,13 @@ def main() -> int:
                 items.extend(carried)
 
     _stamp_first_seen(items, existing_by_id, fetched_at)
+    if is_default_output:
+        for item in items:
+            prior = existing_by_id.get(str(item.get("id") or "").strip())
+            if prior:
+                first = earliest_first_seen(prior.get("first_seen"), item.get("first_seen"))
+                if first:
+                    item["first_seen"] = first
 
     # Refuse to clobber a good feed with nothing (e.g. every source failed) —
     # mirrors the library fetcher exit-2 contract.
@@ -294,7 +332,15 @@ def main() -> int:
     if code is not None:
         return stats.finish("fetch_claim_sources", t0, exit_code=code)
 
-    prior_sources = set(_load_prior_source_counts(args.output).keys())
+    if is_default_output:
+        raw_sources = (history_doc or {}).get("sources") or {}
+        prior_sources = (
+            {str(k) for k in raw_sources if str(k).strip()}
+            if isinstance(raw_sources, dict)
+            else set()
+        )
+    else:
+        prior_sources = set(_load_prior_source_counts(args.output).keys())
     vanished_sources = prior_sources - set(counts.keys())
     if vanished_sources:
         present_sources = {str(it.get("source") or "").strip() for it in items if isinstance(it, dict)}

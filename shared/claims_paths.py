@@ -90,6 +90,18 @@ def resolve_scrape_path(repo_root: Path, local: Path | None = None) -> Path:
     return local
 
 
+def approved_write_lock(path: Path):
+    """Serialize admin saves and builder rewrites without adding files to the repo."""
+    import hashlib
+    import tempfile
+
+    from shared.personal_lock import personal_file_lock
+
+    key = os.path.normcase(str(Path(path).resolve()))
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return personal_file_lock(Path(tempfile.gettempdir()) / "baklog-claims-locks" / digest)
+
+
 def resolve_auto_decisions_path(repo_root: Path) -> Path | None:
     env = os.environ.get(AUTO_DECISIONS_ENV, "").strip()
     if env:

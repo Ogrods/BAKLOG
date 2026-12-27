@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-27T20:54:29.067078+00:00",
+  "generated_at": "2026-12-27T21:58:18.919345+00:00",
   "items": [
     {
       "id": "epic-monument-valley-3-e8f642",
       "store": "epic",
       "title": "Monument Valley 3",
       "claim_url": "https://store.epicgames.com/en-US/p/monument-valley-3-e8f642",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3132930/c0db70a357f790d3ab1ec4058f9bc746297032a4/header.jpg?t=1775663813",
+      "header_image": "https://cdn1.epicgames.com/spt-assets/4b555b48044646f78cb7a98425cc083e/monument-valley-3-128ta.png",
       "genres": [],
       "blurb": null,
       "ends_at": "2026-12-28T16:00:00Z",
       "steam_appid": 3132930,
       "review_percent": 94,
       "source": "epic",
-      "first_seen": "2026-12-27T20:54:17Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3555",
@@ -27,7 +27,7 @@
       "steam_appid": 2708790,
       "review_percent": 50,
       "source": "gamerpower",
-      "first_seen": "2026-12-26T05:04:58Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3915",
@@ -41,7 +41,7 @@
       "steam_appid": 3612720,
       "review_percent": 50,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T22:35:27Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3910",
@@ -53,7 +53,7 @@
       "blurb": "Memoria is free on GOG right now, DRM-free to keep. Memoria is a point-and-click fantasy adventure set in The Dark Eye universe, following two heroes separated by 500 years.",
       "ends_at": "2026-12-28T23:59:00Z",
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3913",
@@ -67,7 +67,7 @@
       "steam_appid": 5157060,
       "review_percent": 67,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3914",
@@ -81,7 +81,7 @@
       "steam_appid": 278570,
       "review_percent": 78,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3912",
@@ -95,7 +95,7 @@
       "steam_appid": 4454880,
       "review_percent": 100,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-819",
@@ -109,7 +109,7 @@
       "steam_appid": 1051900,
       "review_percent": 72,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3697",
@@ -123,7 +123,7 @@
       "steam_appid": 4216630,
       "review_percent": 74,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3676",
@@ -137,7 +137,7 @@
       "steam_appid": 3743180,
       "review_percent": 68,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3628",
@@ -151,7 +151,7 @@
       "steam_appid": 3542420,
       "review_percent": 76,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3911",
@@ -165,7 +165,7 @@
       "steam_appid": 3536140,
       "review_percent": 100,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-1669",
@@ -179,7 +179,7 @@
       "steam_appid": 1773460,
       "review_percent": 88,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3771",
@@ -193,7 +193,7 @@
       "steam_appid": 5041880,
       "review_percent": 89,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3096",
@@ -207,7 +207,7 @@
       "steam_appid": 3102000,
       "review_percent": 78,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3595",
@@ -221,7 +221,7 @@
       "steam_appid": 3973630,
       "review_percent": 96,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3386",
@@ -235,7 +235,7 @@
       "steam_appid": 1244190,
       "review_percent": 100,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3887",
@@ -400,7 +400,7 @@
       "steam_appid": 4465030,
       "review_percent": 88,
       "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "gamerpower-3446",
@@ -438,11 +438,11 @@
       "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1112890/header.jpg?t=1765996920",
       "genres": [],
       "blurb": "Calico",
-      "ends_at": "2027-01-08T05:06:22Z",
+      "ends_at": "2027-01-10T21:32:37Z",
       "steam_appid": 1112890,
       "review_percent": 86,
       "source": "itad",
-      "first_seen": "2026-12-25T05:06:22Z"
+      "first_seen": "2026-12-27T21:32:37Z"
     },
     {
       "id": "itad-7a07ae8c61de",

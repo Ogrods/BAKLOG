@@ -48,7 +48,7 @@ export function collectActiveFilters() {
     pills.push({ kind: "coop", value: coopMode, label: COOP_FILTER_LABELS[coopMode] || coopMode });
   }
   const minR = +(sp.minRating || 0);
-  if (minR > 0) pills.push({ kind: "minRating", value: String(minR), label: `Rating ≥ ${minR}%` });
+  if (minR > 0) pills.push({ kind: "minRating", value: String(minR), label: `Steam/MC ≥ ${minR}` });
   const maxH = sp.maxHours == null ? 200 : +sp.maxHours;
   if (maxH < 200) pills.push({ kind: "maxHours", value: String(maxH), label: `HLTB ≤ ${maxH}h` });
   if (state.prefs.hltbBucket != null) {

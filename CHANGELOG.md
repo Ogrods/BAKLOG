@@ -37,6 +37,10 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+### Changed
+
+- The Steam % column is now Steam/MC. Dashboard cards, charts, and averages use the same Steam or Metacritic scores, and hovering over a review score shows where it comes from
+
 ## [0.9.37] - 2026-12-26
 
 ### Changed

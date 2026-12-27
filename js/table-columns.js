@@ -21,7 +21,7 @@ export const TABLE_COLUMNS = [
   { id: 'score', label: 'Score', defaultVisible: { library: false, wishlist: false, itch: false } },
   { id: 'played', label: 'Played', defaultVisible: { library: true, wishlist: false, itch: true } },
   { id: 'hltb', label: 'HLTB M/E/C', defaultVisible: { library: true, wishlist: true, itch: true } },
-  { id: 'steam', label: 'Steam %', defaultVisible: { library: true, wishlist: true, itch: true } },
+  { id: 'steam', label: 'Steam/MC', defaultVisible: { library: true, wishlist: true, itch: true } },
   { id: 'mc', label: 'MC', defaultVisible: { library: false, wishlist: false, itch: false } },
   { id: 'price', label: 'Price', defaultVisible: { library: true, wishlist: true, itch: true } },
   { id: 'released', label: 'Released', defaultVisible: { library: true, wishlist: true, itch: true } },

@@ -9685,7 +9685,7 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
 .table-hide-steam col.col-steam {
   width: 0;
 }
-.col-steam .score-src-mc {
+.score-src-mc {
   font-size: 0.65em;
   font-weight: 600;
   letter-spacing: 0.04em;

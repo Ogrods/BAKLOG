@@ -319,6 +319,14 @@ table.mirror-table {
   letter-spacing: 0.04em;
 }
 
+.score-src-mc {
+  font-size: 0.65em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgb(148 163 184);
+  vertical-align: super;
+}
+
 .mirror-table tr:last-child td {
   border-bottom: none;
 }

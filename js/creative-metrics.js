@@ -10,6 +10,8 @@ import {
   ratingValue,
   shownRatingValue,
   reviewScoreLabel,
+  reviewScoreHtml,
+  reviewScoreTitle,
   combinedPlaytime,
   playSessionCount,
   parseLastPlayedMs,
@@ -290,6 +292,8 @@ export function computeCreativeMetrics(games, snap) {
       price: cheapPrice,
       rating: cheapRating,
       scoreLabel: reviewScoreLabel(cheapGame),
+      reviewHtml: reviewScoreHtml(cheapGame),
+      reviewTitle: reviewScoreTitle(cheapGame),
     };
   if (freeCount > 0) out.freePile = freeCount;
 
@@ -326,6 +330,7 @@ export function computeCreativeMetrics(games, snap) {
       name: guilty.name,
       rating: shownRatingValue(guilty),
       scoreLabel: reviewScoreLabel(guilty),
+      reviewHtml: reviewScoreHtml(guilty),
     };
   }
 
@@ -480,7 +485,7 @@ export function computeSpotlightSuperlatives(games, _snap) {
     const r = ratingValue(maxShelfGame);
     const shown = shownRatingValue(maxShelfGame);
     const parts = [`<strong>${formatNum(maxShelfDays)}</strong> days on shelf`];
-    if (shown > 0) parts.push(`<strong>${escapeHtml(reviewScoreLabel(maxShelfGame))}</strong> review`);
+    if (shown > 0) parts.push(`${reviewScoreHtml(maxShelfGame, "strong")} review`);
     push(
       maxShelfGame,
       "Gathering dust",
@@ -523,7 +528,7 @@ export function computeSpotlightSuperlatives(games, _snap) {
   if (cheapGame) {
     push(cheapGame, "Cheap thrill", cheapRating + 10, [
       `<strong>${escapeHtml(formatDollar(cheapPrice))}</strong>`,
-      `<strong>${escapeHtml(reviewScoreLabel(cheapGame))}</strong> review`,
+      `${reviewScoreHtml(cheapGame, "strong")} review`,
     ]);
   }
 
@@ -536,7 +541,7 @@ export function computeSpotlightSuperlatives(games, _snap) {
     // Only spotlight genuinely low-rated finishes (not Replay-worthy titles).
     if (gr > 0 && gr <= 75) {
       push(guilty, "Guilty pleasure", gr + 5, [
-        `<strong>${escapeHtml(reviewScoreLabel(guilty))}</strong> review`,
+        `${reviewScoreHtml(guilty, "strong")} review`,
         "finished anyway",
       ]);
     }
@@ -550,7 +555,7 @@ export function computeSpotlightSuperlatives(games, _snap) {
     const shown = shownRatingValue(platinum);
     push(platinum, "Completionist", r > 0 ? r + 8 : SABER_SPOTLIGHT_SCORE, [
       "<strong>100%</strong> complete",
-      ...(shown > 0 ? [`<strong>${escapeHtml(reviewScoreLabel(platinum))}</strong> review`] : []),
+      ...(shown > 0 ? [`${reviewScoreHtml(platinum, "strong")} review`] : []),
     ]);
   }
 
@@ -604,7 +609,7 @@ export function appendCreativeInsights(entries, games, snap, W = {}) {
   }
   if (m.guiltyPleasure) {
     add(
-      `Guilty pleasure: <strong>${escapeHtml(m.guiltyPleasure.name)}</strong> · ${escapeHtml(m.guiltyPleasure.scoreLabel || `${m.guiltyPleasure.rating}%`)}`,
+      `Guilty pleasure: <strong>${escapeHtml(m.guiltyPleasure.name)}</strong> · ${m.guiltyPleasure.reviewHtml}`,
       moderate,
     );
   }
@@ -732,8 +737,8 @@ export function appendCreativeMarqueeChips(push, games, snap, W = {}) {
       "",
       `${m.cheapestThrill.name} · ${formatDollar(m.cheapestThrill.price)} · ${m.cheapestThrill.scoreLabel || `${m.cheapestThrill.rating}%`}`,
       "cheapest thrill",
-      null,
-      { weight: friendly },
+      `${escapeHtml(m.cheapestThrill.name)} · ${escapeHtml(formatDollar(m.cheapestThrill.price))} · ${m.cheapestThrill.reviewHtml}`,
+      { weight: friendly, reviewTitle: m.cheapestThrill.reviewTitle },
     );
   }
   if (m.freePile != null) {

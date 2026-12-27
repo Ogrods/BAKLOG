@@ -38,7 +38,7 @@ export const METRIC_TIPS = {
   'non-stop at 8h/day': 'Backlog HLTB hours ÷ 8 hours per day.',
 
   // Ratings
-  'avg review score': 'Mean Steam (or store) review % across rated games.',
+  'avg review score': 'Mean review score across rated games.',
   'avg backlog review': 'Mean review % among backlog games that have a rating.',
   'of library rated': 'Share of library with a review score on record.',
   'median review score': 'Median review % across rated games.',
@@ -242,11 +242,11 @@ export const METRIC_TIPS = {
   'Avg HLTB main': 'Average main-story HLTB hours across backlog games.',
   'Longest unplayed': 'Longest HLTB backlog game you have never played.',
   'Top deal': 'Wishlist item with the best deal score right now.',
-  'Average review': 'Mean Steam review % across library games that have a Steam score.',
+  'Average review': 'Mean review score across library games that have a review score.',
   'Newest add': 'Most recently added game by date.',
   'Hours per game': 'Total hours played ÷ number of games in library.',
   'Quick wins ready': 'Backlog games ≥75% rated with HLTB ≤ quick-win max hours.',
-  'Hidden gems': '90%+ rated, enough reviews, zero playtime.',
+  'Hidden gems': '90%+ Steam reviews, enough reviews, zero playtime.',
   'Clutch pick': 'Best leverage pick: strong rating, on sale, short HLTB.',
   'Mendoza line':
     'Mendoza line = median store review % across your backlog - replacement-level. WAR scores how far above or below this baseline each pick sits.',

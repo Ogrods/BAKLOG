@@ -687,7 +687,7 @@ export function priorityScore(g) {
   return review / Math.log2(h + 2);
 }
 
-/** Tooltip for the Steam % cell, naming the score source and review count. */
+/** Tooltip for the Steam/MC cell, naming the score source and review count. */
 export function reviewScoreTitle(g) {
   const s = scoreInfoFor(g);
   if (s.source === 'steam') {
@@ -714,12 +714,24 @@ export function reviewScoreLabel(g) {
   return ' - ';
 }
 
-/** Steam % cell body: Steam %, raw Metacritic with an MC marker, or " - ". */
+/** Steam/MC cell body: Steam %, raw Metacritic with an MC marker, or " - ". */
 export function reviewScoreCellHtml(g) {
   const s = scoreInfoFor(g);
   if (s.source === 'steam') return `${s.raw}%`;
   if (s.source === 'mc') return `${s.raw} <span class="score-src-mc">MC</span>`;
   return ' - ';
+}
+
+/** Review score with its source tooltip, for use outside the main table. */
+export function reviewScoreHtml(g, tag = 'span') {
+  return `<${tag} class="review-score" title="${escapeAttr(reviewScoreTitle(g))}">${reviewScoreCellHtml(g)}</${tag}>`;
+}
+
+/** Describe the sources behind combined review statistics and filters. */
+export function reviewSourcesTitle() {
+  return state.prefs?.mcScoreFallback !== false
+    ? `Uses Steam reviews, with Metacritic standing in when a game has no Steam score or fewer than ${MIN_REVIEW_COUNT} Steam reviews.`
+    : 'Uses Steam reviews only. Metacritic fallback is turned off.';
 }
 
 export function isHiddenGem(g) {

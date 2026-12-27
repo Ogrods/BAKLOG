@@ -3,7 +3,7 @@
 
 import { state } from './state.js';
 import { escapeAttr, escapeHtml, formatNum } from './dom-util.js';
-import { gameKey, hltbMain, ratingValue, shownRatingValue, hasEnoughReviews, reviewScoreLabel, reviewScoreTitle, coverFallbackFor, libraryCoverFor, itchIsGame, combinedPlaytime, storeBadgeHtml, formatDollar } from './game-core.js';
+import { reviewScoreHtml, reviewSourcesTitle, gameKey, hltbMain, ratingValue, shownRatingValue, hasEnoughReviews, reviewScoreLabel, reviewScoreTitle, coverFallbackFor, libraryCoverFor, itchIsGame, combinedPlaytime, storeBadgeHtml, formatDollar } from './game-core.js';
 import { affiliateUrl, hasLiveAffiliates } from './affiliate.js';
 import { freeItchCount, paidItchCount, itchSpendTotal } from './sabermetrics.js';
 import { gameGenresCanonical } from './genres.js';
@@ -91,7 +91,7 @@ function coopPickRowHtml(g) {
   return `<button type="button" class="coop-pick-row" data-action="coop-pick-jump" data-key="${escapeAttr(key)}" title="Jump to ${escapeAttr(g.name)} in Library">
             <img class="coop-pick-cover" src="${escapeAttr(cover)}" alt="" loading="lazy" onerror="window.coverFallback(this)" />
             <span class="coop-pick-name-wrap"><span class="coop-pick-name">${escapeHtml(g.name)}</span>${storeBadgeHtml(g)}</span>
-            <span class="coop-pick-rating" title="${escapeAttr(reviewScoreTitle(g))}">${escapeHtml(reviewScoreLabel(g))}</span>
+            <span class="coop-pick-rating" title="${escapeAttr(reviewScoreTitle(g))}">${reviewScoreHtml(g)}</span>
           </button>`;
 }
 
@@ -282,12 +282,12 @@ export function renderDashboardPicksVersus(games) {
   const fastKeys = new Set(fast.map(g => gameKey(g)));
   const crossKeys = new Set([...ratedKeys].filter(k => fastKeys.has(k)));
 
-  const row = (g, scoreFn, accentCls) => {
+  const row = (g, scoreHtmlFn, accentCls) => {
     const cover = libraryCoverFor(g);
     const key = gameKey(g);
     const isCross = crossKeys.has(key);
     const star = isCross ? ' <span class="dash-versus-star" title="Also in the other list">*</span>' : "";
-    return `<button type="button" class="dash-list-row dash-versus-row ${accentCls}${isCross ? " is-cross" : ""}" data-action="dash-list-jump" data-key="${escapeAttr(key)}" title="Jump to ${escapeAttr(g.name)} in Library"><img class="dash-list-cover" src="${escapeAttr(cover)}" alt="" loading="lazy" onerror="window.coverFallback(this)" /><span class="dash-row-title flex-1"><span class="truncate">${escapeHtml(g.name)}${star}</span>${storeBadgeHtml(g)}</span><span class="text-slate-400">${escapeHtml(scoreFn(g))}</span></button>`;
+    return `<button type="button" class="dash-list-row dash-versus-row ${accentCls}${isCross ? " is-cross" : ""}" data-action="dash-list-jump" data-key="${escapeAttr(key)}" title="Jump to ${escapeAttr(g.name)} in Library"><img class="dash-list-cover" src="${escapeAttr(cover)}" alt="" loading="lazy" onerror="window.coverFallback(this)" /><span class="dash-row-title flex-1"><span class="truncate">${escapeHtml(g.name)}${star}</span>${storeBadgeHtml(g)}</span><span class="text-slate-400">${scoreHtmlFn(g)}</span></button>`;
   };
 
   const empty = '<p class="text-xs text-slate-400 italic">No matches yet.</p>';
@@ -295,14 +295,14 @@ export function renderDashboardPicksVersus(games) {
   const fastEl = document.getElementById("dashVersusFast");
   if (ratedEl) {
     let html = rated.length
-      ? rated.map(g => row(g, gg => reviewScoreLabel(gg), "dash-versus-row--rated")).join("")
+      ? rated.map(g => row(g, gg => reviewScoreHtml(gg), "dash-versus-row--rated")).join("")
       : empty;
     if (ratedAd) html += sponsoredVersusRowHtml(ratedAd, { metric: 'rating', locationKey: 'dash-versus-rated' });
     ratedEl.innerHTML = html;
   }
   if (fastEl) {
     let html = fast.length
-      ? fast.map(g => row(g, gg => `${hltbMain(gg) || "?"}h`, "dash-versus-row--fast")).join("")
+      ? fast.map(g => row(g, gg => escapeHtml(`${hltbMain(gg) || "?"}h`), "dash-versus-row--fast")).join("")
       : empty;
     if (fastAd) html += sponsoredVersusRowHtml(fastAd, { metric: 'hltb', locationKey: 'dash-versus-fast' });
     fastEl.innerHTML = html;
@@ -532,7 +532,7 @@ function itchStatStripHtml({ videogames, total, backlogged, rated }) {
       <div class="sale-stat-label">Backlog</div>
       <div class="sale-stat-value ${backlogged ? "" : "sale-stat-muted"}">${backlogged ? formatNum(backlogged) : " - "}</div>
     </div>
-    <div class="sale-stat" title="itch.io videogames with a community rating">
+    <div class="sale-stat" title="${escapeAttr(`itch.io videogames with a review score. ${reviewSourcesTitle()}`)}">
       <div class="sale-stat-label">Rated</div>
       <div class="sale-stat-value ${rated ? "" : "sale-stat-muted"}">${rated ? formatNum(rated) : " - "}</div>
     </div>
@@ -568,7 +568,6 @@ function renderItchHeroHtml(candidates) {
   const cover = libraryCoverFor(g);
   const fb = coverFallbackFor(g);
   const key = gameKey(g);
-  const rating = reviewScoreLabel(g);
   const hltb = hltbMain(g);
   const metaParts = [];
   if (g.publisher) metaParts.push(`by ${escapeHtml(g.publisher)}`);
@@ -592,7 +591,7 @@ function renderItchHeroHtml(candidates) {
       <div class="itch-hero-body">
         <div class="itch-hero-head">
           <span class="itch-hero-name">${escapeHtml(g.name)}</span>
-          <span class="itch-hero-rating" title="${escapeAttr(reviewScoreTitle(g))}">${escapeHtml(rating)}</span>
+          <span class="itch-hero-rating" title="${escapeAttr(reviewScoreTitle(g))}">${reviewScoreHtml(g)}</span>
         </div>
         ${metaHtml}
         ${desc}
@@ -658,7 +657,7 @@ export function renderDashboardItchRecap() {
   const segSum = segments.reduce((a, s) => a + s.count, 0);
   const segHtml = segSum
     ? `<div class="itch-distribution">
-        <div class="itch-distribution-label" title="Rated vs unrated vs non-game itch.io items">Library composition</div>
+        <div class="itch-distribution-label" title="${escapeAttr(`Rated vs unrated vs non-game itch.io items. ${reviewSourcesTitle()}`)}">Library composition</div>
         <div class="sale-distribution-bar" role="img" aria-label="itch.io library composition">
           ${segments.map(s => s.count
             ? `<span class="sale-distribution-seg itch-seg-${s.id}" style="flex: ${s.count};" title="${s.label}: ${formatNum(s.count)}"></span>`

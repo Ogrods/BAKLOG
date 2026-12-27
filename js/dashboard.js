@@ -15,6 +15,7 @@ import {
   gameKey,
   hltbMain,
   ratingValue,
+  reviewSourcesTitle,
   normalizeGame,
   combinedPlaytime,
   itchIsGame,
@@ -363,7 +364,9 @@ function updateDashboardMegaInPlace(games, stats, spotlight, spotlightPool, marq
         ${megaHeroDealsTaglineHtml(stats)}`;
   }
   applyMegaHeroCounters(stats);
-  const marqueeKey = marqueeItems.map(it => `${it.glyph}|${it.label}|${it.valueHtml}`).join("\n");
+  const avgPillar = el.querySelector('#dashHeroAvg')?.closest('.dash-hero-pillar');
+  if (avgPillar) avgPillar.title = `Mean review score across rated games. ${reviewSourcesTitle()}`;
+  const marqueeKey = `${reviewSourcesTitle()}\n` + marqueeItems.map(it => `${it.glyph}|${it.label}|${it.valueHtml}|${it.reviewTitle || ''}`).join("\n");
   if (marqueeKey !== _marqueeItemsKey) {
     _marqueeItemsKey = marqueeKey;
     const marquee = document.getElementById('dashboardMarquee');
@@ -431,7 +434,7 @@ function renderDashboardMega(games, snap, agg) {
           <div class="dash-hero-pillar-value" id="dashHeroBacklog"${Math.round(stats.backlogHrs) <= 0 && stats.backlogHltbTitle === HLTB_FETCH_TOOLTIP ? ` title="${escapeAttr(HLTB_FETCH_TOOLTIP)}"` : ''}>${escapeHtml(formatNum(Math.round(stats.backlogHrs)))}h</div>
           <div class="dash-hero-pillar-label">Backlog</div>
         </div>
-        <div class="dash-hero-pillar" title="Mean review % across rated games">
+        <div class="dash-hero-pillar" title="${escapeAttr(`Mean review score across rated games. ${reviewSourcesTitle()}`)}">
           <div class="dash-hero-pillar-value" id="dashHeroAvg">${stats.avgRating === " - " ? " - " : escapeHtml(String(stats.avgRating)) + "%"}</div>
           <div class="dash-hero-pillar-label">Avg review</div>
         </div>

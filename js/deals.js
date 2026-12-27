@@ -10,6 +10,7 @@ import {
   scoreInfoFor,
   reviewScoreCellHtml,
   reviewScoreTitle,
+  reviewSourcesTitle,
   hltbMain,
   coverFallbackFor,
   libraryCoverFor,
@@ -275,7 +276,7 @@ export function dealSaleScoreboardCardHtml({ onSaleCount, totalCount, avgCut, be
 export function dealStealsCardHtml(steals) {
   if (!steals.length) {
     return `<button type="button" class="deal-card-clickable dash-card deal-rail-card text-left w-full" data-action="deal-steals" title="Show wishlist steals (50%+ off, 80%+ rated)">
-      <div class="dash-kpi-label" title="Wishlist games 50%+ off (or historical low) with an 80%+ shown score">Steals waiting</div>
+      <div class="dash-kpi-label" title="Wishlist games 50%+ off (or historical low) with a Steam/MC score of 80 or higher. ${escapeAttr(reviewSourcesTitle())}">Steals waiting</div>
       <div class="text-xs text-slate-400 mt-1">50%+ off or historical low · 80%+ rated</div>
       <div class="text-xs text-slate-400 mt-3">No steals match right now.</div>
     </button>`;
@@ -324,7 +325,7 @@ export function dealStealsCardHtml(steals) {
   return `<div class="dash-card steal-card deal-rail-card" title="50%+ off or historical low · 80%+ rated">
     <div class="flex items-baseline justify-between gap-2">
       <div>
-        <div class="dash-kpi-label" title="Wishlist games 50%+ off (or historical low) with an 80%+ shown score">Steals waiting</div>
+        <div class="dash-kpi-label" title="Wishlist games 50%+ off (or historical low) with a Steam/MC score of 80 or higher. ${escapeAttr(reviewSourcesTitle())}">Steals waiting</div>
         <div class="text-[10px] text-slate-400 mt-0.5">50%+ off or historical low · 80%+ rated</div>
       </div>
       <div class="text-sm font-semibold text-slate-300">${steals.length}</div>

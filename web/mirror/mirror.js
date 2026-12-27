@@ -170,6 +170,32 @@ function mirrorScoreLabel(row) {
   return formatPercent(row?.steamPercent);
 }
 
+function mirrorScoreTitle(row) {
+  if (row?.scoreSource === 'mc' && row.metacritic != null) {
+    const off = row.sortScore != null ? row.sortScore - row.metacritic : 0;
+    const adj = off ? `. Ranked as ${row.sortScore}% (this library's average Steam vs Metacritic gap is ${off > 0 ? '+' : ''}${off})` : '';
+    const count = Number(row.steamReviewCount) || 0;
+    const why = row.steamPercent != null && (row.steamPercent > 0 || (row.steamPercent === 0 && count > 0))
+      ? `Steam has only ${count.toLocaleString()} reviews: ${row.steamPercent}%`
+      : 'no Steam score';
+    return `Metacritic ${row.metacritic} (${why})${adj}`;
+  }
+  if (row?.steamPercent != null && Number.isFinite(Number(row.steamPercent))) {
+    const count = Number(row.steamReviewCount) || 0;
+    const n = count ? ` (${count.toLocaleString()} reviews)` : '';
+    const thin = count >= 50 ? '' : ' - fewer than 50 reviews, so deals and cleanup ignore it';
+    return `Steam review: ${Math.round(Number(row.steamPercent))}%${n}${thin}`;
+  }
+  return 'No review score';
+}
+
+function mirrorScoreHtml(row) {
+  const value = row?.scoreSource === 'mc' && row.metacritic != null
+    ? `${escapeHtml(String(row.metacritic))} <span class="score-src-mc">MC</span>`
+    : escapeHtml(mirrorScoreLabel(row));
+  return `<span class="review-score" title="${escapeHtml(mirrorScoreTitle(row))}">${value}</span>`;
+}
+
 function formatScore(value) {
   if (value == null || !Number.isFinite(Number(value))) return ' - ';
   return String(Math.round(Number(value)));
@@ -221,8 +247,8 @@ function statsCellHtml(row) {
     statsChipHtml('Status', `<span class="${statusClass(row.status)}">${escapeHtml(row.statusLabel)}</span>`),
     statsChipHtml('Played', escapeHtml(formatHours(row.playtimeHours))),
     statsChipHtml('HLTB', escapeHtml(formatHltb(row))),
-    statsChipHtml('Steam %', escapeHtml(mirrorScoreLabel(row))),
-    statsChipHtml('MC', escapeHtml(formatScore(row.metacritic))),
+    statsChipHtml('Steam/MC', mirrorScoreHtml(row)),
+    statsChipHtml('MC', `<span title="${escapeHtml(row.metacritic != null ? `Metacritic: ${row.metacritic}` : 'No Metacritic score')}">${escapeHtml(formatScore(row.metacritic))}</span>`),
     statsChipHtml('Price', escapeHtml(row.priceLabel || ' - ')),
     statsChipHtml('Released', escapeHtml(row.released || ' - ')),
     statsChipHtml('Last played', escapeHtml(row.lastPlayed || ' - ')),
@@ -237,8 +263,8 @@ function rowHtml(row, index) {
         <td data-label="Status"><span class="${statusClass(row.status)}">${escapeHtml(row.statusLabel)}</span></td>
         <td class="col-num" data-label="Played">${formatHours(row.playtimeHours)}</td>
         <td class="col-num" data-label="HLTB">${formatHltb(row)}</td>
-        <td class="col-num col-steam" data-label="Steam %">${escapeHtml(mirrorScoreLabel(row))}</td>
-        <td class="col-num col-mc" data-label="MC">${formatScore(row.metacritic)}</td>
+        <td class="col-num col-steam" data-label="Steam/MC" title="${escapeHtml(mirrorScoreTitle(row))}">${mirrorScoreHtml(row)}</td>
+        <td class="col-num col-mc" data-label="MC" title="${escapeHtml(row.metacritic != null ? `Metacritic: ${row.metacritic}` : 'No Metacritic score')}">${formatScore(row.metacritic)}</td>
         <td class="col-num col-price" data-label="Price">${escapeHtml(row.priceLabel || ' - ')}</td>
         <td class="col-date col-released" data-label="Released">${escapeHtml(row.released || ' - ')}</td>
         <td class="col-date col-lastplayed" data-label="Last played">${escapeHtml(row.lastPlayed || ' - ')}</td>

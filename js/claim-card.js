@@ -281,7 +281,7 @@ export function claimCardHtml(claim) {
   const blurb = blurbText ? `<p class="claim-hero-blurb text-sm text-slate-400 mt-1">${escapeHtml(blurbText)}</p>` : '';
   const reviewPct = reviewPercentValue(claim);
   const review = reviewPct != null
-    ? `<span class="deal-hero-stat" title="Steam review score"><span class="deal-hero-stat-dot deal-hero-stat-dot-review"></span>${reviewPct}%</span>`
+    ? `<span class="deal-hero-stat" title="Steam review: ${reviewPct}%"><span class="deal-hero-stat-dot deal-hero-stat-dot-review"></span>${reviewPct}%</span>`
     : '';
   const ends = formatEndsAt(claim.ends_at);
   const endsHtml = ends ? `<span class="text-xs text-amber-300/90">Ends ${escapeHtml(ends)}</span>` : '';
@@ -328,7 +328,7 @@ export function claimRowsHeaderHtml() {
     <span class="claim-cell-cover"></span>
     <span class="claim-cell-title">Title</span>
     <span class="claim-cell-meta">
-      <span class="claim-cell-review">Review</span>
+      <span class="claim-cell-review" title="Steam review %">Review</span>
       <span class="claim-cell-ends">Ends</span>
     </span>
     <span class="claim-cell-actions"></span>
@@ -356,7 +356,7 @@ export function claimRowHtml(claim) {
       ${claimSourceHtml(claim.source)}
     </span>
     <span class="claim-cell-meta">
-      <span class="claim-cell-review">${review}</span>
+      <span class="claim-cell-review" title="${reviewPct != null ? `Steam review: ${reviewPct}%` : 'No Steam review score'}">${review}</span>
       <span class="claim-cell-ends">${endsHtml}</span>
     </span>
     <span class="claim-cell-actions">
@@ -421,7 +421,7 @@ export function claimDetailPanelHtml(claim, {
         <span class="deal-cut-badge deal-cut-huge claim-cut-fire">100% off</span>
         ${claimSourceHtml(claim.source, { tag: 'a' })}
         ${endsHtml}
-        ${review ? `<span class="claim-detail-review">${escapeHtml(review)}</span>` : ''}
+        ${review ? `<span class="claim-detail-review" title="Steam review: ${reviewPct}%">${escapeHtml(review)}</span>` : ''}
       </div>
       ${blurb}
       ${claimBtn}

@@ -90,7 +90,7 @@
     { icon: "D", cls: "is-amber", label: "Deals", text: "<strong class=\"dash-marquee-cut deal-cut-huge\">-80%</strong> on Rustbloom", tip: "Biggest active discount on a wishlist game right now." },
     { icon: "P", cls: "is-rose", label: "PSN", text: "<strong>597</strong> titles imported", tip: "Titles imported from your PlayStation library." },
     { icon: "B", cls: "is-emerald", label: "Backlog", text: "<strong>2,847h</strong> to clear", tip: "Estimated HowLongToBeat main-story hours across your backlog." },
-    { icon: "R", cls: "", label: "Reviews", text: "<strong>78%</strong> avg across library", tip: "Average review score across rated games in your library." },
+    { icon: "R", cls: "", label: "Reviews", text: "<strong>78%</strong> avg across library", tip: "Average review score across rated games in your library. Uses Steam reviews, with Metacritic standing in when a game has no Steam score or fewer than 50 Steam reviews." },
     { icon: "I", cls: "is-violet", label: "itch.io", text: "<strong>1,044</strong> bundle keys", tip: "itch.io bundle keys in your library." },
     { icon: "W", cls: "is-amber", label: "Wishlist", text: "<strong>14</strong> deals live now", tip: "Wishlist items with an active discount right now." },
     { icon: "C", cls: "is-emerald", label: "Complete", text: "<strong>12%</strong> of library finished", tip: "Finished share of your library, excluding skipped games." },
@@ -149,16 +149,16 @@
   function metaHtml(g) {
     if (g.saleCut != null) {
       const cutCls = g.saleCut >= 75 ? "deal-cut-huge" : g.saleCut >= 50 ? "deal-cut-big" : "";
-      return `<strong>${g.rating}%</strong> review · <strong class="dash-spotlight-cut ${cutCls}">-${g.saleCut}%</strong> off · <strong class="dash-spotlight-price ${cutCls}">${escapeHtml(g.price)}</strong>`;
+      return `<strong title="Steam review: ${escapeHtml(String(g.rating))}%">${g.rating}%</strong> review · <strong class="dash-spotlight-cut ${cutCls}">-${g.saleCut}%</strong> off · <strong class="dash-spotlight-price ${cutCls}">${escapeHtml(g.price)}</strong>`;
     }
-    return `<strong>${g.rating}%</strong> review · <strong>${escapeHtml(g.hltb)}</strong> main · ${escapeHtml(g.status)}`;
+    return `<strong title="Steam review: ${escapeHtml(String(g.rating))}%">${g.rating}%</strong> review · <strong>${escapeHtml(g.hltb)}</strong> main · ${escapeHtml(g.status)}`;
   }
 
   function spotlightBodyHtml(g) {
     return `
         <span class="dash-spotlight-eyebrow"${EYEBROW_TIPS[g.eyebrow] ? ` title="${escapeHtml(EYEBROW_TIPS[g.eyebrow])}"` : ""}>${escapeHtml(g.eyebrow)}</span>
         <span class="dash-spotlight-title">${escapeHtml(g.title)}</span>
-        <span class="dash-spotlight-meta" title="Review % · HLTB main · status (or sale info)">${metaHtml(g)}</span>`;
+        <span class="dash-spotlight-meta" title="Steam review: ${escapeHtml(String(g.rating))}% · HLTB main · status (or sale info)">${metaHtml(g)}</span>`;
   }
 
   function spotlightInnerHtml(g, eager = false) {
@@ -236,7 +236,7 @@
               <div class="dash-hero-pillar-value" id="dashHeroBacklog">0h</div>
               <div class="dash-hero-pillar-label">Backlog</div>
             </div>
-            <div class="dash-hero-pillar" title="Mean review % across rated games">
+            <div class="dash-hero-pillar" title="Mean review score across rated games. Uses Steam reviews, with Metacritic standing in when a game has no Steam score or fewer than 50 Steam reviews.">
               <div class="dash-hero-pillar-value" id="dashHeroAvg">0%</div>
               <div class="dash-hero-pillar-label">Avg review</div>
             </div>

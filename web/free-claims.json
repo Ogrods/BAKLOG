@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-27T20:54:29.067078+00:00",
+  "generated_at": "2026-12-28T19:14:53.054819+00:00",
   "items": [
     {
-      "id": "epic-monument-valley-3-e8f642",
+      "id": "epic-alien-isolation",
       "store": "epic",
-      "title": "Monument Valley 3",
-      "claim_url": "https://store.epicgames.com/en-US/p/monument-valley-3-e8f642",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3132930/c0db70a357f790d3ab1ec4058f9bc746297032a4/header.jpg?t=1775663813",
+      "title": "Alien: Isolation",
+      "claim_url": "https://store.epicgames.com/en-US/p/alien-isolation",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/214490/header.jpg?t=1793034411",
       "genres": [],
       "blurb": null,
-      "ends_at": "2026-12-28T16:00:00Z",
-      "steam_appid": 3132930,
-      "review_percent": 94,
+      "ends_at": "2026-12-29T16:00:00Z",
+      "steam_appid": 214490,
+      "review_percent": 93,
       "source": "epic",
-      "first_seen": "2026-12-27T20:54:17Z"
+      "first_seen": "2026-12-28T19:14:07Z"
     },
     {
       "id": "gamerpower-3555",
@@ -42,18 +42,6 @@
       "review_percent": 50,
       "source": "gamerpower",
       "first_seen": "2026-12-25T22:35:27Z"
-    },
-    {
-      "id": "gamerpower-3910",
-      "store": "gog",
-      "title": "Memoria (GOG) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/memoria-gog-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/6b2e7f484d570.jpg",
-      "genres": [],
-      "blurb": "Memoria is free on GOG right now, DRM-free to keep. Memoria is a point-and-click fantasy adventure set in The Dark Eye universe, following two heroes separated by 500 years.",
-      "ends_at": "2026-12-28T23:59:00Z",
-      "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
     },
     {
       "id": "gamerpower-3913",
@@ -445,23 +433,6 @@
       "first_seen": "2026-12-25T05:06:22Z"
     },
     {
-      "id": "itad-7a07ae8c61de",
-      "store": "steam",
-      "title": "Avatar Legends: The Fighting Game - Tagah Character Pack on Steam",
-      "claim_url": "https://isthereanydeal.com/giveaways/17001/",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5557680/347e3ee36dd381a82a52a7e00eadc27d3462d88e/header.jpg?t=1797908661",
-      "genres": [
-        "Action"
-      ],
-      "blurb": "Avatar Legends: The Fighting Game - Tagah Character Pack",
-      "ends_at": "2027-01-07T20:46:33Z",
-      "steam_appid": 5557680,
-      "review_percent": 79,
-      "source": "itad",
-      "first_seen": "2026-12-24T20:46:33Z",
-      "premium_only": true
-    },
-    {
       "id": "itad-395dfbfbe723",
       "store": "steam",
       "title": "Train Sim World 7 - Metrolink Holiday Train Pack on Steam",
@@ -507,6 +478,35 @@
       "review_percent": 78,
       "source": "itad",
       "first_seen": "2026-06-11T22:48:59Z"
+    },
+    {
+      "id": "gamerpower-3910",
+      "store": "gog",
+      "title": "Memoria (GOG) Giveaway",
+      "claim_url": "https://www.gamerpower.com/open/memoria-gog-giveaway",
+      "header_image": "https://www.gamerpower.com/offers/1b/6b2e7f484d570.jpg",
+      "genres": [],
+      "blurb": "Memoria is free on GOG right now, DRM-free to keep. Memoria is a point-and-click fantasy adventure set in The Dark Eye universe, following two heroes separated by 500 years.",
+      "ends_at": "2026-12-28T23:59:00Z",
+      "source": "gamerpower",
+      "first_seen": "2026-12-25T21:28:59Z"
+    },
+    {
+      "id": "itad-7a07ae8c61de",
+      "store": "steam",
+      "title": "Avatar Legends: The Fighting Game - Tagah Character Pack on Steam",
+      "claim_url": "https://isthereanydeal.com/giveaways/17001/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5557680/347e3ee36dd381a82a52a7e00eadc27d3462d88e/header.jpg?t=1797908661",
+      "genres": [
+        "Action"
+      ],
+      "blurb": "Avatar Legends: The Fighting Game - Tagah Character Pack",
+      "ends_at": "2027-01-07T20:46:33Z",
+      "steam_appid": 5557680,
+      "review_percent": 79,
+      "source": "itad",
+      "first_seen": "2026-12-24T20:46:33Z",
+      "premium_only": true
     },
     {
       "id": "itad-f417fb4fd9b0",

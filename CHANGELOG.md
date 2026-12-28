@@ -37,6 +37,8 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+## [0.9.38] - 2026-12-27
+
 ### Added
 
 - PlayStation library rows show a PS+ pill when a title is from PlayStation Plus rather than purchased, and a lock icon when that Plus license is inactive

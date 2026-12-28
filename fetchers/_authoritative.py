@@ -44,6 +44,8 @@ PSN = library_authoritative(
     "psn_trophies_total",
     "psn_has_platinum",
     "psn_platinum_earned",
+    "psn_plus",
+    "psn_locked",
     "first_played",
     "play_count",
 )

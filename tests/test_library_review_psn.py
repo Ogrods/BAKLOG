@@ -16,7 +16,14 @@ def test_fingerprint_skip_prunes_only_missing_rows(tmp_path, monkeypatch):
         {"store": "psn", "id": "3", "name": "C Other Game"},
     ]
     catalog.write_text(
-        json.dumps({"games": rows, "title_stats_count": 2, "max_last_played": None}),
+        json.dumps(
+            {
+                "games": rows,
+                "title_stats_count": 2,
+                "max_last_played": None,
+                "license_fingerprint": "same-licenses",
+            }
+        ),
         encoding="utf-8",
     )
     personal.write_text(
@@ -30,7 +37,7 @@ def test_fingerprint_skip_prunes_only_missing_rows(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch_psn, "resolve_env", lambda *a, **k: "test-token")
     client = MagicMock()
     client.validate_session.return_value = "tester"
-    client.probe_library_fingerprint.return_value = (2, None)
+    client.probe_library_fingerprint.return_value = (2, None, "same-licenses")
     monkeypatch.setattr(fetch_psn, "PsnClient", lambda *a, **k: client)
     monkeypatch.setattr(fetch_psn, "HltbClient", MagicMock())
     monkeypatch.setattr(fetch_psn, "run_with_heartbeat", lambda fn, *a, **k: fn())

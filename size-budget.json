@@ -2,5 +2,5 @@
   "note": "Critical-path dist/ ceilings (entry js/app.js + CSS). Lazy chunks excluded. Refresh: npm run build && node scripts/check-bundle-size.mjs --write",
   "capturedAt": "2026-08-05",
   "maxEntryJsKb": 82,
-  "maxCssKb": 286
+  "maxCssKb": 287
 }

@@ -1862,26 +1862,10 @@ button[disabled] {
   background: linear-gradient(180deg, #34d399 0%, #047857 100%);
   color: #052017;
 }
-.plat-badge {
-  display: inline-flex;
-  align-items: center;
-  background: linear-gradient(180deg, #e8eef5 0%, #9eb4cc 55%, #6b7f96 100%);
-  color: #0f172a;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  padding: 1px 5px;
-  border-radius: 3px;
-  line-height: 1.4;
-  flex-shrink: 0;
-  border: 1px solid rgba(158, 180, 204, 0.55);
-}
+.plat-badge,
 .psn-plus-pill {
   display: inline-flex;
   align-items: center;
-  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
-  color: #eff6ff;
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.05em;
@@ -1890,6 +1874,15 @@ button[disabled] {
   border-radius: 3px;
   line-height: 1.4;
   flex-shrink: 0;
+}
+.plat-badge {
+  background: linear-gradient(180deg, #e8eef5 0%, #9eb4cc 55%, #6b7f96 100%);
+  color: #0f172a;
+  border: 1px solid rgba(158, 180, 204, 0.55);
+}
+.psn-plus-pill {
+  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+  color: #eff6ff;
 }
 .psn-lock-icon {
   display: inline-flex;

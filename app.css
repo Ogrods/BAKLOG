@@ -1877,6 +1877,31 @@ button[disabled] {
   flex-shrink: 0;
   border: 1px solid rgba(158, 180, 204, 0.55);
 }
+.psn-plus-pill {
+  display: inline-flex;
+  align-items: center;
+  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+  color: #eff6ff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 3px;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+.psn-lock-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fbbf24;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.psn-lock-icon svg {
+  display: block;
+}
 .stale-badge {
   display: inline-flex;
   align-items: center;
@@ -10372,6 +10397,8 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
    collapsed glyph badges into a near-invisible indent before coop pills). */
 #tableWrap.table-phone .game-name-cell .row-meta > *:not(.store-badge),
 #tableWrap.table-phone .game-name-cell .ea-pill,
+#tableWrap.table-phone .game-name-cell .psn-plus-pill,
+#tableWrap.table-phone .game-name-cell .psn-lock-icon,
 #tableWrap.table-phone .game-name-cell .coop-pill {
   flex: 0 0 auto;
   width: auto;

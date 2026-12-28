@@ -259,3 +259,96 @@ def test_entitlement_beta_and_non_game_skipped() -> None:
     assert "Not A Game" not in names
     assert "Beta Build" not in names
     assert "Real Game" in names
+    real = next(g for g in games if g.name == "Real Game")
+    assert real.plus is None
+    assert real.locked is None
+
+
+def _plus_entitlement(*, title_id: str, name: str, active: bool, concept_id: str = "99") -> dict:
+    return {
+        "activeFlag": active,
+        "rewardMeta": {"retentionPolicy": 2, "rewardServiceType": 1},
+        "titleMeta": {"titleId": title_id, "name": name, "imageUrl": "https://example.com/plus.jpg"},
+        "conceptMeta": {"conceptId": concept_id, "name": name},
+        "gameMeta": {"name": name, "iconUrl": "https://example.com/plus-icon.jpg"},
+    }
+
+
+def _owned_entitlement(*, title_id: str, name: str, active: bool = True, concept_id: str = "99") -> dict:
+    return {
+        "activeFlag": active,
+        "rewardMeta": {"retentionPolicy": 0, "rewardServiceType": 0},
+        "titleMeta": {"titleId": title_id, "name": name, "imageUrl": "https://example.com/owned.jpg"},
+        "conceptMeta": {"conceptId": concept_id, "name": name},
+        "gameMeta": {"name": name, "iconUrl": "https://example.com/owned-icon.jpg"},
+    }
+
+
+def test_plus_flags_overlay_trophy_rows() -> None:
+    client = object.__new__(PsnClient)
+    client._client = _FakePsnMe(
+        [],
+        [_trophy(comm_id="NPWRPLUS", name="Plus Game", title_id="PPSA11111_00")],
+        entitlements=[_plus_entitlement(title_id="PPSA11111_00", name="Plus Game", active=True)],
+    )
+    game = next(g for g in client.collect_library() if g.name == "Plus Game")
+    assert game.plus is True
+    assert game.locked is False
+
+
+def test_inactive_plus_entitlement_is_locked() -> None:
+    client = object.__new__(PsnClient)
+    client._client = _FakePsnMe(
+        [],
+        [_trophy(comm_id="NPWRLOCK", name="Locked Game", title_id="CUSA22222_00")],
+        entitlements=[_plus_entitlement(title_id="CUSA22222_00", name="Locked Game", active=False)],
+    )
+    game = next(g for g in client.collect_library() if g.name == "Locked Game")
+    assert game.plus is True
+    assert game.locked is True
+
+
+def test_purchase_wins_over_plus_entitlement() -> None:
+    client = object.__new__(PsnClient)
+    client._client = _FakePsnMe(
+        [],
+        [_trophy(comm_id="NPWROWN", name="Owned Game", title_id="PPSA33333_00")],
+        entitlements=[
+            _plus_entitlement(title_id="PPSA33333_00", name="Owned Game", active=True),
+            _owned_entitlement(title_id="PPSA33333_00", name="Owned Game"),
+        ],
+    )
+    game = next(g for g in client.collect_library() if g.name == "Owned Game")
+    assert game.plus is False
+    assert game.locked is False
+
+
+def test_trophy_only_row_has_no_license_flags() -> None:
+    client = object.__new__(PsnClient)
+    client._client = _FakePsnMe(
+        [],
+        [_trophy(comm_id="NPWRONLY", name="Trophy Only", title_id="CUSA44444_00")],
+        entitlements=[],
+    )
+    game = next(g for g in client.collect_library() if g.name == "Trophy Only")
+    assert game.plus is None
+    assert game.locked is None
+
+
+def test_cross_gen_license_merge_owned_beats_plus() -> None:
+    client = object.__new__(PsnClient)
+    client._client = _FakePsnMe(
+        [],
+        [
+            _trophy(comm_id="NPWRPS5", name="Merge Game", title_id="PPSA55555_00", platform="PS5"),
+            _trophy(comm_id="NPWRPS4", name="Merge Game", title_id="CUSA55555_00", platform="PS4"),
+        ],
+        entitlements=[
+            _plus_entitlement(title_id="PPSA55555_00", name="Merge Game", active=False, concept_id="555"),
+            _owned_entitlement(title_id="CUSA55555_00", name="Merge Game", concept_id="555"),
+        ],
+    )
+    games = [g for g in client.collect_library() if g.name == "Merge Game"]
+    assert len(games) == 1
+    assert games[0].plus is False
+    assert games[0].locked is False

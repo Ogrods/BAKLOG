@@ -33,6 +33,8 @@ import {
   storeUrlForGame,
   trophyProgressPillHtml,
   platinumBadgeHtml,
+  psnPlusPillHtml,
+  psnLockedIconHtml,
   storeBadgeHtml,
   coverArtCandidates,
   landscapeArtCandidates,
@@ -652,6 +654,30 @@ describe('trophyProgressPillHtml', () => {
     });
     expect(html).toContain('data-tro-cur="12"');
     expect(html).toContain('data-tro-total="33"');
+  });
+});
+
+describe('psnPlusPillHtml / psnLockedIconHtml', () => {
+  it('hides Plus and lock badges unless the flags are true', () => {
+    expect(psnPlusPillHtml(null)).toBe('');
+    expect(psnPlusPillHtml({ store: 'psn', id: 'abc' })).toBe('');
+    expect(psnPlusPillHtml({ store: 'psn', id: 'abc', psn_plus: false })).toBe('');
+    expect(psnLockedIconHtml({ store: 'psn', id: 'abc', psn_locked: false })).toBe('');
+  });
+
+  it('renders a PS+ pill for Plus titles', () => {
+    const html = psnPlusPillHtml({ store: 'psn', id: 'abc', psn_plus: true });
+    expect(html).toContain('psn-plus-pill');
+    expect(html).toContain('PS+');
+    expect(html).toContain('From PS Plus, not purchased');
+  });
+
+  it('renders a closed padlock for locked Plus licenses', () => {
+    const html = psnLockedIconHtml({ store: 'psn', id: 'abc', psn_locked: true });
+    expect(html).toContain('psn-lock-icon');
+    expect(html).toContain('aria-label="Locked"');
+    expect(html).toContain('PS Plus license is inactive');
+    expect(html).toContain('<svg');
   });
 });
 

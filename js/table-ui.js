@@ -28,6 +28,8 @@ import {
   coopPillsHtml,
   trophyProgressPillHtml,
   platinumBadgeHtml,
+  psnPlusPillHtml,
+  psnLockedIconHtml,
   staleBadgeHtml,
   earlyAccessRibbonHtml,
   earlyAccessPillHtml,
@@ -1518,6 +1520,8 @@ function tableRowHtml(g, idx, { isWish }) {
               ${storeLinkHtml(g, "text-sky-400 hover:underline font-medium game-name truncate min-w-0", escapeHtml(g.name))}
               ${ownedWish ? '<span class="text-amber-400 text-xs shrink-0" title="You already own this (matched by title)">owned</span>' : ""}
               ${earlyAccessPillHtml(g)}
+              ${state.activeView === "wishlist" ? "" : psnPlusPillHtml(g)}
+              ${state.activeView === "wishlist" ? "" : psnLockedIconHtml(g)}
               ${hiddenGem ? '<span class="text-purple-400 shrink-0" style="cursor: default" title="Hidden gem: 90%+ rated and unplayed">✦</span>' : ""}
             </div>
             <div class="row-meta mt-1 flex items-center gap-1.5 flex-wrap">

@@ -196,6 +196,26 @@ def test_merge_preserves_psn_first_played_and_trophy_when_fresh_empty() -> None:
     assert merged["playtime_minutes"] == 300
 
 
+def test_merge_psn_plus_false_overwrites_cached_true() -> None:
+    cached = {
+        "store": "psn",
+        "id": "x",
+        "psn_id": "x",
+        "psn_plus": True,
+        "psn_locked": True,
+    }
+    fresh = {
+        "store": "psn",
+        "id": "x",
+        "psn_id": "x",
+        "psn_plus": False,
+        "psn_locked": False,
+    }
+    merged = merge_cached_row(fresh, cached, authoritative=PSN, hltb_updated=False)
+    assert merged["psn_plus"] is False
+    assert merged["psn_locked"] is False
+
+
 def test_merge_price_overwrites_to_zero_when_fresh_is_zero() -> None:
     cached = {
         "store": "gog",

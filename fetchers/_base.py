@@ -901,7 +901,7 @@ ENRICHMENT_FIELDS = (
 
 # Pricing legitimately drops to 0/empty (free game, sale ends) — allow overwrite.
 _ALLOW_EMPTY_OVERWRITE = frozenset(
-    {"price", "price_initial", "discount_percent", "currency", "store_noise"}
+    {"price", "price_initial", "discount_percent", "currency", "store_noise", "psn_plus", "psn_locked"}
 )
 
 

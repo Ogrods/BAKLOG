@@ -157,6 +157,9 @@ def _build_game_row(entry: PsnGameEntry, hltb: dict | None) -> dict:
             }
         )
 
+    if entry.plus is not None:
+        row["psn_plus"] = bool(entry.plus)
+        row["psn_locked"] = bool(entry.locked)
     maybe_tag_library_noise_row(row, "psn")
     return row
 
@@ -237,7 +240,7 @@ def main() -> int:
     ):
         phase("Checking PSN library fingerprint...")
         try:
-            probe_count, probe_max = run_with_heartbeat(
+            probe_count, probe_max, probe_license = run_with_heartbeat(
                 psn.probe_library_fingerprint,
                 "PSN library fingerprint",
                 interval=10.0,
@@ -249,6 +252,8 @@ def main() -> int:
         if (
             probe_count == prev_meta.get("title_stats_count")
             and probe_max == prev_meta.get("max_last_played")
+            and prev_meta.get("license_fingerprint")
+            and probe_license == prev_meta.get("license_fingerprint")
         ):
             print(
                 "PSN library fingerprint unchanged - skipping full collect.",
@@ -306,6 +311,7 @@ def main() -> int:
             "title_stats_count": prev_meta.get("title_stats_count"),
             "trophy_count": prev_meta.get("trophy_count"),
             "entitlement_count": prev_meta.get("entitlement_count"),
+            "license_fingerprint": prev_meta.get("license_fingerprint"),
             "max_last_played": prev_meta.get("max_last_played"),
             "games": games_out,
         }
@@ -338,7 +344,11 @@ def main() -> int:
     loop_hb = HeartbeatTimer(interval=25.0)
     for i, entry in enumerate(library, 1):
         if args.only_new and entry.id in existing and not args.refresh and not args.psn_id:
-            games_out.append(existing[entry.id])
+            cached = dict(existing[entry.id])
+            if entry.plus is not None:
+                cached["psn_plus"] = bool(entry.plus)
+                cached["psn_locked"] = bool(entry.locked)
+            games_out.append(cached)
             loop_hb.tick_progress(i, len(library), "PSN library", "cached")
             continue
 
@@ -412,6 +422,7 @@ def main() -> int:
         "title_stats_count": getattr(psn, "last_title_stats_count", None),
         "trophy_count": getattr(psn, "last_trophy_count", None),
         "entitlement_count": getattr(psn, "last_entitlement_count", None),
+        "license_fingerprint": getattr(psn, "last_license_fingerprint", None),
         "max_last_played": max(
             (g.get("last_played") for g in games_out if g.get("last_played")),
             default=None,

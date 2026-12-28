@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unicodedata
 from collections import defaultdict
@@ -56,6 +58,8 @@ class PsnGameEntry:
     first_played: str | None
     play_count: int | None
     store_url: str | None
+    plus: bool | None = None
+    locked: bool | None = None
 
 
 @dataclass
@@ -76,6 +80,11 @@ class PsnWishlistEntry:
 WISHLIST_GQL_URL = "https://m.np.playstation.com/api/graphql/v1/op"
 WISHLIST_OPERATION = "metGetStoreWishlist"
 WISHLIST_PERSISTED_HASH = "571149e8aa4d76af7dd33b92e1d6f8f828ebc5fa8f0f6bf51a8324a0e6d71324"
+
+PURCHASED_GQL_URL = "https://web.np.playstation.com/api/graphql/v1/op"
+PURCHASED_OPERATION = "getPurchasedGameList"
+PURCHASED_PERSISTED_HASH = "827a423f6a8ddca4107ac01395af2ec0eafd8396fc7fa204aaf9b7ed2eefa168"
+PURCHASED_PAGE_SIZE = 100
 
 
 _SUFFIX_NOISE = (
@@ -281,6 +290,80 @@ def _platform_priority(platforms: list[str]) -> int:
     return max((_PLATFORM_RANK.get(p, 0) for p in platforms), default=0)
 
 
+def _entitlement_is_library_game(entitlement: dict) -> bool:
+    return entitlement.get("isGame") is not False and entitlement.get("isBeta") is not True
+
+
+def _entitlement_retention_policy(entitlement: dict) -> int:
+    reward = entitlement.get("rewardMeta") or {}
+    raw = reward.get("retentionPolicy") if isinstance(reward, dict) else None
+    try:
+        return int(raw or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _entitlement_is_plus(entitlement: dict) -> bool:
+    """True when the license is subscription-tied (Plus / EA Play / similar)."""
+    return _entitlement_retention_policy(entitlement) > 0
+
+
+def _entitlement_is_active(entitlement: dict) -> bool:
+    flag = entitlement.get("activeFlag")
+    if flag is None:
+        return True
+    return bool(flag)
+
+
+def _entitlements_have_license_fields(entitlements: list) -> bool:
+    for entitlement in entitlements:
+        if not isinstance(entitlement, dict) or not _entitlement_is_library_game(entitlement):
+            continue
+        if "activeFlag" in entitlement or "rewardMeta" in entitlement:
+            return True
+    return False
+
+
+def _license_fingerprint_from_entitlements(entitlements: list) -> str:
+    parts: list[str] = []
+    for entitlement in entitlements:
+        if not isinstance(entitlement, dict) or not _entitlement_is_library_game(entitlement):
+            continue
+        title_id = str((entitlement.get("titleMeta") or {}).get("titleId") or "")
+        concept_id = str((entitlement.get("conceptMeta") or {}).get("conceptId") or "")
+        parts.append(
+            f"{title_id}|{concept_id}|{int(_entitlement_is_plus(entitlement))}|"
+            f"{int(_entitlement_is_active(entitlement))}"
+        )
+    parts.sort()
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+def _classify_license_samples(samples: list[tuple[bool, bool]]) -> tuple[bool | None, bool | None]:
+    """Return (plus, locked). Purchase wins over Plus; locked only if no Plus license is active."""
+    if not samples:
+        return None, None
+    if any(not is_plus for is_plus, _active in samples):
+        return False, False
+    if any(is_plus for is_plus, _active in samples):
+        locked = not any(is_plus and active for is_plus, active in samples)
+        return True, locked
+    return None, None
+
+
+def _merge_group_license(group: list[PsnGameEntry]) -> tuple[bool | None, bool | None]:
+    samples: list[tuple[bool, bool]] = []
+    unknown = True
+    for entry in group:
+        if entry.plus is None:
+            continue
+        unknown = False
+        samples.append((bool(entry.plus), not bool(entry.locked)))
+    if unknown:
+        return None, None
+    return _classify_license_samples(samples)
+
+
 def _store_url(concept_id: str | None, np_communication_id: str | None) -> str | None:
     if concept_id:
         return f"https://store.playstation.com/en-us/concept/{concept_id}"
@@ -339,6 +422,7 @@ class PsnClient:
         self.last_title_stats_count = 0
         self.last_trophy_count = 0
         self.last_entitlement_count = 0
+        self.last_license_fingerprint: str | None = None
         try:
             self._psnawp = PSNAWP(npsso)
             self._client = self._psnawp.me()
@@ -361,8 +445,6 @@ class PsnClient:
         Uses the mobile GraphQL gateway ``metGetStoreWishlist`` with the same
         NPSSO session as the library fetcher — no browser cookie required.
         """
-        import json
-
         params = {
             "operationName": WISHLIST_OPERATION,
             "variables": json.dumps({}),
@@ -418,8 +500,8 @@ class PsnClient:
             )
         return entries
 
-    def probe_library_fingerprint(self) -> tuple[int, str | None]:
-        """Cheap title-stats walk: count + newest last_played (for incremental skip)."""
+    def probe_library_fingerprint(self) -> tuple[int, str | None, str]:
+        """Title-stats count, newest last_played, and license fingerprint."""
         count = 0
         max_last: str | None = None
         hb = HeartbeatTimer(interval=10.0)
@@ -429,7 +511,10 @@ class PsnClient:
             last = _iso(getattr(stat, "last_played_date_time", None))
             if last and (max_last is None or last > max_last):
                 max_last = last
-        return count, max_last
+        entitlements, _count = self._walk_entitlements_raw()
+        license_fp = _license_fingerprint_from_entitlements(entitlements)
+        self.last_license_fingerprint = license_fp
+        return count, max_last, license_fp
 
     def _walk_title_stats(self) -> tuple[dict[str, object], dict[str, object], dict, int]:
         stats_by_title_id: dict[str, object] = {}
@@ -493,6 +578,86 @@ class PsnClient:
             raw.append(entitlement)
         return raw, count
 
+    def _apply_license_flags(
+        self,
+        entries: dict[str, PsnGameEntry],
+        license_by_title: dict[str, list[tuple[bool, bool]]],
+        license_by_concept: dict[str, list[tuple[bool, bool]]],
+    ) -> None:
+        for entry in entries.values():
+            samples: list[tuple[bool, bool]] = []
+            if entry.title_id:
+                samples.extend(license_by_title.get(str(entry.title_id), []))
+            if entry.concept_id:
+                samples.extend(license_by_concept.get(str(entry.concept_id), []))
+            entry.plus, entry.locked = _classify_license_samples(samples)
+
+    def _purchased_license_index(
+        self,
+    ) -> tuple[dict[str, list[tuple[bool, bool]]], dict[str, list[tuple[bool, bool]]]] | None:
+        """GraphQL fallback when entitlement payloads omit activeFlag / rewardMeta."""
+        license_by_title: dict[str, list[tuple[bool, bool]]] = defaultdict(list)
+        license_by_concept: dict[str, list[tuple[bool, bool]]] = defaultdict(list)
+        try:
+            for membership, is_plus in (("NONE", False), ("PS_PLUS", True)):
+                for is_active in (True, False):
+                    for game in self._iter_purchased_games(membership=membership, is_active=is_active):
+                        sample = (is_plus, bool(game.get("isActive", is_active)))
+                        title_id = game.get("titleId")
+                        concept_id = game.get("conceptId")
+                        if title_id:
+                            license_by_title[str(title_id)].append(sample)
+                        if concept_id:
+                            license_by_concept[str(concept_id)].append(sample)
+        except Exception:
+            return None
+        if not license_by_title and not license_by_concept:
+            return None
+        return license_by_title, license_by_concept
+
+    def _iter_purchased_games(self, *, membership: str, is_active: bool):
+        start = 0
+        while True:
+            params = {
+                "operationName": PURCHASED_OPERATION,
+                "variables": json.dumps(
+                    {
+                        "isActive": is_active,
+                        "platform": ["ps4", "ps5"],
+                        "size": PURCHASED_PAGE_SIZE,
+                        "start": start,
+                        "sortBy": "ACTIVE_DATE",
+                        "sortDirection": "desc",
+                        "membership": membership,
+                    }
+                ),
+                "extensions": json.dumps(
+                    {"persistedQuery": {"version": 1, "sha256Hash": PURCHASED_PERSISTED_HASH}}
+                ),
+            }
+            headers = {
+                "x-apollo-operation-name": PURCHASED_OPERATION,
+                "content-type": "application/json",
+            }
+            resp = self._psnawp.authenticator.get(
+                url=PURCHASED_GQL_URL,
+                params=params,
+                headers=headers,
+                timeout=30,
+            )
+            payload = resp.json()
+            retrieve = ((payload.get("data") or {}).get("purchasedTitlesRetrieve") or {})
+            games = retrieve.get("games") or []
+            for game in games:
+                if isinstance(game, dict):
+                    yield game
+            page = retrieve.get("pageInfo") or {}
+            if page.get("isLast") is True or len(games) < PURCHASED_PAGE_SIZE:
+                break
+            start += PURCHASED_PAGE_SIZE
+            if start > 5000:
+                break
+
     def collect_library(self) -> list[PsnGameEntry]:
         hb = HeartbeatTimer(interval=10.0)
         heartbeat("PSN library: loading (parallel API walks)")
@@ -520,15 +685,25 @@ class PsnClient:
             _apply_stat_to_entry(entry, stat, stat_agg)
 
         seen_title_ids = {e.title_id for e in entries.values() if e.title_id}
+        license_fields_present = _entitlements_have_license_fields(entitlements)
+        license_by_title: dict[str, list[tuple[bool, bool]]] = defaultdict(list)
+        license_by_concept: dict[str, list[tuple[bool, bool]]] = defaultdict(list)
 
         for entitlement in entitlements:
             hb.tick_progress(0, 0, "PSN entitlements")
-            if entitlement.get("isGame") is False or entitlement.get("isBeta") is True:
+            if not isinstance(entitlement, dict) or not _entitlement_is_library_game(entitlement):
                 continue
             title_meta = entitlement.get("titleMeta") or {}
             concept_meta = entitlement.get("conceptMeta") or {}
             game_meta = entitlement.get("gameMeta") or {}
             title_id = title_meta.get("titleId")
+            concept_id = concept_meta.get("conceptId")
+            if license_fields_present:
+                sample = (_entitlement_is_plus(entitlement), _entitlement_is_active(entitlement))
+                if title_id:
+                    license_by_title[str(title_id)].append(sample)
+                if concept_id:
+                    license_by_concept[str(concept_id)].append(sample)
             if not title_id or title_id in seen_title_ids:
                 continue
 
@@ -538,7 +713,6 @@ class PsnClient:
                 or game_meta.get("name")
                 or f"PSN {title_id}"
             )
-            concept_id = concept_meta.get("conceptId")
             image = (
                 title_meta.get("imageUrl")
                 or concept_meta.get("iconUrl")
@@ -570,6 +744,14 @@ class PsnClient:
             if stat is None:
                 continue
             _apply_stat_to_entry(entries[entry_id], stat, stat_agg)
+
+        if not license_fields_present and getattr(self, "_psnawp", None) is not None:
+            gql_index = self._purchased_license_index()
+            if gql_index:
+                license_by_title, license_by_concept = gql_index
+
+        self.last_license_fingerprint = _license_fingerprint_from_entitlements(entitlements)
+        self._apply_license_flags(entries, license_by_title, license_by_concept)
 
         deduped = self._dedupe_by_name(list(entries.values()))
         self.last_dedupe_dropped = len(entries) - len(deduped)
@@ -630,6 +812,7 @@ class PsnClient:
                     keeper.concept_id = sibling.concept_id
                 if not keeper.store_url and sibling.store_url:
                     keeper.store_url = sibling.store_url
+            keeper.plus, keeper.locked = _merge_group_license(group)
             # Rebuild store_url so it tracks the merged concept_id. Without
             # this, a trophy-only keeper that inherits concept_id from a
             # sibling keeps the psnprofiles URL it was built with — the link

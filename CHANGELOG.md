@@ -37,6 +37,10 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+### Added
+
+- PlayStation library rows show a PS+ pill when a title is from PlayStation Plus rather than purchased, and a lock icon when that Plus license is inactive
+
 ### Changed
 
 - The Steam % column is now Steam/MC. Dashboard cards, charts, and averages use the same Steam or Metacritic scores, and hovering over a review score shows where it comes from

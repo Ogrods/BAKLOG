@@ -783,6 +783,25 @@ export function platinumBadgeHtml(g) {
   return '<span class="plat-badge" title="Platinum trophy earned">PLAT</span>';
 }
 
+export function psnPlusPillHtml(g) {
+  if (!g || g.psn_plus !== true) return "";
+  return '<span class="psn-plus-pill" title="From PS Plus, not purchased">PS+</span>';
+}
+
+const PSN_LOCK_SVG =
+  '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">' +
+  '<path fill="currentColor" d="M8 1.4A3.1 3.1 0 0 0 4.9 4.5V7H4a1.2 1.2 0 0 0-1.2 1.2v5.1A1.2 1.2 0 0 0 4 14.5h8a1.2 1.2 0 0 0 1.2-1.2V8.2A1.2 1.2 0 0 0 12 7h-.9V4.5A3.1 3.1 0 0 0 8 1.4zm-1.6 3.1A1.6 1.6 0 0 1 8 2.9a1.6 1.6 0 0 1 1.6 1.6V7H6.4V4.5z"/>' +
+  "</svg>";
+
+export function psnLockedIconHtml(g) {
+  if (!g || g.psn_locked !== true) return "";
+  return (
+    '<span class="psn-lock-icon" title="PS Plus license is inactive" aria-label="Locked" role="img">' +
+    PSN_LOCK_SVG +
+    "</span>"
+  );
+}
+
 /**
  * Shown when a catalog row was carried forward (missing from the latest store fetch).
  * On-disk marker stays `stale` / `stale_since`; user copy says "missing".

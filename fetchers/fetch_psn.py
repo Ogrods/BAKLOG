@@ -422,7 +422,11 @@ def main() -> int:
         "title_stats_count": getattr(psn, "last_title_stats_count", None),
         "trophy_count": getattr(psn, "last_trophy_count", None),
         "entitlement_count": getattr(psn, "last_entitlement_count", None),
-        "license_fingerprint": getattr(psn, "last_license_fingerprint", None),
+        # A single-title refresh leaves other rows unchanged, so the next sync
+        # must collect the whole library again.
+        "license_fingerprint": (
+            None if args.psn_id else getattr(psn, "last_license_fingerprint", None)
+        ),
         "max_last_played": max(
             (g.get("last_played") for g in games_out if g.get("last_played")),
             default=None,

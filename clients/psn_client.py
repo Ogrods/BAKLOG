@@ -339,6 +339,20 @@ def _license_fingerprint_from_entitlements(entitlements: list) -> str:
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
 
+def _fallback_license_fingerprint(
+    index: tuple[dict[str, list[tuple[bool, bool]]], dict[str, list[tuple[bool, bool]]]] | None,
+) -> str | None:
+    if index is None:
+        return None
+    parts: list[str] = []
+    for kind, mapping in zip(("title", "concept"), index):
+        for key, samples in mapping.items():
+            for is_plus, active in samples:
+                parts.append(f"{kind}|{key}|{int(is_plus)}|{int(active)}")
+    parts.sort()
+    return "fallback-" + hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
 def _classify_license_samples(samples: list[tuple[bool, bool]]) -> tuple[bool | None, bool | None]:
     """Return (plus, locked). Purchase wins over Plus; locked only if no Plus license is active."""
     if not samples:
@@ -500,19 +514,34 @@ class PsnClient:
             )
         return entries
 
-    def probe_library_fingerprint(self) -> tuple[int, str | None, str]:
+    def probe_library_fingerprint(self) -> tuple[int, str | None, str | None]:
         """Title-stats count, newest last_played, and license fingerprint."""
         count = 0
         max_last: str | None = None
         hb = HeartbeatTimer(interval=10.0)
-        for stat in self._client.title_stats(limit=None):
-            count += 1
-            hb.tick_progress(count, 0, "PSN fingerprint", f"{count} titles")
-            last = _iso(getattr(stat, "last_played_date_time", None))
-            if last and (max_last is None or last > max_last):
-                max_last = last
-        entitlements, _count = self._walk_entitlements_raw()
-        license_fp = _license_fingerprint_from_entitlements(entitlements)
+        try:
+            for stat in self._client.title_stats(limit=None):
+                count += 1
+                hb.tick_progress(count, 0, "PSN fingerprint", f"{count} titles")
+                last = _iso(getattr(stat, "last_played_date_time", None))
+                if last and (max_last is None or last > max_last):
+                    max_last = last
+            entitlements, _count = self._walk_entitlements_raw()
+        except PSNAWPAuthenticationError as exc:
+            raise PsnAuthError(
+                "PSN session expired or invalid. Sign in at playstation.com and update PSN_NPSSO in .env."
+            ) from exc
+        except PSNAWPForbiddenError as exc:
+            raise PsnAuthError(
+                "PSN profile is private or inaccessible. Set profile/trophies to Public in PSN privacy settings."
+            ) from exc
+        license_fp: str | None
+        if _entitlements_have_license_fields(entitlements):
+            license_fp = _license_fingerprint_from_entitlements(entitlements)
+        elif getattr(self, "_psnawp", None) is not None:
+            license_fp = _fallback_license_fingerprint(self._purchased_license_index())
+        else:
+            license_fp = None
         self.last_license_fingerprint = license_fp
         return count, max_last, license_fp
 
@@ -646,17 +675,23 @@ class PsnClient:
                 timeout=30,
             )
             payload = resp.json()
-            retrieve = ((payload.get("data") or {}).get("purchasedTitlesRetrieve") or {})
-            games = retrieve.get("games") or []
+            if not isinstance(payload, dict) or payload.get("errors"):
+                raise ValueError("PSN purchased license response contains an error")
+            data = payload.get("data")
+            retrieve = data.get("purchasedTitlesRetrieve") if isinstance(data, dict) else None
+            if not isinstance(retrieve, dict) or not isinstance(retrieve.get("games"), list):
+                raise ValueError("PSN purchased license response is incomplete")
+            games = retrieve["games"]
             for game in games:
-                if isinstance(game, dict):
-                    yield game
+                if not isinstance(game, dict):
+                    raise ValueError("PSN purchased license response contains an invalid entry")
+                yield game
             page = retrieve.get("pageInfo") or {}
             if page.get("isLast") is True or len(games) < PURCHASED_PAGE_SIZE:
                 break
             start += PURCHASED_PAGE_SIZE
             if start > 5000:
-                break
+                raise RuntimeError("PSN purchased license list exceeds the pagination limit")
 
     def collect_library(self) -> list[PsnGameEntry]:
         hb = HeartbeatTimer(interval=10.0)
@@ -745,12 +780,16 @@ class PsnClient:
                 continue
             _apply_stat_to_entry(entries[entry_id], stat, stat_agg)
 
-        if not license_fields_present and getattr(self, "_psnawp", None) is not None:
+        license_fp: str | None = None
+        if license_fields_present:
+            license_fp = _license_fingerprint_from_entitlements(entitlements)
+        elif getattr(self, "_psnawp", None) is not None:
             gql_index = self._purchased_license_index()
+            license_fp = _fallback_license_fingerprint(gql_index)
             if gql_index:
                 license_by_title, license_by_concept = gql_index
 
-        self.last_license_fingerprint = _license_fingerprint_from_entitlements(entitlements)
+        self.last_license_fingerprint = license_fp
         self._apply_license_flags(entries, license_by_title, license_by_concept)
 
         deduped = self._dedupe_by_name(list(entries.values()))

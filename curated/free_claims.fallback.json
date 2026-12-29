@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-29T00:45:25.496618+00:00",
+  "generated_at": "2026-12-29T22:20:45.244371+00:00",
   "items": [
     {
-      "id": "epic-alien-isolation",
+      "id": "epic-the-survivalists-a43bfc",
       "store": "epic",
-      "title": "Alien: Isolation",
-      "claim_url": "https://store.epicgames.com/en-US/p/alien-isolation",
-      "header_image": "https://cdn1.epicgames.com/df37f065c3f14eadbf011177396e2966/offer/EGS_AlienIsolation_CreativeAssembly_S5-1920x1080-1cf3b9a86adcefeebf903451b1b3fb49.jpg",
+      "title": "The Survivalists",
+      "claim_url": "https://store.epicgames.com/en-US/p/the-survivalists-a43bfc",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/897450/header.jpg?t=1784119159",
       "genres": [],
       "blurb": null,
-      "ends_at": "2026-12-29T16:00:00Z",
-      "steam_appid": 214490,
-      "review_percent": 93,
+      "ends_at": "2026-12-30T16:00:00Z",
+      "steam_appid": 897450,
+      "review_percent": 76,
       "source": "epic",
-      "first_seen": "2026-12-28T19:14:07Z"
+      "first_seen": "2026-12-29T22:20:35Z"
     },
     {
       "id": "gamerpower-3555",

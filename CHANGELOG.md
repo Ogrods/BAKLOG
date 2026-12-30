@@ -37,6 +37,10 @@ version is `pyproject.toml` (mirrored into `package.json` and the
 
 ## [Unreleased]
 
+### Fixed
+
+- Dashboard Backlog hours by store and Top genres now show every name and value label without skipping or overlapping
+
 ## [0.9.38] - 2026-12-27
 
 ### Added

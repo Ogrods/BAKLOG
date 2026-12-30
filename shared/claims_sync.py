@@ -122,6 +122,48 @@ def _pull_rebase(runner: Runner, internal: Path) -> None:
     if rebase.returncode != 0:
         _git(runner, internal, "rebase", "--abort")
         _check(rebase, "git rebase")
+    # Autostash restore can leave unmerged paths even when rebase itself exits 0.
+    assert_no_unmerged_paths(runner, internal)
+
+
+def _unmerged_paths(runner: Runner, internal: Path) -> list[str]:
+    proc = _git(runner, internal, "ls-files", "--unmerged")
+    _check(proc, "git ls-files --unmerged")
+    paths: list[str] = []
+    seen: set[str] = set()
+    for line in (proc.stdout or "").splitlines():
+        if "\t" in line:
+            path = line.split("\t", 1)[1].strip()
+        else:
+            parts = line.split()
+            path = parts[-1] if parts else ""
+        if path and path not in seen:
+            seen.add(path)
+            paths.append(path)
+    return paths
+
+
+def assert_no_unmerged_paths(runner: Runner, internal: Path) -> None:
+    """Raise when the private clone still has unresolved index entries."""
+    paths = _unmerged_paths(runner, internal)
+    if not paths:
+        return
+    shown = ", ".join(paths[:8])
+    extra = "" if len(paths) <= 8 else f" (+{len(paths) - 8} more)"
+    raise ClaimsSyncError(
+        f"baklog-internal has unresolved merge conflicts ({shown}{extra}). "
+        "Resolve them before syncing or building claims."
+    )
+
+
+def assert_claims_clone_ready(
+    repo_root: Path, *, runner: Runner = subprocess.run
+) -> None:
+    """Refuse claims work when the sibling clone still has unmerged paths."""
+    internal = internal_repo_dir(repo_root)
+    if internal is None or not (internal / CLAIMS_SUBDIR).is_dir():
+        return
+    assert_no_unmerged_paths(runner, internal)
 
 
 def _share_newer_local_scrape(repo_root: Path, internal: Path) -> bool:

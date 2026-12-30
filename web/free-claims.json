@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-29T22:20:45.244371+00:00",
+  "generated_at": "2026-12-30T05:30:57.154142+00:00",
   "items": [
     {
       "id": "epic-the-survivalists-a43bfc",
       "store": "epic",
       "title": "The Survivalists",
       "claim_url": "https://store.epicgames.com/en-US/p/the-survivalists-a43bfc",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/897450/header.jpg?t=1784119159",
+      "header_image": "https://cdn1.epicgames.com/spt-assets/461d258b51204df48ff688cd5a1dcf76/the-survivalists-fldzj.png",
       "genres": [],
       "blurb": null,
       "ends_at": "2026-12-30T16:00:00Z",
@@ -28,20 +28,6 @@
       "review_percent": 50,
       "source": "gamerpower",
       "first_seen": "2026-12-26T05:04:58Z"
-    },
-    {
-      "id": "gamerpower-3915",
-      "store": "epic",
-      "title": "The Seven Enchantments (Epic Games) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/the-seven-enchantments-epic-games-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/6b2ee6f83ade8.jpg",
-      "genres": [],
-      "blurb": "Explore a cursed village today! The Seven Enchantments is free on the Epic Games Store through a special developer giveaway. The Seven Enchantments is a first-person folk horror adventure from Revolt Entertainment.",
-      "ends_at": "2026-12-29T23:59:00Z",
-      "steam_appid": 3612720,
-      "review_percent": 50,
-      "source": "gamerpower",
-      "first_seen": "2026-12-25T22:35:27Z"
     },
     {
       "id": "gamerpower-3913",
@@ -480,6 +466,23 @@
       "first_seen": "2026-06-11T22:48:59Z"
     },
     {
+      "id": "itad-7a07ae8c61de",
+      "store": "steam",
+      "title": "Avatar Legends: The Fighting Game - Tagah Character Pack on Steam",
+      "claim_url": "https://isthereanydeal.com/giveaways/17001/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5557680/347e3ee36dd381a82a52a7e00eadc27d3462d88e/header.jpg?t=1797908661",
+      "genres": [
+        "Action"
+      ],
+      "blurb": "Avatar Legends: The Fighting Game - Tagah Character Pack",
+      "ends_at": "2027-01-07T20:46:33Z",
+      "steam_appid": 5557680,
+      "review_percent": 79,
+      "source": "itad",
+      "first_seen": "2026-12-24T20:46:33Z",
+      "premium_only": true
+    },
+    {
       "id": "itad-f417fb4fd9b0",
       "store": "steam",
       "title": "World of Warships: Starter Pack Ishizuchi - FREE on Steam on Steam",
@@ -497,23 +500,6 @@
       "review_percent": 80,
       "source": "itad",
       "first_seen": "2026-12-03T18:42:41Z",
-      "premium_only": true
-    },
-    {
-      "id": "itad-7a07ae8c61de",
-      "store": "steam",
-      "title": "Avatar Legends: The Fighting Game - Tagah Character Pack on Steam",
-      "claim_url": "https://isthereanydeal.com/giveaways/17001/",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5557680/347e3ee36dd381a82a52a7e00eadc27d3462d88e/header.jpg?t=1797908661",
-      "genres": [
-        "Action"
-      ],
-      "blurb": "Avatar Legends: The Fighting Game - Tagah Character Pack",
-      "ends_at": "2027-01-07T20:46:33Z",
-      "steam_appid": 5557680,
-      "review_percent": 79,
-      "source": "itad",
-      "first_seen": "2026-12-24T20:46:33Z",
       "premium_only": true
     }
   ],

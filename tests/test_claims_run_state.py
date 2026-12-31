@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import threading
 import time
 
@@ -178,6 +179,37 @@ def test_publish_sync_validates_before_syncing(claims_manager, monkeypatch, tmp_
     server_internal_routes.handle_internal_free_claims_sync(Handler())
     assert calls == ["validate", "sync"]
     assert responses[-1][0] == 200
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        OSError("git not found"),
+        subprocess.TimeoutExpired(cmd=["git", "ls-files", "--unmerged"], timeout=60),
+    ],
+)
+def test_build_submit_reports_git_startup_failures(claims_manager, monkeypatch, tmp_path, exc):
+    from shared import claims_sync
+
+    responses = []
+    monkeypatch.setattr(server, "data_root", lambda: tmp_path)
+    monkeypatch.setattr(server, "_read_json_body", lambda handler: ({}, None))
+    monkeypatch.setattr(
+        server, "_send_json", lambda handler, status, body: responses.append((int(status), body))
+    )
+
+    def boom(_root):
+        raise exc
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("build must stay blocked when clone readiness cannot run git")
+
+    monkeypatch.setattr(claims_sync, "assert_claims_clone_ready", boom)
+    monkeypatch.setattr(claims_manager, "submit_internal", unexpected)
+    server_internal_routes.handle_internal_submit(Handler(), "buildClaims")
+    assert responses[-1][0] == 502
+    assert responses[-1][1]["ok"] is False
+    assert str(exc) in responses[-1][1]["error"]
 
 
 def test_publishing_prevents_starting_claims_job(claims_manager):

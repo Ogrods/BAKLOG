@@ -198,6 +198,9 @@ def handle_internal_submit(handler: SimpleHTTPRequestHandler, key: str) -> None:
         except ClaimsSyncError as exc:
             s._send_json(handler, HTTPStatus.CONFLICT, {"error": str(exc)})
             return
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            s._send_json(handler, HTTPStatus.BAD_GATEWAY, {"ok": False, "error": str(exc)})
+            return
     try:
         run = s.MANAGER.submit_internal(key, extra)
     except ValueError as exc:

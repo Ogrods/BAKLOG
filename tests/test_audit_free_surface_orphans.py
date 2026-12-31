@@ -96,7 +96,7 @@ def test_audit_held_live_listing_is_not_high() -> None:
 
 
 def test_audit_gamerpower_absent_without_row_stays_high() -> None:
-    """No auto/input row: cannot prove undated hold; keep high (matches build)."""
+    """No auto/input/prior row: cannot prove undated hold; keep high (matches build)."""
     audit = _load_audit()
     approved = {"ids": ["gamerpower-99"]}
     report = {"approved": audit._approved_audit(approved, {"items": []}, {"items": []}, None)}
@@ -104,6 +104,67 @@ def test_audit_gamerpower_absent_without_row_stays_high() -> None:
     assert report["approved"]["orphans_held_live_listing"] == []
     assert report["approved"]["orphans_not_in_built"] == ["gamerpower-99"]
     assert any(f["severity"] == "high" and f.get("row") == "gamerpower-99" for f in findings)
+
+
+def _undated_gamerpower_row(claim_id: str = "gamerpower-3716") -> dict:
+    return {
+        "id": claim_id,
+        "title": "Dwarven Realms (Steam) Key Giveaway",
+        "source": "gamerpower",
+        "ends_at": None,
+        "store": "steam",
+        "claim_url": "https://www.gamerpower.com/open/dwarven-realms",
+    }
+
+
+def test_audit_hold_after_rebuild_uses_landing_or_scrape_prior() -> None:
+    """Ingest rebuild drops the held row from built; landing-before or last scrape still proves the hold."""
+    audit = _load_audit()
+    approved = {"ids": ["gamerpower-3716"]}
+    empty = {"items": []}
+    prior = {"items": [_undated_gamerpower_row()]}
+    for kwargs in ({"before": prior}, {"before_scrape": prior}):
+        report = {
+            "approved": audit._approved_audit(
+                approved, empty, empty, None, **kwargs
+            )
+        }
+        findings = audit._compile_findings(report)
+        assert report["approved"]["orphans_held_live_listing"] == ["gamerpower-3716"]
+        assert report["approved"]["orphans_not_in_built"] == []
+        assert not [f for f in findings if f["severity"] == "high"]
+        assert any(
+            f["severity"] == "low" and f.get("row") == "gamerpower-3716" for f in findings
+        )
+
+
+def test_audit_stuck_approved_after_published_hold_stays_high_until_pruned() -> None:
+    """After a hold was published away, leftover approval with no prior is high unless prune dropped it."""
+    audit = _load_audit()
+    leftover = {"ids": ["gamerpower-3716"]}
+    pruned = {"ids": []}
+    empty = {"items": []}
+    leftover_report = {
+        "approved": audit._approved_audit(
+            leftover, empty, empty, None, before=empty, before_scrape=empty
+        )
+    }
+    leftover_findings = audit._compile_findings(leftover_report)
+    assert leftover_report["approved"]["orphans_held_live_listing"] == []
+    assert leftover_report["approved"]["orphans_not_in_built"] == ["gamerpower-3716"]
+    assert any(
+        f["severity"] == "high" and f.get("row") == "gamerpower-3716" for f in leftover_findings
+    )
+
+    pruned_report = {
+        "approved": audit._approved_audit(
+            pruned, empty, empty, None, before=empty, before_scrape=empty
+        )
+    }
+    pruned_findings = audit._compile_findings(pruned_report)
+    assert pruned_report["approved"]["orphans_not_in_built"] == []
+    assert pruned_report["approved"]["orphans_held_live_listing"] == []
+    assert not [f for f in pruned_findings if f["severity"] == "high"]
 
 
 def test_audit_key_matched_sibling_in_built_is_not_high() -> None:

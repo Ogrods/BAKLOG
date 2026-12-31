@@ -30,10 +30,67 @@ def test_load_approved_ids_reads_ids(tmp_path: Path) -> None:
     assert bfc._load_approved_ids(path) == {"epic-a", "gamerpower-1"}
 
 
-def test_load_approved_ids_ignores_bad_file(tmp_path: Path) -> None:
+def test_load_approved_ids_rejects_bad_file(tmp_path: Path) -> None:
     path = tmp_path / "approved.json"
     path.write_text("{not json", encoding="utf-8")
-    assert bfc._load_approved_ids(path) == set()
+    with pytest.raises(bfc.ApprovedDecisionsError, match="not valid JSON"):
+        bfc._load_approved_ids(path)
+
+
+def test_load_approved_ids_rejects_conflict_markers(tmp_path: Path) -> None:
+    path = tmp_path / "approved.json"
+    path.write_text(
+        '<<<<<<< HEAD\n{"ids": ["epic-a"]}\n=======\n{"ids": ["epic-b"]}\n>>>>>>> stash\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(bfc.ApprovedDecisionsError, match="conflict markers"):
+        bfc._load_approved_ids(path)
+
+
+def test_load_approved_ids_rejects_non_object(tmp_path: Path) -> None:
+    path = tmp_path / "approved.json"
+    path.write_text("[]", encoding="utf-8")
+    with pytest.raises(bfc.ApprovedDecisionsError, match="JSON object"):
+        bfc._load_approved_ids(path)
+
+
+def test_build_aborts_when_approved_file_is_unreadable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    input_path = tmp_path / "free-claims.input.json"
+    auto_path = tmp_path / "free_claims.auto.json"
+    approved_path = tmp_path / "free_claims.approved.json"
+    output_path = tmp_path / "free-claims.json"
+    input_path.write_text(json.dumps({"items": []}), encoding="utf-8")
+    auto_path.write_text(json.dumps({"items": []}), encoding="utf-8")
+    approved_path.write_text("{not json", encoding="utf-8")
+    output_path.write_text(
+        json.dumps(
+            {
+                "items": [
+                    {
+                        "id": "keep-me",
+                        "store": "epic",
+                        "title": "Keep",
+                        "claim_url": "https://example.com",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(bfc, "INPUT_PATH", input_path)
+    monkeypatch.setattr(bfc, "AUTO_PATH", auto_path)
+    monkeypatch.setattr(bfc, "APPROVED_PATH", approved_path)
+    monkeypatch.setattr(bfc, "OUTPUT_PATH", output_path)
+    monkeypatch.setattr(bfc, "FALLBACK_PATH", tmp_path / "fallback.json")
+    monkeypatch.setattr(bfc, "free_claims_path", lambda: tmp_path / "profile.json")
+    monkeypatch.setattr(sys, "argv", ["fetchers.build_free_claims.py", "--no-profile"])
+
+    assert bfc.main() == 1
+    kept = json.loads(output_path.read_text(encoding="utf-8"))
+    assert kept["items"][0]["id"] == "keep-me"
 
 
 def test_load_premium_only_ids_reads_list(tmp_path: Path) -> None:

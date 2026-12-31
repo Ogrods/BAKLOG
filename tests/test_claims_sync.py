@@ -10,7 +10,12 @@ from pathlib import Path
 import pytest
 
 from shared import claims_paths
-from shared.claims_sync import ClaimsSyncError, dispatch_claims_ingest, sync_claims_decisions
+from shared.claims_sync import (
+    ClaimsSyncError,
+    dispatch_claims_ingest,
+    pull_claims_decisions,
+    sync_claims_decisions,
+)
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 
@@ -122,6 +127,44 @@ def test_sync_aborts_rebase_on_pull_failure(tmp_path: Path, monkeypatch: pytest.
     assert calls[2] == ["fetch", "-q", "origin", "main"]
     assert calls[3] == ["rebase", "--autostash", "origin/main"]
     assert calls[-1] == ["rebase", "--abort"]
+
+
+def test_pull_raises_when_rebase_ok_but_index_unmerged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Autostash can leave unmerged paths even when git rebase exits 0."""
+    (tmp_path / "baklog-internal" / "claims").mkdir(parents=True)
+    repo = tmp_path / "steam-backlog"
+    repo.mkdir()
+    monkeypatch.delenv(claims_paths.INTERNAL_REPO_ENV, raising=False)
+    calls: list[list[str]] = []
+
+    def fake(cmd, **kwargs):
+        calls.append(cmd[3:])
+        args = cmd[3:]
+        sub = args[0]
+        if sub == "rev-parse" and "@{upstream}" in args:
+            return subprocess.CompletedProcess(cmd, 0, "origin/main\n", "")
+        if sub == "rev-parse":
+            return subprocess.CompletedProcess(cmd, 0, "main\n", "")
+        if sub == "fetch":
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if sub == "rebase":
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if sub == "ls-files" and "--unmerged" in args:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                "100644 abcdef0 1\tclaims/free_claims.approved.json\n"
+                "100644 abcdef1 2\tclaims/free_claims.approved.json\n",
+                "",
+            )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    with pytest.raises(ClaimsSyncError, match="unresolved merge conflicts"):
+        pull_claims_decisions(repo, runner=fake)
+    assert ["ls-files", "--unmerged"] in calls
+    assert ["rebase", "--abort"] not in calls
 
 
 def test_sync_survives_multi_ref_fetch_head(internal_clone, tmp_path: Path) -> None:

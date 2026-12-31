@@ -612,12 +612,48 @@ def _carry_forward_missing_approved(
     return carried
 
 
-def _load_approved_ids(path: Path) -> set[str]:
+class ApprovedDecisionsError(ValueError):
+    """Raised when an existing owner-decisions file cannot be used."""
+
+
+_APPROVED_CONFLICT_MARKERS = ("<<<<<<<", ">>>>>>>", "|||||||")
+
+
+def _load_approved_doc(path: Path) -> dict | None:
+    """Return the approved decisions object, or None when the file is missing.
+
+    A missing file means empty decisions. An existing file that cannot be read,
+    still has git conflict markers, or is not a JSON object is a hard error so a
+    conflicted clone cannot look like "no approvals."
+    """
     if not path.is_file():
-        return set()
+        return None
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ApprovedDecisionsError(
+            f"approved decisions file is unreadable: {path}: {exc}"
+        ) from exc
+    if any(marker in raw for marker in _APPROVED_CONFLICT_MARKERS):
+        raise ApprovedDecisionsError(
+            f"approved decisions file has git conflict markers: {path}"
+        )
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ApprovedDecisionsError(
+            f"approved decisions file is not valid JSON: {path}: {exc}"
+        ) from exc
+    if not isinstance(doc, dict):
+        raise ApprovedDecisionsError(
+            f"approved decisions file must be a JSON object: {path}"
+        )
+    return doc
+
+
+def _load_approved_ids(path: Path) -> set[str]:
+    doc = _load_approved_doc(path)
+    if doc is None:
         return set()
     ids = doc.get("ids") or []
     if not isinstance(ids, list):
@@ -626,11 +662,8 @@ def _load_approved_ids(path: Path) -> set[str]:
 
 
 def _load_id_list(path: Path, key: str) -> set[str]:
-    if not path.is_file():
-        return set()
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    doc = _load_approved_doc(path)
+    if doc is None:
         return set()
     values = doc.get(key) or []
     if not isinstance(values, list):
@@ -643,22 +676,16 @@ def _load_dismissed_ids(path: Path) -> set[str]:
 
 
 def _load_dismissed_keys(path: Path) -> set[str]:
-    if not path.is_file():
-        return set()
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    doc = _load_approved_doc(path)
+    if doc is None:
         return set()
     keys = doc.get("dismissed_keys") or []
     return {str(k).strip() for k in keys if isinstance(k, str) and k.strip()}
 
 
 def _load_dupe_splits(path: Path) -> list[list[str]]:
-    if not path.is_file():
-        return []
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    doc = _load_approved_doc(path)
+    if doc is None:
         return []
     return normalize_dupe_splits(doc.get("dupe_splits"))
 
@@ -717,11 +744,8 @@ def _load_blocked_ids(path: Path) -> set[str]:
 
 
 def _load_premium_only_ids(path: Path) -> set[str]:
-    if not path.is_file():
-        return set()
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    doc = _load_approved_doc(path)
+    if doc is None:
         return set()
     premium_only = doc.get("premium_only_ids") or []
     if not isinstance(premium_only, list):
@@ -789,11 +813,8 @@ def _apply_premium_only(
 
 
 def _load_store_overrides(path: Path) -> dict[str, str]:
-    if not path.is_file():
-        return {}
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    doc = _load_approved_doc(path)
+    if doc is None:
         return {}
     raw = doc.get("store_overrides") or {}
     if not isinstance(raw, dict):
@@ -808,11 +829,8 @@ def _load_store_overrides(path: Path) -> dict[str, str]:
 
 
 def _load_field_overrides(path: Path) -> dict[str, dict[str, str]]:
-    if not path.is_file():
-        return {}
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    doc = _load_approved_doc(path)
+    if doc is None:
         return {}
     raw = doc.get("field_overrides") or {}
     if not isinstance(raw, dict):
@@ -2059,15 +2077,19 @@ def main() -> int:
     approved_path = args.approved or _approved_path()
     if approved_path != APPROVED_PATH:
         stats.info(f"owner decisions: {approved_path.name} from {approved_path.parent.name}/")
-    approved_snapshot = approved_path.read_bytes() if approved_path.is_file() else None
-    approved_ids = _load_approved_ids(approved_path)
-    # Blocked ids are a permanent kill list; fold them into the dismissed filter
-    # so they are excluded from the feed exactly like a soft-hidden claim.
-    dismissed_ids = _load_dismissed_ids(approved_path) | _load_blocked_ids(approved_path)
-    dismissed_keys = _load_dismissed_keys(approved_path)
-    premium_only_ids = _load_premium_only_ids(approved_path)
-    store_overrides = _load_store_overrides(approved_path)
-    field_overrides = _load_field_overrides(approved_path)
+    try:
+        approved_snapshot = approved_path.read_bytes() if approved_path.is_file() else None
+        approved_ids = _load_approved_ids(approved_path)
+        # Blocked ids are a permanent kill list; fold them into the dismissed filter
+        # so they are excluded from the feed exactly like a soft-hidden claim.
+        dismissed_ids = _load_dismissed_ids(approved_path) | _load_blocked_ids(approved_path)
+        dismissed_keys = _load_dismissed_keys(approved_path)
+        premium_only_ids = _load_premium_only_ids(approved_path)
+        store_overrides = _load_store_overrides(approved_path)
+        field_overrides = _load_field_overrides(approved_path)
+    except (OSError, ApprovedDecisionsError) as exc:
+        stats.error(str(exc))
+        return stats.finish("build_free_claims", t0, exit_code=1)
     orig_store_overrides = dict(store_overrides)
     orig_field_overrides = {k: dict(v) for k, v in field_overrides.items()}
     orig_premium_only_ids = set(premium_only_ids)
@@ -2191,8 +2213,13 @@ def main() -> int:
             it for it in auto_items
             if _cover_lookup_key(it.get("title") or "") not in dismissed_keys
         ]
+    try:
+        dupe_splits = _load_dupe_splits(approved_path)
+    except ApprovedDecisionsError as exc:
+        stats.error(str(exc))
+        return stats.finish("build_free_claims", t0, exit_code=1)
     auto_items, dupe_dropped = collapse_dupe_groups(
-        auto_items, auto_items_all, splits=_load_dupe_splits(approved_path)
+        auto_items, auto_items_all, splits=dupe_splits
     )
     if dupe_dropped:
         stats.warn(f"collapsed {len(dupe_dropped)} approved dupe row(s): {', '.join(dupe_dropped)}")

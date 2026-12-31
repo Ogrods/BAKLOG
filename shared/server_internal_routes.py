@@ -190,6 +190,17 @@ def handle_internal_submit(handler: SimpleHTTPRequestHandler, key: str) -> None:
     except ValueError as exc:
         s._send_json(handler, HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         return
+    if key == "buildClaims":
+        from shared.claims_sync import ClaimsSyncError, assert_claims_clone_ready
+
+        try:
+            assert_claims_clone_ready(s.data_root())
+        except ClaimsSyncError as exc:
+            s._send_json(handler, HTTPStatus.CONFLICT, {"error": str(exc)})
+            return
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            s._send_json(handler, HTTPStatus.BAD_GATEWAY, {"ok": False, "error": str(exc)})
+            return
     try:
         run = s.MANAGER.submit_internal(key, extra)
     except ValueError as exc:
@@ -599,7 +610,12 @@ def handle_internal_free_claims_sync(handler: SimpleHTTPRequestHandler) -> None:
     """Commit + push claims/ in the sibling baklog-internal clone."""
     s = _srv()
     from shared.claims_run_state import ClaimsRunStateError
-    from shared.claims_sync import ClaimsSyncError, pull_claims_decisions, sync_claims_decisions
+    from shared.claims_sync import (
+        ClaimsSyncError,
+        assert_claims_clone_ready,
+        pull_claims_decisions,
+        sync_claims_decisions,
+    )
 
     payload, err = s._read_json_body(handler)
     if err:
@@ -613,6 +629,8 @@ def handle_internal_free_claims_sync(handler: SimpleHTTPRequestHandler) -> None:
             root = s.data_root()
             if prepare:
                 result = pull_claims_decisions(root)
+                # Rebase can exit 0 and still leave autostash conflicts in the index.
+                assert_claims_clone_ready(root)
             else:
                 if for_publish:
                     from shared import claims_feed_publish

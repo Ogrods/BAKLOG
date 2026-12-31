@@ -712,25 +712,49 @@ function makeEraBandsPlugin(yearLabels) {
   };
 }
 
+/** Horizontal bar category axis: every name draws, with even tick padding. */
+export const HBAR_CATEGORY_Y = {
+  clip: false,
+  grid: { display: false },
+  ticks: {
+    color: "#94a3b8",
+    autoSkip: false,
+    padding: 4,
+    crossAlign: "near",
+  },
+};
+
 function makeBarEndLabelsPlugin(getLabelForBarIndex) {
   return {
     id: "barEndLabels",
     afterDatasetsDraw(chart) {
       const getter = chart._baklogBarLabels || getLabelForBarIndex;
       const { ctx, data } = chart;
-      const lastIdx = data.datasets.length - 1;
-      const meta = chart.getDatasetMeta(lastIdx);
-      if (!meta || !meta.data) return;
+      const count = data.labels?.length || 0;
+      if (!count) return;
       ctx.save();
       ctx.fillStyle = "#cbd5e1";
       ctx.font = "600 11px system-ui, sans-serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      meta.data.forEach((bar, i) => {
+      for (let i = 0; i < count; i++) {
         const text = getter(i);
-        if (text == null || text === "") return;
-        ctx.fillText(String(text), bar.x + 6, bar.y);
-      });
+        if (text == null || text === "") continue;
+        let endX = -Infinity;
+        let y = null;
+        for (let di = 0; di < data.datasets.length; di++) {
+          const meta = chart.getDatasetMeta(di);
+          if (!meta || meta.hidden) continue;
+          const bar = meta.data?.[i];
+          if (!bar || bar.hidden || typeof bar.x !== "number") continue;
+          if (bar.x > endX) {
+            endX = bar.x;
+            y = bar.y;
+          }
+        }
+        if (!Number.isFinite(endX) || y == null) continue;
+        ctx.fillText(String(text), endX + 6, y);
+      }
       ctx.restore();
     },
   };
@@ -1153,7 +1177,7 @@ export function renderDashboardCharts(games, aggIn) {
       indexAxis: "y",
       layout: { padding: { right: 30 } },
       plugins: { legend: { display: false } },
-      scales: { x: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } }, y: { ticks: { color: "#94a3b8" }, grid: { display: false } } },
+      scales: { x: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } }, y: { ...HBAR_CATEGORY_Y, ticks: { ...HBAR_CATEGORY_Y.ticks } } },
       onClick(_evt, elements) { if (elements.length) dashDrillGenre(topGenres[elements[0].index][0]); },
     }),
     _baklogBarLabels: genresBarLabels,
@@ -1186,7 +1210,7 @@ export function renderDashboardCharts(games, aggIn) {
       indexAxis: "y",
       layout: { padding: { right: 60 } },
       plugins: { legend: { display: false } },
-      scales: { x: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "#334155" } }, y: { stacked: true, ticks: { color: "#94a3b8" }, grid: { display: false } } },
+      scales: { x: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "#334155" } }, y: { stacked: true, ...HBAR_CATEGORY_Y, ticks: { ...HBAR_CATEGORY_Y.ticks } } },
       onClick(_evt, elements) {
         if (!elements.length) return;
         const el = elements[0];

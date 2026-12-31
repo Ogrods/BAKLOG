@@ -9393,11 +9393,17 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
 .dash-chart-wrap.tall {
   height: 320px;
 }
+.dash-chart-wrap.hbar {
+  height: 300px;
+}
 @media (max-width: 1023.98px) {
   .dash-chart-wrap {
     height: 240px;
   }
   .dash-chart-wrap.tall {
+    height: 280px;
+  }
+  .dash-chart-wrap.hbar {
     height: 280px;
   }
 }
@@ -9408,6 +9414,9 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
   .dash-chart-wrap.tall {
     height: 240px;
   }
+  .dash-chart-wrap.hbar {
+    height: 240px;
+  }
 }
 /* Short landscape (tablet width, phone height): trim further than tablet defaults. */
 @media (max-height: 480px) and (hover: none) {
@@ -9416,6 +9425,9 @@ html[data-init-view="wishlist"] .steal-list-footer-passive {
   }
   .dash-chart-wrap.tall {
     height: 190px;
+  }
+  .dash-chart-wrap.hbar {
+    height: 200px;
   }
   .dash-ribbon-chart {
     height: 110px;

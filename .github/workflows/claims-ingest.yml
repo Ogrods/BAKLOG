@@ -177,7 +177,15 @@ jobs:
 
       - name: Audit free-surface data
         id: audit
-        run: python scripts/audit_free_surface_data.py --fail-on high
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Rebuild already overwrote built/fallback; pass the same priors the builder used.
+          args=(--fail-on high --before /tmp/landing-before.json)
+          if [ -f "$INTERNAL_DIR/claims/free_claims.auto.json" ]; then
+            args+=(--before-scrape "$INTERNAL_DIR/claims/free_claims.auto.json")
+          fi
+          python scripts/audit_free_surface_data.py "${args[@]}"
 
       - name: Upload audit artifacts on failure
         if: failure() && steps.audit.outcome == 'failure'

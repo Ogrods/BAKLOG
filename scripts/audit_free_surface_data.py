@@ -4,6 +4,7 @@
 Usage:
   .\\.venv\\Scripts\\python.exe scripts\\audit_free_surface_data.py
   .\\.venv\\Scripts\\python.exe scripts\\audit_free_surface_data.py --check-urls --out review-report.json
+  .\\.venv\\Scripts\\python.exe scripts\\audit_free_surface_data.py --fail-on high --before landing-before.json --before-scrape prev-auto.json
 """
 
 from __future__ import annotations
@@ -71,6 +72,17 @@ def _load_json(path: Path) -> dict | list | None:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+
+
+def _optional_json_doc(path_str: str | None) -> dict | None:
+    """Load an optional prior feed/scrape. Missing or non-object files are absent."""
+    if not path_str:
+        return None
+    path = Path(path_str)
+    if not path.is_absolute():
+        path = ROOT / path
+    doc = _load_json(path)
+    return doc if isinstance(doc, dict) else None
 
 
 def _display_path(path: Path) -> str:
@@ -372,10 +384,10 @@ def _match_keys_for_approved_id(
 def _is_held_live_listing_approval(aid: str, ref: dict | None) -> bool:
     """True when an approved-not-published id is an intentional live-listing hold.
 
-    Undated GamerPower (etc.) rows still in auto (or input) stay approved during
-    an outage; they must not trip ingest ``--fail-on high``. Require a real row
-    so a dated ``gamerpower-*`` id with no scrape/prior metadata stays a high
-    orphan (same as build: no prior → do not prune).
+    Undated GamerPower (etc.) rows still in auto, input, or a pre-rebuild prior
+    stay approved during an outage; they must not trip ingest ``--fail-on high``.
+    Require a real row so a dated ``gamerpower-*`` id with no scrape/prior
+    metadata stays a high orphan (same as build: no prior → do not prune).
     """
     del aid  # id alone is not enough; see docstring
     if not isinstance(ref, dict):
@@ -390,6 +402,8 @@ def _approved_audit(
     built: dict | None,
     input_doc: dict | None,
     fallback: dict | None = None,
+    before: dict | None = None,
+    before_scrape: dict | None = None,
 ) -> dict[str, Any]:
     if not isinstance(approved, dict):
         return {"exists": False}
@@ -404,7 +418,9 @@ def _approved_audit(
     input_by_id = {str(it.get("id")): it for it in _items(input_doc) if it.get("id")}
     field_overrides = approved.get("field_overrides") if isinstance(approved.get("field_overrides"), dict) else {}
     prior_by_id: dict[str, dict] = {}
-    for doc in (built, fallback, input_doc):
+    # After ingest rebuilds, built/fallback no longer hold the omitted live row.
+    # landing-before and the last private scrape are the same priors the builder uses.
+    for doc in (built, fallback, input_doc, before, before_scrape):
         for it in _items(doc):
             row_id = str(it.get("id") or "").strip()
             if row_id and row_id not in prior_by_id:
@@ -1009,7 +1025,14 @@ def build_baseline(profile_id: str) -> dict[str, Any]:
     return baseline
 
 
-def run_audit(profile_id: str, *, check_urls: bool = False, url_limit: int = 30) -> dict[str, Any]:
+def run_audit(
+    profile_id: str,
+    *,
+    check_urls: bool = False,
+    url_limit: int = 30,
+    before: dict | None = None,
+    before_scrape: dict | None = None,
+) -> dict[str, Any]:
     auto = _load_json(AUTO_PATH)
     approved = _load_json(APPROVED_PATH)
     input_doc = _load_json(INPUT_PATH)
@@ -1050,6 +1073,8 @@ def run_audit(profile_id: str, *, check_urls: bool = False, url_limit: int = 30)
             built if isinstance(built, dict) else None,
             input_doc if isinstance(input_doc, dict) else None,
             fallback if isinstance(fallback, dict) else None,
+            before if isinstance(before, dict) else None,
+            before_scrape if isinstance(before_scrape, dict) else None,
         ),
         "cross_layer": _cross_layer_diff(
             built if isinstance(built, dict) else None,
@@ -1102,10 +1127,26 @@ def main() -> int:
         default=None,
         help="Exit 1 when findings at or above this severity exist (CI gate)",
     )
+    parser.add_argument(
+        "--before",
+        default=None,
+        help="Pre-rebuild landing feed used as a hold prior (same snapshot as validate)",
+    )
+    parser.add_argument(
+        "--before-scrape",
+        default=None,
+        help="Previous private scrape used as a hold prior when the listing left the source",
+    )
     args = parser.parse_args()
 
     profile_id = args.profile or get_active_profile_id()
-    report = run_audit(profile_id, check_urls=args.check_urls, url_limit=args.url_limit)
+    report = run_audit(
+        profile_id,
+        check_urls=args.check_urls,
+        url_limit=args.url_limit,
+        before=_optional_json_doc(args.before),
+        before_scrape=_optional_json_doc(args.before_scrape),
+    )
 
     out_path = ROOT / args.out
     baseline_path = ROOT / args.baseline_out

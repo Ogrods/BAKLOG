@@ -4426,7 +4426,7 @@ Suggested solution: ${env.workaround}`;
 var websocket_factory_default = WebSocketFactory;
 
 // node_modules/@supabase/realtime-js/dist/module/lib/version.js
-var version = "2.120.1";
+var version = "2.121.0";
 
 // node_modules/@supabase/realtime-js/dist/module/lib/constants.js
 var DEFAULT_VERSION = `realtime-js/${version}`;
@@ -9875,12 +9875,8 @@ var StorageFileApi = class extends BaseApiClient {
     var _this8 = this;
     return _this8.handleOperation(async () => {
       const hasTransform = typeof (options === null || options === void 0 ? void 0 : options.transform) === "object" && options.transform !== null && Object.keys(options.transform).length > 0;
-      let data = await post(_this8.fetch, _this8._getRequestUrl("object/sign", path), _objectSpread22(_objectSpread22({ expiresIn }, hasTransform ? { transform: options.transform } : {}), (options === null || options === void 0 ? void 0 : options.versionId) != null ? { versionId: options.versionId } : {}), { headers: _this8.headers });
-      const query = new URLSearchParams();
-      if (options === null || options === void 0 ? void 0 : options.download) query.set("download", options.download === true ? "" : options.download);
-      if ((options === null || options === void 0 ? void 0 : options.cacheNonce) != null) query.set("cacheNonce", String(options.cacheNonce));
-      const queryString = query.toString();
-      return { signedUrl: encodeURI(`${_this8.url}${data.signedURL}${queryString ? `&${queryString}` : ""}`) };
+      const data = await post(_this8.fetch, _this8._getRequestUrl("object/sign", path), _objectSpread22(_objectSpread22({ expiresIn }, hasTransform ? { transform: options.transform } : {}), (options === null || options === void 0 ? void 0 : options.versionId) != null ? { versionId: options.versionId } : {}), { headers: _this8.headers });
+      return { signedUrl: _this8._toSignedUrl(data.signedURL, options) };
     });
   }
   /**
@@ -9932,15 +9928,10 @@ var StorageFileApi = class extends BaseApiClient {
   async createSignedUrls(paths, expiresIn, options) {
     var _this9 = this;
     return _this9.handleOperation(async () => {
-      const data = await post(_this9.fetch, `${_this9.url}/object/sign/${_this9.bucketId}`, {
+      return (await post(_this9.fetch, `${_this9.url}/object/sign/${_this9.bucketId}`, {
         expiresIn,
         paths
-      }, { headers: _this9.headers });
-      const query = new URLSearchParams();
-      if (options === null || options === void 0 ? void 0 : options.download) query.set("download", options.download === true ? "" : options.download);
-      if ((options === null || options === void 0 ? void 0 : options.cacheNonce) != null) query.set("cacheNonce", String(options.cacheNonce));
-      const queryString = query.toString();
-      return data.map((datum) => _objectSpread22(_objectSpread22({}, datum), {}, { signedUrl: datum.signedURL ? encodeURI(`${_this9.url}${datum.signedURL}${queryString ? `&${queryString}` : ""}`) : null }));
+      }, { headers: _this9.headers })).map((datum) => _objectSpread22(_objectSpread22({}, datum), {}, { signedUrl: datum.signedURL ? _this9._toSignedUrl(datum.signedURL, options) : null }));
     });
   }
   /**
@@ -10455,6 +10446,22 @@ var StorageFileApi = class extends BaseApiClient {
     }
     return validateStorageUrl(requestUrl, bucketUrl);
   }
+  /**
+  * Builds the full signed URL from the path the server returns. The path is encoded like
+  * `encodeURI` does, except that the escapes already in it, such as a `%3F` for a `?` in the
+  * key, are kept. The query the server returned is kept as it is.
+  */
+  _toSignedUrl(signedPath, options) {
+    const queryStart = signedPath.indexOf("?");
+    const path = queryStart === -1 ? signedPath : signedPath.slice(0, queryStart);
+    const serverQuery = queryStart === -1 ? "" : signedPath.slice(queryStart + 1);
+    const extraQuery = new URLSearchParams();
+    if (options === null || options === void 0 ? void 0 : options.download) extraQuery.set("download", options.download === true ? "" : options.download);
+    if ((options === null || options === void 0 ? void 0 : options.cacheNonce) != null) extraQuery.set("cacheNonce", String(options.cacheNonce));
+    const query = [serverQuery, extraQuery.toString()].filter(Boolean).join("&");
+    const url = encodeURI(`${this.url}${path}`).replace(/%25([0-9A-Fa-f]{2})/g, "%$1");
+    return query ? `${url}?${query}` : url;
+  }
   _getFinalPath(path) {
     return `${this.bucketId}/${path.replace(/^\/+/, "")}`;
   }
@@ -10471,7 +10478,7 @@ var StorageFileApi = class extends BaseApiClient {
     return query;
   }
 };
-var version2 = "2.120.1";
+var version2 = "2.121.0";
 var DEFAULT_HEADERS = { "X-Client-Info": `storage-js/${version2}` };
 var StorageBucketApi = class extends BaseApiClient {
   constructor(url, headers = {}, fetch$1, opts) {
@@ -12029,7 +12036,7 @@ var StorageClient = class extends StorageBucketApi {
 };
 
 // node_modules/@supabase/auth-js/dist/module/lib/version.js
-var version3 = "2.120.1";
+var version3 = "2.121.0";
 
 // node_modules/@supabase/auth-js/dist/module/lib/constants.js
 var AUTO_REFRESH_TICK_DURATION_MS = 30 * 1e3;
@@ -12659,6 +12666,18 @@ function getAlgorithm(alg) {
         name: "ECDSA",
         namedCurve: "P-256",
         hash: { name: "SHA-256" }
+      };
+    case "ES384":
+      return {
+        name: "ECDSA",
+        namedCurve: "P-384",
+        hash: { name: "SHA-384" }
+      };
+    case "ES512":
+      return {
+        name: "ECDSA",
+        namedCurve: "P-521",
+        hash: { name: "SHA-512" }
       };
     default:
       throw new Error("Invalid alg claim");
@@ -20366,7 +20385,7 @@ var AuthClient = GoTrueClient_default;
 var AuthClient_default = AuthClient;
 
 // node_modules/@supabase/supabase-js/dist/index.mjs
-var version4 = "2.120.1";
+var version4 = "2.121.0";
 function _typeof3(o) {
   "@babel/helpers - typeof";
   return _typeof3 = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o$1) {

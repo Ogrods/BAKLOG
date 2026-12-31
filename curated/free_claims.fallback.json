@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-30T23:29:10.682360+00:00",
+  "generated_at": "2026-12-31T20:32:20.512798+00:00",
   "items": [
     {
-      "id": "epic-another-crabs-treasure-643c46",
+      "id": "epic-payday-3",
       "store": "epic",
-      "title": "Another Crab's Treasure",
-      "claim_url": "https://store.epicgames.com/en-US/p/another-crabs-treasure-643c46",
-      "header_image": "https://cdn1.epicgames.com/spt-assets/5511fb078e7a4e948cb979268b3628e3/another-crabs-treasure-18jae.jpg",
+      "title": "PAYDAY 3",
+      "claim_url": "https://store.epicgames.com/en-US/p/payday-3",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/1d66ef7e731a18e40b037d39618f7c3dfd614a90/header.jpg?t=1797524403",
       "genres": [],
       "blurb": null,
-      "ends_at": "2026-12-31T16:00:00Z",
-      "steam_appid": 1887840,
-      "review_percent": 92,
+      "ends_at": "2027-01-07T16:00:00Z",
+      "steam_appid": 1272080,
+      "review_percent": 48,
       "source": "epic",
-      "first_seen": "2026-12-30T23:27:59Z"
+      "first_seen": "2026-12-31T20:32:12Z"
     },
     {
       "id": "gamerpower-3921",
@@ -363,20 +363,6 @@
       "first_seen": "2026-09-07T21:47:23Z"
     },
     {
-      "id": "gamerpower-3716",
-      "store": "steam",
-      "title": "Dwarven Realms (Steam) Key Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/dwarven-realms-steam-key-giveaway",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2015240/header.jpg?t=1796213597",
-      "genres": [],
-      "blurb": "Claim free Steam keys for Dwarven Realms! Dwarven Realms is a 3D action-packed ARPG with epic powers and endless possibilities. Please note this Steam Key giveaway requires 10 ARP (Arena Reward Points) to claim a key. Fortunately, you can earn ARP daily for free.",
-      "ends_at": null,
-      "steam_appid": 2015240,
-      "review_percent": 82,
-      "source": "gamerpower",
-      "first_seen": "2026-07-16T19:44:35Z"
-    },
-    {
       "id": "gamerpower-3553",
       "store": "itch",
       "title": "Sleep Demon (Itchio) Giveaway",
@@ -419,20 +405,6 @@
       "first_seen": "2026-06-11T22:48:59Z"
     },
     {
-      "id": "itad-96de3bcfdbc2",
-      "store": "epic",
-      "title": "Calico",
-      "claim_url": "https://isthereanydeal.com/giveaways/17019/",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1112890/header.jpg?t=1765996920",
-      "genres": [],
-      "blurb": "Calico",
-      "ends_at": "2027-01-08T05:06:22Z",
-      "steam_appid": 1112890,
-      "review_percent": 86,
-      "source": "itad",
-      "first_seen": "2026-12-25T05:06:22Z"
-    },
-    {
       "id": "itad-395dfbfbe723",
       "store": "steam",
       "title": "Train Sim World 7 - Metrolink Holiday Train Pack on Steam",
@@ -466,20 +438,6 @@
       "first_seen": "2026-12-24T20:46:33Z"
     },
     {
-      "id": "itad-1b0433806065",
-      "store": "indiegala",
-      "title": "Die Young: Prologue - FREE on IndieGala",
-      "claim_url": "https://isthereanydeal.com/giveaways/7433/",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/973000/header.jpg?t=1669757014",
-      "genres": [],
-      "blurb": "Die Young: Prologue",
-      "ends_at": "2026-12-31T16:09:30Z",
-      "steam_appid": 973000,
-      "review_percent": 78,
-      "source": "itad",
-      "first_seen": "2026-06-11T22:48:59Z"
-    },
-    {
       "id": "itad-f417fb4fd9b0",
       "store": "steam",
       "title": "World of Warships: Starter Pack Ishizuchi - FREE on Steam on Steam",
@@ -498,6 +456,20 @@
       "source": "itad",
       "first_seen": "2026-12-03T18:42:41Z",
       "premium_only": true
+    },
+    {
+      "id": "itad-96de3bcfdbc2",
+      "store": "epic",
+      "title": "Calico",
+      "claim_url": "https://isthereanydeal.com/giveaways/17019/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1112890/header.jpg?t=1765996920",
+      "genres": [],
+      "blurb": "Calico",
+      "ends_at": "2027-01-08T05:06:22Z",
+      "steam_appid": 1112890,
+      "review_percent": 86,
+      "source": "itad",
+      "first_seen": "2026-12-25T05:06:22Z"
     },
     {
       "id": "itad-7a07ae8c61de",

@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-31T20:32:20.512798+00:00",
+  "generated_at": "2027-01-01T05:53:25.768211+00:00",
   "items": [
     {
       "id": "epic-payday-3",
       "store": "epic",
       "title": "PAYDAY 3",
       "claim_url": "https://store.epicgames.com/en-US/p/payday-3",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1272080/1d66ef7e731a18e40b037d39618f7c3dfd614a90/header.jpg?t=1797524403",
+      "header_image": "https://cdn1.epicgames.com/spt-assets/9e95cc2275034ed6b2e3786f8d50110e/payday-3-xcwwt.jpg",
       "genres": [],
       "blurb": null,
       "ends_at": "2027-01-07T16:00:00Z",
@@ -100,34 +100,6 @@
       "first_seen": "2026-12-25T21:28:59Z"
     },
     {
-      "id": "gamerpower-3697",
-      "store": "itch",
-      "title": "NIGHTBELL (Itch.io) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/nightbell-itch-io-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/6a456f543d3c9.jpg",
-      "genres": [],
-      "blurb": "Download NIGHTBELL for free on Itch.io until December 31 2026. NIGHTBELL is a 3d first person game with a creepy atmosphere. Check it out.",
-      "ends_at": "2026-12-31T23:59:00Z",
-      "steam_appid": 4216630,
-      "review_percent": 74,
-      "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
-    },
-    {
-      "id": "gamerpower-3676",
-      "store": "itch",
-      "title": "Dire Echo (itchio) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/dire-echo-itchio-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/6a27eafa35794.jpg",
-      "genres": [],
-      "blurb": "Explore deep space with this giveaway. Get Dire Echo for free on itch.io, a 3d sci-fi first-person exploration game featuring impressive visuals.",
-      "ends_at": "2026-12-31T23:59:00Z",
-      "steam_appid": 3743180,
-      "review_percent": 68,
-      "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
-    },
-    {
       "id": "gamerpower-3628",
       "store": "itch",
       "title": "Liminal Lane (itch.io) Giveaway",
@@ -191,7 +163,7 @@
       "header_image": "https://www.gamerpower.com/offers/1b/67c76007697b3.jpg",
       "genres": [],
       "blurb": "Download Madness Inside for free on Itch.io! Madness Inside is an indie psychological walking simulator where you explore a psychiatric hospital.",
-      "ends_at": "2026-12-31T23:59:59Z",
+      "ends_at": "2027-12-31T23:59:59Z",
       "steam_appid": 3102000,
       "review_percent": 78,
       "source": "gamerpower",
@@ -238,19 +210,6 @@
       "first_seen": "2026-12-17T16:05:04Z"
     },
     {
-      "id": "gamerpower-3886",
-      "store": "epic",
-      "title": "Bunnyhop (Epic Games) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/bunnyhop-epic-games-giveaway",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5001890/5dc5f70eb2a81e3ec2f4ccdd1e9c93102880dd9e/header.jpg?t=1797728642",
-      "genres": [],
-      "blurb": "Hop into something adorable! Bunnyhop is a cozy little side-scrolling adventure set in Cloverbell Valley, where you'll bounce through all four changing seasons gathering fresh veggies and rescuing your bunny buddies. And right now you can grab it free to keep on the Epic Games Store until December 31, 2026, so don't let this one hop away!",
-      "ends_at": "2026-12-31T23:59:00Z",
-      "steam_appid": 5001890,
-      "source": "gamerpower",
-      "first_seen": "2026-12-17T16:05:04Z"
-    },
-    {
       "id": "gamerpower-1482",
       "store": "itch",
       "title": "Will Glow the Wisp",
@@ -263,20 +222,6 @@
       "review_percent": 81,
       "source": "gamerpower",
       "first_seen": "2026-12-12T18:41:45Z"
-    },
-    {
-      "id": "gamerpower-3861",
-      "store": "itch",
-      "title": "Rulebound (itch.io) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/rulebound-itch-io-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/6b0a0de4276dc.jpg",
-      "genres": [],
-      "blurb": "Score Rulebound for free via itch.io! Rulebound is a 3d surreal incremental game where survival depends on split attention.",
-      "ends_at": "2026-12-31T23:59:00Z",
-      "steam_appid": 5057050,
-      "review_percent": 100,
-      "source": "gamerpower",
-      "first_seen": "2026-12-02T01:26:31Z"
     },
     {
       "id": "gamerpower-3334",

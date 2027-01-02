@@ -1,5 +1,5 @@
 {
-  "generated_at": "2027-01-01T05:53:25.768211+00:00",
+  "generated_at": "2027-01-02T05:21:59.766440+00:00",
   "items": [
     {
       "id": "epic-payday-3",
@@ -44,20 +44,6 @@
       "first_seen": "2026-12-26T05:04:58Z"
     },
     {
-      "id": "gamerpower-3913",
-      "store": "itch",
-      "title": "Hotdog Killer (Itch.io) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/hotdog-killer-itch-io-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/6b2e83d619786.jpg",
-      "genres": [],
-      "blurb": "Hotdog Killer is exactly as silly as it sounds. It's free on itch.io right now, so grab the full game while the sale lasts. A weird little indie to add to the pile.",
-      "ends_at": "2027-01-01T23:59:00Z",
-      "steam_appid": 5157060,
-      "review_percent": 67,
-      "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
-    },
-    {
       "id": "gamerpower-3914",
       "store": "itch",
       "title": "Labyrinthine Dreams (Itch.io) Giveaway",
@@ -100,20 +86,6 @@
       "first_seen": "2026-12-25T21:28:59Z"
     },
     {
-      "id": "gamerpower-3628",
-      "store": "itch",
-      "title": "Liminal Lane (itch.io) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/liminal-lane-itch-io-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/69fe517a04b6a.jpg",
-      "genres": [],
-      "blurb": "Ready for a short walk? Grab Liminal Lane for free on itch.io until January 1st. Liminal Lane is a very short 3d first person walking simulator.",
-      "ends_at": "2027-01-01T23:59:00Z",
-      "steam_appid": 3542420,
-      "review_percent": 76,
-      "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
-    },
-    {
       "id": "gamerpower-3911",
       "store": "itch",
       "title": "Easy as Pi (Itch.io) Giveaway",
@@ -142,20 +114,6 @@
       "first_seen": "2026-12-25T21:28:59Z"
     },
     {
-      "id": "gamerpower-3771",
-      "store": "itch",
-      "title": "Liminal Space Holiday (Itch.io) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/liminal-space-holiday-itch-io-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/6aa2ad0a69420.jpg",
-      "genres": [],
-      "blurb": "Enjoy a Liminal Space Holiday! Score Liminal Space Holiday for free via Itch.io! Liminal Space Holiday is a retro nostalgic adventure game with 3d graphics.",
-      "ends_at": "2027-01-01T23:59:00Z",
-      "steam_appid": 5041880,
-      "review_percent": 89,
-      "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
-    },
-    {
       "id": "gamerpower-3096",
       "store": "itch",
       "title": "Madness Inside (itch.io) Giveaway",
@@ -166,20 +124,6 @@
       "ends_at": "2027-12-31T23:59:59Z",
       "steam_appid": 3102000,
       "review_percent": 78,
-      "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
-    },
-    {
-      "id": "gamerpower-3595",
-      "store": "itch",
-      "title": "The Lost Painter (itchio) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/the-lost-painter-itchio-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/69e7686e9561b.jpg",
-      "genres": [],
-      "blurb": "Are you into liminal spaces? You can grab The Lost Painter for free on itch.io, it’s a single-player, first-person atmospheric walking sim.",
-      "ends_at": "2027-01-01T23:59:00Z",
-      "steam_appid": 3973630,
-      "review_percent": 96,
       "source": "gamerpower",
       "first_seen": "2026-12-25T21:28:59Z"
     },
@@ -308,20 +252,6 @@
       "first_seen": "2026-09-07T21:47:23Z"
     },
     {
-      "id": "gamerpower-3553",
-      "store": "itch",
-      "title": "Sleep Demon (Itchio) Giveaway",
-      "claim_url": "https://www.gamerpower.com/open/sleep-demon-itchio-giveaway",
-      "header_image": "https://www.gamerpower.com/offers/1b/69ca788f5d0d4.jpg",
-      "genres": [],
-      "blurb": "Download Sleep Demon for free on Itch.io, a indie single player walking simulator game about sleep paralysis.",
-      "ends_at": "2027-01-01T23:59:00Z",
-      "steam_appid": 4465030,
-      "review_percent": 88,
-      "source": "gamerpower",
-      "first_seen": "2026-12-25T21:28:59Z"
-    },
-    {
       "id": "gamerpower-3446",
       "store": "other",
       "title": "GigaBash (Stove) Giveaway",
@@ -403,20 +333,6 @@
       "premium_only": true
     },
     {
-      "id": "itad-96de3bcfdbc2",
-      "store": "epic",
-      "title": "Calico",
-      "claim_url": "https://isthereanydeal.com/giveaways/17019/",
-      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1112890/header.jpg?t=1765996920",
-      "genres": [],
-      "blurb": "Calico",
-      "ends_at": "2027-01-08T05:06:22Z",
-      "steam_appid": 1112890,
-      "review_percent": 86,
-      "source": "itad",
-      "first_seen": "2026-12-25T05:06:22Z"
-    },
-    {
       "id": "itad-7a07ae8c61de",
       "store": "steam",
       "title": "Avatar Legends: The Fighting Game - Tagah Character Pack on Steam",
@@ -432,6 +348,20 @@
       "source": "itad",
       "first_seen": "2026-12-24T20:46:33Z",
       "premium_only": true
+    },
+    {
+      "id": "itad-96de3bcfdbc2",
+      "store": "epic",
+      "title": "Calico",
+      "claim_url": "https://isthereanydeal.com/giveaways/17019/",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1112890/header.jpg?t=1765996920",
+      "genres": [],
+      "blurb": "Calico",
+      "ends_at": "2027-01-08T05:06:22Z",
+      "steam_appid": 1112890,
+      "review_percent": 86,
+      "source": "itad",
+      "first_seen": "2026-12-25T05:06:22Z"
     }
   ],
   "attribution": [
